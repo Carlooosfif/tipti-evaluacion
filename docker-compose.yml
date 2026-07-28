@@ -1,0 +1,90 @@
+# ============================================================================
+# docker-compose.yml — Sistema de Evaluación de Desempeño Tipti S.A.
+# ----------------------------------------------------------------------------
+# Cinco servicios:
+#   db        PostgreSQL 16; aplica db/schema.sql al inicializar el volumen.
+#   seed      One-shot: puebla los datos sintéticos y termina (perfil dev).
+#   backend   Node/Express, conectado como app_rw (nunca superusuario).
+#   analytics FastAPI, conectado como analytics_ro (solo lectura del dominio).
+#   frontend  Nginx: sirve la SPA y proxya /api -> backend.
+#
+# Los healthchecks + depends_on(condition) garantizan el orden de arranque:
+# nadie recibe tráfico antes de declararse sano.
+# Uso:  docker compose up --build     ->  http://localhost:8080
+# ============================================================================
+name: tipti-evaluacion
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: tipti_eval
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_dev}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # El entrypoint oficial ejecuta los .sql de este directorio SOLO en la
+      # primera inicialización del volumen (crea esquema, triggers y roles).
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d tipti_eval"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    ports:
+      - "5432:5432"   # expuesto solo para inspección en desarrollo
+
+  seed:
+    build: ./analytics          # reutiliza la imagen Python (trae psycopg2)
+    profiles: ["dev"]           # datos sintéticos: solo con --profile dev
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres_dev}@db:5432/tipti_eval
+    volumes:
+      - ./db/seed:/seed:ro
+    command: ["python", "/seed/seed.py"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql://app_rw:${APP_RW_PASSWORD:-app_rw_dev}@db:5432/tipti_eval
+      ANALYTICS_URL: http://analytics:8000
+      SERVICE_TOKEN: ${SERVICE_TOKEN:-dev-service-token}
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-cambiar-en-produccion}
+      AUTH_MODE: ${AUTH_MODE:-dev}
+      FUENTE_CORPORATIVA_PATH: /fuente/fuente_corporativa.json
+    volumes:
+      - ./db/fuente:/fuente:ro   # fuente corporativa simulada (RF-03, dev)
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4000/api/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  analytics:
+    build: ./analytics
+    environment:
+      ANALYTICS_DATABASE_URL: postgresql://analytics_ro:${ANALYTICS_RO_PASSWORD:-analytics_ro_dev}@db:5432/tipti_eval
+      SERVICE_TOKEN: ${SERVICE_TOKEN:-dev-service-token}
+    volumes:
+      - modelos:/app/modelos     # artefactos .joblib persistentes entre versiones
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  modelos:

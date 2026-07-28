@@ -1,0 +1,21 @@
+# CI del backend: se dispara solo cuando cambia su código (CI/CD por
+# componente — requisito del protocolo Capstone).
+name: ci-backend
+on:
+  push:
+    paths: ["backend/**", ".github/workflows/ci-backend.yml"]
+  pull_request:
+    paths: ["backend/**"]
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: backend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: backend/package-lock.json }
+      - run: npm ci
+      - name: Pruebas unitarias con cobertura
+        run: npx jest --coverage --ci
+      - name: Verificar imagen Docker
+        run: docker build -t tipti-backend .

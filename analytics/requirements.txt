@@ -1,0 +1,8 @@
+fastapi==0.115.*
+uvicorn==0.30.*
+pandas==2.*
+scikit-learn==1.5.*
+pymannkendall==1.4.*
+scipy
+psycopg2-binary
+joblib

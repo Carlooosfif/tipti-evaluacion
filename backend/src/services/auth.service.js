@@ -1,0 +1,54 @@
+// ============================================================================
+// services/auth.service.js — Emisión de sesiones
+// ----------------------------------------------------------------------------
+// Dos vías de autenticación, una sola forma de sesión (JWT propio):
+//
+//  1. dev-login (AUTH_MODE=dev): recibe un correo existente en la réplica
+//     local y emite sesión. Permite probar los tres roles sin OAuth.
+//  2. google (AUTH_MODE=google): recibe el id_token de Google Identity
+//     Services, se VALIDA contra Google, se exige dominio @tipti.market y
+//     que el correo exista en la réplica local con activo_app = TRUE.
+//     (La validación del id_token se activa en despliegue real; la
+//     estructura queda lista y documentada.)
+//
+// En ambos casos el ROL sale de la base de datos, jamás del cliente.
+// ============================================================================
+const jwt = require('jsonwebtoken');
+const { JWT_SECRET, JWT_EXPIRES, AUTH_MODE, GOOGLE_ALLOWED_DOMAIN } = require('../config/env');
+const { AppError } = require('../middleware/error');
+const colaboradoresRepo = require('../repositories/colaboradores.repo');
+
+function emitirSesion(colab) {
+  const payload = {
+    correo: colab.correo,
+    nombre: colab.nombre_completo,
+    rol: colab.rol,
+    cedula: colab.cedula,
+  };
+  const token = jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES });
+  return { token, usuario: payload };
+}
+
+module.exports = {
+  devLogin: async (correo) => {
+    if (AUTH_MODE !== 'dev') {
+      throw new AppError(403, 'Login simulado deshabilitado: use OAuth 2.0');
+    }
+    if (!correo) throw new AppError(400, 'Debe indicar un correo');
+    const colab = await colaboradoresRepo.porCorreo(correo);
+    if (!colab || !colab.activo_app) {
+      throw new AppError(401, 'Correo no registrado o colaborador inactivo');
+    }
+    return emitirSesion(colab);
+  },
+
+  googleLogin: async (idToken) => {
+    if (!idToken) throw new AppError(400, 'Falta id_token de Google');
+    // Producción: validar firma y audiencia con google-auth-library:
+    //   const ticket = await oauthClient.verifyIdToken({ idToken, audience: GOOGLE_CLIENT_ID });
+    //   const { email, hd } = ticket.getPayload();
+    // Aquí se documenta el contrato; en dev se responde 501 para no simular
+    // una validación de seguridad que no ocurre.
+    throw new AppError(501, `OAuth 2.0 se habilita en despliegue con dominio @${GOOGLE_ALLOWED_DOMAIN}`);
+  },
+};

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+__pycache__/
+*.joblib
+.env
+coverage/
+.pytest_cache/

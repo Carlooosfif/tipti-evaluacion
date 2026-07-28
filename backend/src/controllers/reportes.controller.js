@@ -1,0 +1,10 @@
+const svc = require('../services/reportes.service');
+module.exports = {
+  pdf: async (req, res, next) => {
+    try { await svc.pdfIndividual(parseInt(req.params.id, 10), res); }
+    catch (e) { next(e); }
+  },
+  consolidado: async (req, res, next) => {
+    try { await svc.consolidadoCSV(req.query, res); } catch (e) { next(e); }
+  },
+};
