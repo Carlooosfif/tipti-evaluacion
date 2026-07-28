@@ -15,6 +15,15 @@
 //      (RB-05/RB-06: las históricas conservan su evaluador intacto),
 //      registrando historial_reasignacion por cada evaluación afectada.
 //   4. Registrar el ciclo completo en bitácora.
+//
+// Convivencia con la gestión de usuarios (origen 'manual'): los usuarios
+// creados a mano por el administrador (usuarios.service.js) tienen cédula
+// sintética (prefijo 'M', ver seq_cedula_manual) que NUNCA coincide con una
+// cédula real de la fuente corporativa. Por eso jamás aparecen como ALTA ni
+// MODIFICACIÓN aquí. El único riesgo real era la "baja implícita" (todo lo
+// que está en la réplica pero no en la fuente se desactiva) — ahí SÍ se
+// excluye explícitamente a origen='manual' para que la sincronización nunca
+// los desactive.
 // ============================================================================
 const fs = require('fs');
 const db = require('../config/db');
@@ -52,13 +61,19 @@ module.exports = {
 
       for (const f of fuente) {
         const r = replicaPorCedula[f.cedula];
+
+        // Los usuarios MANUALES nunca se pisan: en la práctica esto nunca
+        // debería disparar (su cédula sintética no puede coincidir con una
+        // cédula real de la fuente), pero queda como defensa explícita.
+        if (r && r.origen === 'manual') continue;
+
         if (!r) {
           // ---- ALTA ----
           await client.query(
             `INSERT INTO colaboradores (cedula, nombre_completo, correo, cargo, area,
                nivel, region, ciudad, jefe_reporte, correo_evaluador, formato_codigo,
-               rol, fecha_ingreso, activo_app, sincronizado_en)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::rol_acceso,$13,$14,now())`,
+               rol, fecha_ingreso, activo_app, origen, sincronizado_en)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::rol_acceso,$13,$14,'sincronizado',now())`,
             [f.cedula, f.nombre_completo, f.correo, f.cargo, f.area, f.nivel,
              f.region, f.ciudad, f.jefe_reporte, f.correo_evaluador,
              f.formato_codigo, f.rol || 'lectura', f.fecha_ingreso, f.activo_app !== false]);
@@ -119,8 +134,11 @@ module.exports = {
       }
 
       // ---- BAJAS implícitas: en réplica pero ausentes de la fuente ----
+      // IMPORTANTE: excluye origen='manual'. Sin este filtro, TODO usuario
+      // creado a mano por el admin se desactivaría en la próxima sincronización
+      // (la fuente corporativa jamás lo conoce, así que siempre "está ausente").
       for (const r of replica) {
-        if (!fuentePorCedula[r.cedula] && r.activo_app) {
+        if (!fuentePorCedula[r.cedula] && r.activo_app && r.origen !== 'manual') {
           await client.query(
             `UPDATE colaboradores SET activo_app=FALSE, sincronizado_en=now()
               WHERE cedula=$1`, [r.cedula]);

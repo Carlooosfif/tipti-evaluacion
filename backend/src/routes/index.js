@@ -15,6 +15,7 @@ const reportes = require('../controllers/reportes.controller');
 const notificaciones = require('../controllers/notificaciones.controller');
 const analitica = require('../controllers/analitica.controller');
 const bitacora = require('../controllers/bitacora.controller');
+const usuarios = require('../controllers/usuarios.controller');
 
 const router = Router();
 const soloAdmin = [requireAuth, requireRole('administrador')];
@@ -69,5 +70,12 @@ router.post('/analitica/correccion', ...soloAdmin, analitica.corregir);
 
 // --- Bitácora de auditoría (RF-07): exclusiva del administrador ---
 router.get('/bitacora', ...soloAdmin, bitacora.listar);
+
+// --- Gestión de usuarios (roles evaluador/lectura): exclusiva del admin.
+// El administrador único NUNCA se crea/edita por aquí (ver usuarios.service.js).
+router.get('/usuarios', ...soloAdmin, usuarios.listar);
+router.post('/usuarios', ...soloAdmin, usuarios.crear);
+router.put('/usuarios/:cedula', ...soloAdmin, usuarios.actualizar);
+router.patch('/usuarios/:cedula/estado', ...soloAdmin, usuarios.cambiarEstado);
 
 module.exports = router;

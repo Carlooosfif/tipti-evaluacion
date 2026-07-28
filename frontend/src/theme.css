@@ -122,6 +122,8 @@ tr.clicable:hover { background: var(--naranja-suave); cursor: pointer; }
 .chip.volatil      { background: var(--ambar-suave); color: var(--ambar); }
 .chip.accion       { background: var(--fondo); color: var(--gris); border: 1px solid var(--linea);
                       font-weight: 700; text-transform: none; }
+.chip.manual       { background: var(--naranja-suave); color: var(--naranja-oscuro); }
+.chip.sincronizado { background: #EEF1F4; color: var(--gris); }
 
 /* --- Tarjetas KPI (Inicio) --- */
 .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));

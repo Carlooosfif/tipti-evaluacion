@@ -1,0 +1,153 @@
+// ============================================================================
+// services/usuarios.service.js — Gestión de usuarios por el administrador
+// ----------------------------------------------------------------------------
+// Modelo de autenticación (respetado aquí): el admin NO maneja contraseñas.
+// Google OAuth valida la identidad; esta pantalla solo decide qué correo
+// existe con qué rol y si está activo (ver auth.service.js). Reglas:
+//   * rol SIEMPRE ∈ {evaluador, lectura} — nunca 'administrador' por esta
+//     vía, ni al crear ni al editar, sin importar quién llame al endpoint
+//     (la validación vive aquí, no solo en el RBAC del endpoint).
+//   * El administrador único (seed) nunca aparece en este listado y no puede
+//     editarse ni desactivarse desde esta pantalla.
+//   * correo del dominio corporativo y único (RB del login).
+//   * Cada creación/edición/cambio de estado queda en bitácora (RF-07).
+// ============================================================================
+const db = require('../config/db');
+const { AppError } = require('../middleware/error');
+const { GOOGLE_ALLOWED_DOMAIN } = require('../config/env');
+const repo = require('../repositories/colaboradores.repo');
+
+const ROLES_GESTIONABLES = ['evaluador', 'lectura'];
+
+function validarCorreo(correo) {
+  if (!correo || !correo.trim()) throw new AppError(400, 'El correo es obligatorio');
+  const dominio = `@${GOOGLE_ALLOWED_DOMAIN}`.toLowerCase();
+  if (!correo.trim().toLowerCase().endsWith(dominio)) {
+    throw new AppError(400, `El correo debe pertenecer al dominio corporativo ${dominio}`);
+  }
+}
+
+function validarRol(rol) {
+  if (!ROLES_GESTIONABLES.includes(rol)) {
+    throw new AppError(400,
+      `Rol inválido: desde esta pantalla solo se gestionan los roles ${ROLES_GESTIONABLES.join(' y ')}`);
+  }
+}
+
+async function bitacora(usuario, accion, detalle) {
+  await db.query(
+    `INSERT INTO bitacora (usuario, accion, detalle) VALUES ($1,$2,$3)`,
+    [usuario, accion, JSON.stringify(detalle)]);
+}
+
+module.exports = {
+  listar: async (filtros) => repo.listarUsuarios(filtros),
+
+  crear: async (datos, admin) => {
+    const { correo, nombre_completo, cargo, area, nivel, formato_codigo, rol, correo_evaluador } = datos;
+    validarCorreo(correo);
+    validarRol(rol);
+    if (!nombre_completo || !nombre_completo.trim()) {
+      throw new AppError(400, 'El nombre completo es obligatorio');
+    }
+
+    const existente = await repo.porCorreo(correo);
+    if (existente) throw new AppError(409, `Ya existe un usuario con el correo ${correo}`);
+
+    let jefeNombre = null;
+    if (correo_evaluador) {
+      const evaluador = await repo.porCorreo(correo_evaluador);
+      if (!evaluador) throw new AppError(400, 'El evaluador asignado no existe en el sistema');
+      jefeNombre = evaluador.nombre_completo;
+    }
+
+    try {
+      const creado = await repo.crear({
+        nombre_completo: nombre_completo.trim(),
+        correo: correo.trim(),
+        cargo: cargo || null,
+        area: area || null,
+        nivel: nivel || null,
+        formato_codigo: formato_codigo || null,
+        rol,
+        correo_evaluador: correo_evaluador || null,
+        jefe_reporte: jefeNombre,
+      });
+      await bitacora(admin, 'crear_usuario',
+        { cedula: creado.cedula, correo: creado.correo, rol: creado.rol, origen: 'manual' });
+      return creado;
+    } catch (e) {
+      if (e.code === '23505') throw new AppError(409, `Ya existe un usuario con ese correo`);
+      if (e.code === '23503') throw new AppError(400, 'El formato indicado no existe');
+      throw e;
+    }
+  },
+
+  actualizar: async (cedula, datos, admin) => {
+    const actual = await repo.porCedula(cedula);
+    if (!actual) throw new AppError(404, 'Usuario no encontrado');
+    if (actual.rol === 'administrador') {
+      throw new AppError(403, 'El administrador no se gestiona desde esta pantalla');
+    }
+
+    const cambios = {};
+
+    if (datos.correo !== undefined && datos.correo.trim().toLowerCase() !== actual.correo.toLowerCase()) {
+      validarCorreo(datos.correo);
+      const otro = await repo.porCorreo(datos.correo);
+      if (otro && otro.cedula !== cedula) {
+        throw new AppError(409, `Ya existe un usuario con el correo ${datos.correo}`);
+      }
+      cambios.correo = datos.correo.trim();
+    }
+
+    if (datos.rol !== undefined && datos.rol !== actual.rol) {
+      validarRol(datos.rol);
+      cambios.rol = datos.rol;
+    }
+
+    if (datos.nombre_completo !== undefined) {
+      if (!datos.nombre_completo.trim()) throw new AppError(400, 'El nombre completo es obligatorio');
+      cambios.nombre_completo = datos.nombre_completo.trim();
+    }
+    for (const campo of ['cargo', 'area', 'nivel', 'formato_codigo']) {
+      if (datos[campo] !== undefined) cambios[campo] = datos[campo] || null;
+    }
+
+    if (datos.correo_evaluador !== undefined) {
+      if (datos.correo_evaluador) {
+        const evaluador = await repo.porCorreo(datos.correo_evaluador);
+        if (!evaluador) throw new AppError(400, 'El evaluador asignado no existe en el sistema');
+        cambios.correo_evaluador = datos.correo_evaluador;
+        cambios.jefe_reporte = evaluador.nombre_completo;
+      } else {
+        cambios.correo_evaluador = null;
+        cambios.jefe_reporte = null;
+      }
+    }
+
+    if (!Object.keys(cambios).length) return actual;
+
+    try {
+      const actualizado = await repo.actualizar(cedula, cambios);
+      await bitacora(admin, 'editar_usuario', { cedula, cambios });
+      return actualizado;
+    } catch (e) {
+      if (e.code === '23505') throw new AppError(409, 'Ya existe un usuario con ese correo');
+      if (e.code === '23503') throw new AppError(400, 'El formato indicado no existe');
+      throw e;
+    }
+  },
+
+  cambiarEstado: async (cedula, activo, admin) => {
+    const actual = await repo.porCedula(cedula);
+    if (!actual) throw new AppError(404, 'Usuario no encontrado');
+    if (actual.rol === 'administrador') {
+      throw new AppError(403, 'El administrador no se gestiona desde esta pantalla');
+    }
+    const actualizado = await repo.cambiarEstado(cedula, activo);
+    await bitacora(admin, activo ? 'activar_usuario' : 'desactivar_usuario',
+      { cedula, correo: actual.correo });
+    return actualizado;
+  },
+};

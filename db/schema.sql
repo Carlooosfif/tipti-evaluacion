@@ -28,6 +28,10 @@ CREATE TYPE etiqueta_tendencia AS ENUM ('mejora_sostenida', 'estable', 'declive'
 CREATE TYPE nivel_atencion     AS ENUM ('atencion_prioritaria', 'monitoreo', 'sin_alerta');
 CREATE TYPE tipo_intervencion  AS ENUM ('curso', 'mentoria', 'lectura', 'asignacion');
 CREATE TYPE sentido_objetivo   AS ENUM ('directa', 'indirecta');
+-- Distingue usuarios creados a mano por el administrador (gestión de
+-- usuarios) de los que llegan por la sincronización con la base maestra
+-- corporativa (RF-03). Los 'manual' nunca son tocados por la sincronización.
+CREATE TYPE origen_colaborador AS ENUM ('manual', 'sincronizado');
 
 -- ============================================================================
 -- 1. CONFIGURACIÓN METADATA-DRIVEN (editable por el administrador)
@@ -155,6 +159,8 @@ CREATE TABLE intervencion_competencias (
 
 -- 2.1 Réplica local de la base maestra corporativa (RF-03, solo lectura desde
 --     la fuente; esta tabla ES la réplica que el sistema mantiene sincronizada)
+--     Además funciona como tabla de USUARIOS: correo + rol es lo que valida
+--     el login (Google OAuth autentica identidad, esta tabla autoriza acceso).
 CREATE TABLE colaboradores (
     cedula           VARCHAR(15) PRIMARY KEY,
     nombre_completo  VARCHAR(160) NOT NULL,
@@ -170,9 +176,16 @@ CREATE TABLE colaboradores (
     rol              rol_acceso NOT NULL DEFAULT 'lectura',
     fecha_ingreso    DATE,
     activo_app       BOOLEAN NOT NULL DEFAULT TRUE,
+    origen           origen_colaborador NOT NULL DEFAULT 'sincronizado',
     sincronizado_en  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX ix_colab_evaluador ON colaboradores (correo_evaluador);
+
+-- Cédulas sintéticas para usuarios creados A MANO desde la gestión de
+-- usuarios (nunca tienen cédula real todavía). Prefijo 'M' + secuencia:
+-- estructuralmente no puede chocar con las cédulas numéricas reales de la
+-- fuente corporativa, así que la sincronización jamás las confunde.
+CREATE SEQUENCE seq_cedula_manual START 1;
 
 -- 2.2 Períodos de evaluación (RF-05)
 CREATE TABLE config_periodo (
