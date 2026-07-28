@@ -15,7 +15,7 @@ function formatearDetalle(d) {
 export default function Auditoria() {
   const [todos, setTodos] = useState([]);
   const [filas, setFilas] = useState([]);
-  const [filtros, setFiltros] = useState({ accion: '', usuario: '' });
+  const [filtros, setFiltros] = useState({ accion: '', usuario: '', desde: '', hasta: '' });
   const [cargando, setCargando] = useState(true);
 
   useEffect(() => {
@@ -30,6 +30,8 @@ export default function Auditoria() {
     const qs = new URLSearchParams({ limit: '500' });
     if (f.accion) qs.set('accion', f.accion);
     if (f.usuario) qs.set('usuario', f.usuario);
+    if (f.desde) qs.set('desde', f.desde);
+    if (f.hasta) qs.set('hasta', f.hasta);
     api(`/bitacora?${qs.toString()}`).then(setFilas);
   };
 
@@ -47,12 +49,18 @@ export default function Auditoria() {
           <option value="">Todas las acciones</option>
           {acciones.map((a) => <option key={a} value={a}>{a.replace(/_/g, ' ')}</option>)}
         </select>
-        <input style={{ width: 220 }} placeholder="Buscar por usuario…" value={filtros.usuario}
+        <input style={{ width: 200 }} placeholder="Buscar por usuario…" value={filtros.usuario}
           aria-label="Filtrar por usuario"
           onChange={(e) => aplicarFiltros({ ...filtros, usuario: e.target.value })} />
+        <label className="etiqueta" style={{ marginBottom: 0 }}>Desde
+          <input type="date" style={{ width: 150, marginTop: 3 }} value={filtros.desde}
+            onChange={(e) => aplicarFiltros({ ...filtros, desde: e.target.value })} /></label>
+        <label className="etiqueta" style={{ marginBottom: 0 }}>Hasta
+          <input type="date" style={{ width: 150, marginTop: 3 }} value={filtros.hasta}
+            onChange={(e) => aplicarFiltros({ ...filtros, hasta: e.target.value })} /></label>
       </div>
 
-      <div className="tarjeta" style={{ padding: 0 }}>
+      <div className="tarjeta tabla-larga" style={{ padding: 0 }}>
         <table>
           <thead><tr>
             <th>Fecha y hora</th><th>Usuario</th><th>Acción</th><th>Contexto</th><th>Detalle</th>

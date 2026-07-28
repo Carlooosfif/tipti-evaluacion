@@ -9,13 +9,12 @@ al anteproyecto Capstone:
   - 4 formatos con las ponderaciones observadas en los archivos fuente:
       ED-1A2  -> 80% objetivos / 20% competencias  (fórmula del archivo)
       ED-3A4  -> 50% / 50%                          (AVERAGE en el archivo)
-      ED-5A6  -> 40% / 40% / 20% comportamientos    (config inicial editable*)
-      ED-7A8  -> 40% / 40% / 20% comportamientos    (config inicial editable*)
-    (*) Los archivos fuente calculan AVERAGE(obj, comp) y la hoja
-        DETALLE_COMPORTAMIENTOS de la base maestra está vacía (estado_diseno
-        pendiente). Se habilitan comportamientos con peso inicial 20% como
-        demostración del requerimiento de ponderaciones editables por el
-        administrador; el peso real lo fija People & Culture desde la UI.
+      ED-5A6  -> 40% / 60%                          (objetivos / competencias)
+      ED-7A8  -> 40% / 60%                          (objetivos / competencias)
+    (*) Por decisión de People & Culture, el modelo usa SOLO objetivos y
+        competencias — no existe una sección de "comportamientos" (se
+        consideraba redundante con competencias). No hay tabla, catálogo
+        ni columna para comportamientos en ninguna parte del sistema.
   - 292 colaboradores (191/82/13/6 por formato, distribución del Anexo 1),
     con 1 administradora, 16 evaluadores y 275 usuarios de lectura.
   - 4 trimestres CERRADOS (2025-Q3 a 2026-Q2) con trayectorias de tendencia
@@ -54,24 +53,45 @@ FORMATOS = [
     ]),
     ("ED-5A6", "Evaluación de Desempeño Niveles 5-6", "Leader, Head, Manager", [
         ("objetivos",       True,  True, 100, 40),
-        ("competencias",    False, True,   0, 40),
-        ("comportamientos", False, True,   0, 20),
+        ("competencias",    False, True,   0, 60),
     ]),
     ("ED-7A8", "Evaluación de Desempeño Niveles 7-8", "Senior Manager, Director", [
         ("objetivos",       True,  True, 100, 40),
-        ("competencias",    False, True,   0, 40),
-        ("comportamientos", False, True,   0, 20),
+        ("competencias",    False, True,   0, 60),
     ]),
 ]
 
-# Escala de conversión cumplimiento de KPI -> puntaje 1..5 (rangos parametrizables;
-# replica el patrón "meta mínima / objetivo / máxima" de los archivos fuente)
+# Escala real de conversión puntaje 0..5 -> % de pago variable (SOLO
+# REFERENCIAL: no interviene en el cálculo, solo se muestra al evaluador y
+# en el PDF). El puntaje de cada objetivo lo deriva puntaje_desde_resultado()
+# comparando resultado_alcanzado contra los 3 umbrales propios del KPI.
 ESCALA = [
-    (1, "Por debajo de meta mínima",   0.00, 1.0),
-    (2, "Alcanza meta mínima",         0.60, 2.0),
-    (3, "Entre mínima y objetivo",     0.80, 3.0),
-    (4, "Alcanza meta objetivo",       0.95, 4.0),
-    (5, "Alcanza o supera meta máxima",1.10, 5.0),
+    (0, "Por debajo de la meta mínima",              0.0,   0.0),
+    (1, "Alcanza la meta mínima",                     70.0,  1.0),
+    (2, "Entre la meta mínima y la meta objetivo",    90.0,  2.0),
+    (3, "Alcanza la meta objetivo",                  100.0,  3.0),
+    (4, "Supera la meta objetivo, bajo la meta máxima", 105.0, 4.0),
+    (5, "Alcanza o supera la meta máxima",           110.0,  5.0),
+]
+
+# Catálogo de objetivos sintéticos por sentido, fiel al vocabulario real de
+# Tipti: 'directa' = más es mejor (ventas, productividad...); 'indirecta' =
+# menos es mejor (mermas, quejas, tiempos...). Cada tupla trae metas base
+# (mínima, objetivo, máxima) que el generador ajusta con una pequeña
+# variación por evaluación.
+OBJETIVOS_DIRECTOS = [
+    ("Incremento de ventas del área", "Campaña de fidelización de clientes", "$", (80000, 100000, 120000)),
+    ("Cumplimiento de pedidos entregados a tiempo", "Optimización de rutas logísticas", "%", (85, 95, 100)),
+    ("Nuevos clientes captados", "Estrategia de adquisición digital", "clientes", (150, 200, 260)),
+    ("Índice de satisfacción del cliente (NPS)", "Programa de mejora de experiencia", "puntos", (60, 75, 85)),
+    ("Productividad por colaborador", "Rediseño de procesos operativos", "%", (85, 100, 115)),
+]
+OBJETIVOS_INDIRECTOS = [
+    ("Reducción de mermas de inventario", "Control de calidad en bodega", "%", (6, 3, 1)),
+    ("Quejas de clientes recibidas", "Plan de mejora de atención al cliente", "quejas", (40, 20, 8)),
+    ("Tiempo promedio de entrega", "Rediseño de rutas de despacho", "minutos", (60, 40, 25)),
+    ("Tasa de rotación de personal del área", "Plan de retención de talento", "%", (12, 7, 3)),
+    ("Incidentes de seguridad reportados", "Reforzamiento del protocolo de seguridad", "incidentes", (10, 4, 1)),
 ]
 
 COMPETENCIAS = ["Determinación", "Innovación", "Optimismo",
@@ -110,16 +130,6 @@ ITEMS_COMPETENCIA = {
         "Actúa conforme a su criterio ético aun bajo presión.",
         "Induce a otros a actuar de acuerdo con los valores."],
 }
-
-# Comportamientos de liderazgo (ED-5A6 y ED-7A8) — catálogo inicial editable
-COMPORTAMIENTOS = [
-    ("Liderazgo de equipos", "Desarrolla y motiva a los miembros de su equipo."),
-    ("Visión estratégica", "Alinea las decisiones de su área con los objetivos corporativos."),
-    ("Gestión del cambio", "Conduce a su equipo a través de transformaciones organizacionales."),
-    ("Comunicación efectiva", "Transmite con claridad prioridades y expectativas."),
-    ("Toma de decisiones", "Decide con criterio balanceando datos, riesgo y oportunidad."),
-    ("Desarrollo de talento", "Identifica y potencia el talento de sus colaboradores."),
-]
 
 # Catálogo institucional de intervenciones de desarrollo (recomendador RF-08)
 INTERVENCIONES = [
@@ -289,23 +299,73 @@ def serie_objetivo(c):
     return [round(clamp(v), 2) for v in serie]
 
 
-def escala_desde_cumplimiento(cumpl):
-    """Motor de conversión: cumplimiento (fracción de la meta) -> escala 1..5
-    usando los rangos de ESCALA (mismo algoritmo que usará el backend)."""
-    puntaje = ESCALA[0][3]
-    for _, _, lim, p in ESCALA:
-        if cumpl >= lim:
-            puntaje = p
-    return puntaje
+def puntaje_desde_resultado(resultado, minima, meta, supera, sentido):
+    """Espejo EXACTO de motor.service.js::puntajeDesdeResultado — se usa aquí
+    para que los puntajes guardados en el seed sean coherentes con lo que el
+    motor real del backend calcularía a partir de los mismos datos."""
+    if sentido == "indirecta":
+        if resultado > minima: return 0
+        if resultado == minima: return 1
+        if resultado > meta: return 2
+        if resultado == meta: return 3
+        if resultado > supera: return 4
+        return 5
+    # 'directa'
+    if resultado < minima: return 0
+    if resultado == minima: return 1
+    if resultado < meta: return 2
+    if resultado == meta: return 3
+    if resultado < supera: return 4
+    return 5
 
 
-def cumplimiento_para_escala(esc):
-    """Inverso aproximado: dado un puntaje objetivo, produce un % de
-    cumplimiento verosímil dentro del rango correspondiente."""
-    rangos = {1.0: (0.30, 0.59), 2.0: (0.60, 0.79), 3.0: (0.80, 0.94),
-              4.0: (0.95, 1.09), 5.0: (1.10, 1.30)}
-    lo, hi = rangos[esc]
-    return round(random.uniform(lo, hi), 3)
+def generar_metas(base, sentido):
+    """Jitter (±6%) de las metas base preservando el orden requerido por el
+    sentido; si el jitter llegara a invertir el orden, se usa la base tal cual."""
+    minima, meta, supera = base
+    f = lambda v: round(v * random.uniform(0.94, 1.06), 2)
+    m, me, s = f(minima), f(meta), f(supera)
+    if sentido == "directa" and not (m < me < s):
+        m, me, s = minima, meta, supera
+    if sentido == "indirecta" and not (m > me > s):
+        m, me, s = minima, meta, supera
+    return m, me, s
+
+
+def resultado_para_puntaje(puntaje, minima, meta, supera, sentido):
+    """Inverso: dado un puntaje 0..5 deseado, produce un resultado_alcanzado
+    verosímil dentro de la banda correspondiente, respetando el sentido."""
+    if sentido == "directa":
+        bandas = {
+            0: (minima * 0.60, minima * 0.97),
+            1: (minima, minima),
+            2: (minima + (meta - minima) * 0.15, minima + (meta - minima) * 0.85),
+            3: (meta, meta),
+            4: (meta + (supera - meta) * 0.15, meta + (supera - meta) * 0.85),
+            5: (supera, supera * 1.15),
+        }
+    else:
+        bandas = {
+            0: (minima * 1.03, minima * 1.40),
+            1: (minima, minima),
+            2: (meta + (minima - meta) * 0.15, meta + (minima - meta) * 0.85),
+            3: (meta, meta),
+            4: (supera + (meta - supera) * 0.15, supera + (meta - supera) * 0.85),
+            5: (supera * 0.70, supera),
+        }
+    lo, hi = bandas[puntaje]
+    return round(random.uniform(min(lo, hi), max(lo, hi)), 2)
+
+
+def elegir_objetivos_kpi(n):
+    """Mezcla directas/indirectas para las n metas de una evaluación,
+    garantizando al menos un objetivo 'directa' (el caso más común)."""
+    n_dir = 1 if n <= 2 else random.choice([1, 2])
+    n_ind = n - n_dir
+    elegidos = [(cat, "directa") for cat in random.sample(OBJETIVOS_DIRECTOS, n_dir)] + \
+               [(cat, "indirecta") for cat in random.sample(OBJETIVOS_INDIRECTOS, n_ind)]
+    random.shuffle(elegidos)
+    return elegidos
 
 
 def main():
@@ -319,10 +379,10 @@ def main():
     #   SOLO en el seed de desarrollo (el rol postgres es superusuario).
     cur.execute("ALTER TABLE bitacora DISABLE TRIGGER trg_bitacora_no_delete;")
     for t in ["clasificaciones_tendencia", "modelo_versiones", "historial_reasignacion",
-              "bitacora", "detalle_comportamientos", "detalle_competencias",
+              "bitacora", "detalle_competencias",
               "detalle_objetivos", "evaluaciones", "config_periodo", "colaboradores",
               "intervencion_competencias", "catalogo_intervenciones",
-              "catalogo_comportamientos", "catalogo_competencia_items",
+              "catalogo_competencia_items",
               "catalogo_competencias", "escalas_cumplimiento", "formato_secciones",
               "formatos"]:
         cur.execute(f"DELETE FROM {t};")
@@ -339,10 +399,10 @@ def main():
                 (formato_id, seccion, aplica_q1_q3, aplica_q2_q4, peso_q1_q3, peso_q2_q4, modificado_por)
                 VALUES (%s,%s,%s,%s,%s,%s,'seed')""",
                         (formato_id[codigo], seccion, q13, q24, p13, p24))
-        for orden, desc, lim, punt in ESCALA:
+        for orden, desc, pct, punt in ESCALA:
             cur.execute("""INSERT INTO escalas_cumplimiento
-                (formato_id, orden, descripcion, limite_inferior, puntaje)
-                VALUES (%s,%s,%s,%s,%s)""", (formato_id[codigo], orden, desc, lim, punt))
+                (formato_id, orden, descripcion, pct_pago_variable, puntaje)
+                VALUES (%s,%s,%s,%s,%s)""", (formato_id[codigo], orden, desc, pct, punt))
         for i, comp in enumerate(COMPETENCIAS, 1):
             cur.execute("""INSERT INTO catalogo_competencias (formato_id, orden, competencia)
                 VALUES (%s,%s,%s) RETURNING id""", (formato_id[codigo], i, comp))
@@ -351,11 +411,6 @@ def main():
                 cur.execute("""INSERT INTO catalogo_competencia_items
                     (competencia_id, orden, descripcion) VALUES (%s,%s,%s)""",
                             (comp_id, j, item))
-        if codigo in ("ED-5A6", "ED-7A8"):
-            for i, (comp, desc) in enumerate(COMPORTAMIENTOS, 1):
-                cur.execute("""INSERT INTO catalogo_comportamientos
-                    (formato_id, orden, comportamiento, descripcion) VALUES (%s,%s,%s,%s)""",
-                            (formato_id[codigo], i, comp, desc))
 
     # -- 2. Intervenciones ------------------------------------------------------
     for cod, nom, tipo, comps in INTERVENCIONES:
@@ -404,27 +459,39 @@ def main():
         es_q24 = tri in (2, 4)
         clave_q = "q24" if es_q24 else "q13"
 
-        eval_rows, det_obj, det_comp, det_compt = [], [], [], []
+        eval_rows, det_obj, det_comp = [], [], []
 
         for c in colaboradores:
             target = series[c["cedula"]][idx]
             pesos = pesos_vigentes[(c["formato"], clave_q)]
             p_obj = pesos.get("objetivos", 0)
             p_comp = pesos.get("competencias", 0)
-            p_compt = pesos.get("comportamientos", 0)
 
             # Derivar puntajes por sección alrededor del target
-            s_obj = clamp(target + random.gauss(0, 0.18))
+            obj_target = clamp(target + random.gauss(0, 0.18))
             s_comp = clamp(target + random.gauss(0, 0.22)) if p_comp else None
-            s_compt = clamp(target + random.gauss(0, 0.25)) if p_compt else None
 
-            # --- Detalle de objetivos: 2-3 KPIs cuya media ponderada ≈ s_obj ---
+            # --- Detalle de objetivos: 2-3 KPIs con metas reales (mínima/meta/
+            #     supera), sentido directa o indirecta, y resultado_alcanzado
+            #     del que se deriva el puntaje con la MISMA regla del motor
+            #     real (puntaje_desde_resultado) — subtotal = suma de ponderados.
             n_obj = random.choice([2, 2, 3])
-            escalas_obj = []
-            for _ in range(n_obj):
-                esc = clamp(round(s_obj + random.gauss(0, 0.4)))
-                escalas_obj.append(float(int(esc)))  # escala discreta 1..5
-            s_obj = round(sum(escalas_obj) / n_obj, 2)  # recalcular como hará el motor
+            pond = round(100 / n_obj, 2)
+            objetivos_kpi = []
+            for cat, sentido in elegir_objetivos_kpi(n_obj):
+                nombre, palanca, unidad, base = cat
+                minima, meta, supera = generar_metas(base, sentido)
+                punt_deseado = int(clamp(round(obj_target + random.gauss(0, 0.6)), 0, 5))
+                resultado = resultado_para_puntaje(punt_deseado, minima, meta, supera, sentido)
+                puntaje = puntaje_desde_resultado(resultado, minima, meta, supera, sentido)
+                puntaje_ponderado = round(puntaje * pond / 100, 2)
+                objetivos_kpi.append({
+                    "objetivo": nombre, "palanca": palanca, "unidad": unidad, "sentido": sentido,
+                    "cumplimiento_minimo": minima, "cumplimiento_meta": meta, "cumplimiento_supera": supera,
+                    "peso_objetivo": pond, "resultado_alcanzado": resultado,
+                    "puntaje": puntaje, "puntaje_ponderado": puntaje_ponderado,
+                })
+            s_obj = round(sum(o["puntaje_ponderado"] for o in objetivos_kpi), 2)  # subtotal real
 
             # --- Detalle de competencias: 6 x 4 ítems, media ≈ s_comp ---
             if s_comp is not None:
@@ -438,14 +505,8 @@ def main():
                     medias_comp.append(sum(items) / 4)
                 s_comp = round(sum(medias_comp) / len(medias_comp), 2)
 
-            # --- Detalle de comportamientos (solo 5A6/7A8 en Q2/Q4) ---
-            if s_compt is not None:
-                punt_compt = [clamp(round((s_compt + random.gauss(0, 0.4)) * 2) / 2)
-                              for _ in COMPORTAMIENTOS]
-                s_compt = round(sum(punt_compt) / len(punt_compt), 2)
-
             # --- Puntaje final: fórmula del motor con pesos snapshot ---
-            final = (s_obj * p_obj + (s_comp or 0) * p_comp + (s_compt or 0) * p_compt) / 100
+            final = (s_obj * p_obj + (s_comp or 0) * p_comp) / 100
             final = round(final, 2)
 
             f_cierre = datetime(anio, 3 * tri - 2, 1, tzinfo=timezone.utc) + \
@@ -454,57 +515,50 @@ def main():
             eval_rows.append((periodo_id, anio, tri, c["cedula"], c["nombre"], c["correo"],
                               c["cargo"], c["area"], c["nivel"], c["formato"],
                               c["jefe"], c["correo_evaluador"], c["jefe"], c["correo_evaluador"],
-                              p_obj > 0, p_comp > 0, p_compt > 0, p_obj, p_comp, p_compt,
+                              p_obj > 0, p_comp > 0, p_obj, p_comp,
                               "lista", f_cierre, c["correo_evaluador"], f_cierre, c["correo_evaluador"],
-                              s_obj, s_comp, s_compt, final))
+                              s_obj, s_comp, final))
             # Guardar detalles en memoria; se insertan tras conocer los IDs
-            det_obj.append((c["cedula"], escalas_obj))
+            det_obj.append((c["cedula"], objetivos_kpi))
             det_comp.append((c["cedula"], puntajes_items if s_comp is not None else None))
-            det_compt.append((c["cedula"], punt_compt if s_compt is not None else None))
 
         execute_values(cur, """INSERT INTO evaluaciones
             (periodo_id, anio, trimestre, cedula, nombre_colaborador, correo_colaborador,
              cargo, area, nivel, formato_codigo,
              jefe_original, correo_evaluador_original, jefe_actual, correo_evaluador_actual,
-             usa_objetivos, usa_competencias, usa_comportamientos,
-             peso_objetivos, peso_competencias, peso_comportamientos,
+             usa_objetivos, usa_competencias,
+             peso_objetivos, peso_competencias,
              estado, fecha_ultima_edicion, editada_por, fecha_lista, marcada_lista_por,
-             puntaje_objetivos, puntaje_competencias, puntaje_comportamientos, puntaje_final)
+             puntaje_objetivos, puntaje_competencias, puntaje_final)
             VALUES %s RETURNING id, cedula""", eval_rows, page_size=300)
         id_por_cedula = {ced: eid for eid, ced in cur.fetchall()}
 
-        rows_o, rows_c, rows_ct = [], [], []
-        for (ced, escalas), (_, comps), (_, compts) in zip(det_obj, det_comp, det_compt):
+        rows_o, rows_c = [], []
+        for (ced, objetivos_kpi), (_, comps) in zip(det_obj, det_comp):
             eid = id_por_cedula[ced]
-            pond = round(100 / len(escalas), 2)
-            for i, esc in enumerate(escalas, 1):
-                rows_o.append((eid, i, f"Objetivo trimestral {i}", None, 80, 100, 120, "%",
-                               pond, cumplimiento_para_escala(esc), esc, None))
+            for i, o in enumerate(objetivos_kpi, 1):
+                rows_o.append((eid, i, o["objetivo"], o["palanca"],
+                               o["cumplimiento_minimo"], o["cumplimiento_meta"], o["cumplimiento_supera"],
+                               o["unidad"], o["sentido"], o["peso_objetivo"], o["resultado_alcanzado"],
+                               o["puntaje"], o["puntaje_ponderado"], None))
             if comps:
                 for comp, items in comps.items():
                     for j, p in enumerate(items, 1):
                         rows_c.append((eid, comp, j, ITEMS_COMPETENCIA[comp][j - 1], p, None))
-            if compts:
-                for i, p in enumerate(compts, 1):
-                    rows_ct.append((eid, i, COMPORTAMIENTOS[i - 1][0],
-                                    COMPORTAMIENTOS[i - 1][1], p, None))
             bitacora_rows.append((eid, "sistema", "crear_eval",
                                   Json({"periodo": f"{anio}-Q{tri}"}), None))
             bitacora_rows.append((eid, "evaluador", "marcar_lista",
                                   Json({"periodo": f"{anio}-Q{tri}"}), None))
 
         execute_values(cur, """INSERT INTO detalle_objetivos
-            (evaluacion_id, orden, nombre_objetivo, descripcion, meta_minima, meta_objetivo,
-             meta_maxima, unidad_medida, ponderacion_item, cumplimiento, escala, comentario)
+            (evaluacion_id, orden, objetivo, palanca, cumplimiento_minimo, cumplimiento_meta,
+             cumplimiento_supera, unidad, sentido, peso_objetivo, resultado_alcanzado,
+             puntaje, puntaje_ponderado, comentario)
             VALUES %s""", rows_o, page_size=500)
         if rows_c:
             execute_values(cur, """INSERT INTO detalle_competencias
                 (evaluacion_id, competencia, orden_item, descripcion, puntaje, comentario)
                 VALUES %s""", rows_c, page_size=1000)
-        if rows_ct:
-            execute_values(cur, """INSERT INTO detalle_comportamientos
-                (evaluacion_id, orden, comportamiento, descripcion, puntaje, comentario)
-                VALUES %s""", rows_ct, page_size=500)
 
     execute_values(cur, """INSERT INTO bitacora (evaluacion_id, usuario, accion, detalle, creado_en)
         VALUES %s""",
@@ -522,7 +576,6 @@ def main():
         ("SELECT anio, trimestre, COUNT(*) FROM evaluaciones GROUP BY 1,2 ORDER BY 1,2", "Evaluaciones por período"),
         ("SELECT COUNT(*) FROM detalle_objetivos", "Filas detalle_objetivos"),
         ("SELECT COUNT(*) FROM detalle_competencias", "Filas detalle_competencias"),
-        ("SELECT COUNT(*) FROM detalle_comportamientos", "Filas detalle_comportamientos"),
         ("SELECT COUNT(*) FROM bitacora", "Registros de bitácora"),
     ]:
         cur.execute(q)

@@ -1,40 +1,81 @@
 // ============================================================================
 // services/motor.service.js — MOTOR DE CÁLCULO DIRIGIDO POR METADATOS
 // ----------------------------------------------------------------------------
-// Replica exactamente la lógica de los archivos fuente de Tipti (RB-08):
-//
-//  puntaje_objetivos      = promedio ponderado de las escalas de cada KPI,
-//                           donde escala = conversión del % de cumplimiento
-//                           mediante los rangos de escalas_cumplimiento.
-//  puntaje_competencias   = promedio de los promedios por competencia
+//  puntaje (por objetivo) = conversión 0..5 de `resultado_alcanzado` contra
+//                           los 3 umbrales propios del objetivo (mínimo, meta,
+//                           supera) según su `sentido`. Ver puntajeDesdeResultado.
+//  puntaje_ponderado       = puntaje * peso_objetivo / 100
+//  puntaje_objetivos       = subtotal de la sección = Σ puntaje_ponderado de
+//                           los objetivos ya calificados (RB-08).
+//  puntaje_competencias    = promedio de los promedios por competencia
 //                           (fórmula AVERAGE(L61..L96) de los archivos:
 //                           media de las 6 medias, NO media de los 24 ítems).
-//  puntaje_comportamientos= promedio simple de los ítems.
-//  puntaje_final          = Σ (puntaje_sección × peso_sección) / 100
+//  puntaje_final           = Σ (puntaje_sección × peso_sección) / 100
 //                           usando los PESOS SNAPSHOT de la evaluación.
 //
 // Ninguna ponderación ni umbral está codificada aquí: todo llega como datos.
 // ============================================================================
 const round2 = (v) => Math.round(v * 100) / 100;
 
-// Conversión cumplimiento -> escala 1..5 con los rangos del formato
-function escalaDesdeCumplimiento(cumplimiento, rangos) {
-  if (cumplimiento === null || cumplimiento === undefined) return null;
-  let puntaje = Number(rangos[0].puntaje);
-  for (const r of rangos) {
-    if (Number(cumplimiento) >= Number(r.limite_inferior)) puntaje = Number(r.puntaje);
+// ----------------------------------------------------------------------------
+// Conversión resultado_alcanzado -> puntaje 0..5, según el SENTIDO del KPI.
+//
+// Escala oficial (referencial en % de pago variable, NUNCA usado en el
+// cálculo — solo se muestra):
+//   < meta mínima                       -> 0  (0%)
+//   = meta mínima                       -> 1  (70%)
+//   entre meta mínima y < meta objetivo -> 2  (90%)
+//   = meta objetivo                     -> 3  (100%)
+//   > meta objetivo y < meta máxima     -> 4  (105%)
+//   >= meta máxima (supera)             -> 5  (110%)
+//
+// 'directa' (más es mejor, ej. ventas): la escala de arriba se aplica tal
+// cual, en orden ASCENDENTE (mínimo < meta < supera).
+//
+// 'indirecta' (menos es mejor, ej. mermas/quejas/tiempos): los 3 umbrales
+// descienden en el mismo orden de "peor a mejor" (mínimo > meta > supera), así
+// que la comparación se INVIERTE término a término — es un espejo exacto de
+// la regla directa, no una tabla nueva:
+//   > meta mínima                       -> 0  (peor que el peor umbral)
+//   = meta mínima                       -> 1
+//   entre meta objetivo y < meta mínima -> 2
+//   = meta objetivo                     -> 3
+//   entre meta supera y < meta objetivo -> 4
+//   <= meta supera                      -> 5  (mejor que el mejor umbral)
+// ----------------------------------------------------------------------------
+function puntajeDesdeResultado({ resultado_alcanzado, cumplimiento_minimo,
+                                  cumplimiento_meta, cumplimiento_supera, sentido }) {
+  const resultado = resultado_alcanzado, minimo = cumplimiento_minimo,
+        meta = cumplimiento_meta, supera = cumplimiento_supera;
+  if ([resultado, minimo, meta, supera].some((v) => v === null || v === undefined)) return null;
+  const r = Number(resultado), min = Number(minimo), m = Number(meta), sup = Number(supera);
+
+  if (sentido === 'indirecta') {
+    if (r > min) return 0;
+    if (r === min) return 1;
+    if (r > m) return 2;
+    if (r === m) return 3;
+    if (r > sup) return 4;
+    return 5;
   }
-  return puntaje;
+  // 'directa' (por defecto)
+  if (r < min) return 0;
+  if (r === min) return 1;
+  if (r < m) return 2;
+  if (r === m) return 3;
+  if (r < sup) return 4;
+  return 5;
 }
 
+// Subtotal de la sección Objetivos: suma de los puntajes ponderados ya
+// calculados (no una media renormalizada) — un objetivo sin resultado aún no
+// aporta, así el subtotal "en vivo" refleja el avance real, no una proyección.
 function puntajeObjetivos(objetivos) {
-  const conEscala = objetivos.filter((o) => o.escala !== null);
-  if (!conEscala.length) return null;
-  const sumaPeso = conEscala.reduce((a, o) => a + Number(o.ponderacion_item || 0), 0);
-  if (sumaPeso <= 0) return null;
-  const suma = conEscala.reduce(
-    (a, o) => a + Number(o.escala) * Number(o.ponderacion_item), 0);
-  return round2(suma / sumaPeso);
+  if (!objetivos.length) return null;
+  const calificados = objetivos.filter((o) => o.puntaje !== null && o.puntaje !== undefined);
+  if (!calificados.length) return null;
+  const subtotal = calificados.reduce((a, o) => a + Number(o.puntaje_ponderado || 0), 0);
+  return round2(subtotal);
 }
 
 function puntajeCompetencias(items) {
@@ -48,36 +89,23 @@ function puntajeCompetencias(items) {
   return round2(medias.reduce((a, b) => a + b, 0) / medias.length);
 }
 
-function puntajeComportamientos(items) {
-  const validos = items.filter((i) => i.puntaje !== null);
-  if (!validos.length) return null;
-  return round2(validos.reduce((a, i) => a + Number(i.puntaje), 0) / validos.length);
-}
-
 // Cálculo completo de la evaluación con sus pesos snapshot
 function calcular(ev, detalles) {
   const pObj = ev.usa_objetivos ? puntajeObjetivos(detalles.objetivos) : null;
   const pComp = ev.usa_competencias ? puntajeCompetencias(detalles.competencias) : null;
-  const pCompt = ev.usa_comportamientos ? puntajeComportamientos(detalles.comportamientos) : null;
 
   let final = null;
-  const listo =
-    (!ev.usa_objetivos || pObj !== null) &&
-    (!ev.usa_competencias || pComp !== null) &&
-    (!ev.usa_comportamientos || pCompt !== null);
-  if (listo && (pObj !== null || pComp !== null || pCompt !== null)) {
+  const listo = (!ev.usa_objetivos || pObj !== null) && (!ev.usa_competencias || pComp !== null);
+  if (listo && (pObj !== null || pComp !== null)) {
     final = round2(
       ((pObj || 0) * Number(ev.peso_objetivos) +
-       (pComp || 0) * Number(ev.peso_competencias) +
-       (pCompt || 0) * Number(ev.peso_comportamientos)) / 100);
+       (pComp || 0) * Number(ev.peso_competencias)) / 100);
   }
   return {
     puntaje_objetivos: pObj,
     puntaje_competencias: pComp,
-    puntaje_comportamientos: pCompt,
     puntaje_final: final,
   };
 }
 
-module.exports = { escalaDesdeCumplimiento, puntajeObjetivos,
-                   puntajeCompetencias, puntajeComportamientos, calcular, round2 };
+module.exports = { puntajeDesdeResultado, puntajeObjetivos, puntajeCompetencias, calcular, round2 };

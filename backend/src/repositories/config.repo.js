@@ -15,11 +15,13 @@ module.exports = {
     return rows;
   },
 
+  // Tabla REFERENCIAL puntaje 0..5 -> % de pago variable (no interviene en el
+  // cálculo; el evaluador y el PDF la usan solo como guía de lectura).
   escala: async (codigo) => {
     const { rows } = await db.query(
-      `SELECT ec.limite_inferior, ec.puntaje
+      `SELECT ec.orden, ec.descripcion, ec.puntaje, ec.pct_pago_variable
          FROM escalas_cumplimiento ec JOIN formatos f ON f.id = ec.formato_id
-        WHERE f.codigo = $1 ORDER BY ec.limite_inferior`, [codigo]);
+        WHERE f.codigo = $1 ORDER BY ec.orden`, [codigo]);
     return rows;
   },
 
@@ -30,14 +32,6 @@ module.exports = {
          JOIN catalogo_competencia_items ci ON ci.competencia_id = cc.id
          JOIN formatos f ON f.id = cc.formato_id
         WHERE f.codigo = $1 ORDER BY cc.orden, ci.orden`, [codigo]);
-    return rows;
-  },
-
-  catalogoComportamientos: async (codigo) => {
-    const { rows } = await db.query(
-      `SELECT cb.orden, cb.comportamiento, cb.descripcion
-         FROM catalogo_comportamientos cb JOIN formatos f ON f.id = cb.formato_id
-        WHERE f.codigo = $1 ORDER BY cb.orden`, [codigo]);
     return rows;
   },
 
@@ -90,6 +84,42 @@ module.exports = {
         `INSERT INTO bitacora (usuario, accion, detalle)
          VALUES ($1, 'editar_ponderacion', $2)`,
         [usuario, JSON.stringify({ formato: codigo, secciones })]);
+      return true;
+    });
+  },
+
+  // Reemplazo completo del catálogo de competencias de un formato (RB-08).
+  // Las evaluaciones YA generadas copiaron su detalle por valor al
+  // instanciarse (sin FK al catálogo), así que este reemplazo nunca altera
+  // evaluaciones existentes — solo afecta a los períodos que se activen luego.
+  reemplazarCompetencias: async (codigo, competencias, usuario) => {
+    return db.tx(async (client) => {
+      const { rows } = await client.query('SELECT id FROM formatos WHERE codigo = $1', [codigo]);
+      if (!rows.length) return null;
+      const formatoId = rows[0].id;
+      await client.query(
+        `DELETE FROM catalogo_competencia_items WHERE competencia_id IN
+           (SELECT id FROM catalogo_competencias WHERE formato_id = $1)`, [formatoId]);
+      await client.query('DELETE FROM catalogo_competencias WHERE formato_id = $1', [formatoId]);
+      let orden = 0;
+      for (const c of competencias) {
+        orden += 1;
+        const { rows: compRows } = await client.query(
+          `INSERT INTO catalogo_competencias (formato_id, orden, competencia)
+           VALUES ($1,$2,$3) RETURNING id`, [formatoId, orden, c.competencia]);
+        const competenciaId = compRows[0].id;
+        let ordenItem = 0;
+        for (const item of c.items) {
+          ordenItem += 1;
+          await client.query(
+            `INSERT INTO catalogo_competencia_items (competencia_id, orden, descripcion)
+             VALUES ($1,$2,$3)`, [competenciaId, ordenItem, item]);
+        }
+      }
+      await client.query(
+        `INSERT INTO bitacora (usuario, accion, detalle)
+         VALUES ($1, 'editar_catalogo_competencias', $2)`,
+        [usuario, JSON.stringify({ formato: codigo, n_competencias: competencias.length })]);
       return true;
     });
   },

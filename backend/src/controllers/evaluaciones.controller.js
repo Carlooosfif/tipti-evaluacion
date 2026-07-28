@@ -1,4 +1,5 @@
 const repo = require('../repositories/evaluaciones.repo');
+const configRepo = require('../repositories/config.repo');
 const { AppError } = require('../middleware/error');
 
 // Autorización a nivel de RECURSO: además del rol, se verifica que el
@@ -14,8 +15,8 @@ function puedeVer(user, ev) {
 module.exports = {
   listar: async (req, res, next) => {
     try {
-      const { anio, trimestre, estado } = req.query;
-      res.json(await repo.listarSegunRol(req.user, { anio, trimestre, estado }));
+      const { anio, trimestre, estado, area, formato, evaluador, q } = req.query;
+      res.json(await repo.listarSegunRol(req.user, { anio, trimestre, estado, area, formato, evaluador, q }));
     } catch (e) { next(e); }
   },
 
@@ -24,8 +25,9 @@ module.exports = {
       const ev = await repo.porId(parseInt(req.params.id, 10));
       if (!ev) throw new AppError(404, 'Evaluación no encontrada');
       if (!puedeVer(req.user, ev)) throw new AppError(403, 'Sin acceso a esta evaluación');
-      const detalles = await repo.detalles(ev.id);
-      res.json({ ...ev, ...detalles });
+      const [detalles, escala_referencia] = await Promise.all([
+        repo.detalles(ev.id), configRepo.escala(ev.formato_codigo)]);
+      res.json({ ...ev, ...detalles, escala_referencia });
     } catch (e) { next(e); }
   },
 };

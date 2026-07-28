@@ -13,7 +13,6 @@
 const db = require('../config/db');
 const { AppError } = require('../middleware/error');
 const motor = require('./motor.service');
-const configRepo = require('../repositories/config.repo');
 
 const EDITABLES = ['en_progreso', 'reabierta'];
 
@@ -34,12 +33,11 @@ function exigirAutoridad(user, ev) {
 }
 
 async function leerDetalles(client, id) {
-  const [o, c, ct] = await Promise.all([
+  const [o, c] = await Promise.all([
     client.query(`SELECT * FROM detalle_objetivos WHERE evaluacion_id=$1 ORDER BY orden`, [id]),
     client.query(`SELECT * FROM detalle_competencias WHERE evaluacion_id=$1`, [id]),
-    client.query(`SELECT * FROM detalle_comportamientos WHERE evaluacion_id=$1`, [id]),
   ]);
-  return { objetivos: o.rows, competencias: c.rows, comportamientos: ct.rows };
+  return { objetivos: o.rows, competencias: c.rows };
 }
 
 async function recalcularYPersistir(client, ev, usuario) {
@@ -48,19 +46,17 @@ async function recalcularYPersistir(client, ev, usuario) {
   await client.query(
     `UPDATE evaluaciones
         SET puntaje_objetivos=$2, puntaje_competencias=$3,
-            puntaje_comportamientos=$4, puntaje_final=$5,
-            fecha_ultima_edicion=now(), editada_por=$6
+            puntaje_final=$4,
+            fecha_ultima_edicion=now(), editada_por=$5
       WHERE id=$1`,
-    [ev.id, p.puntaje_objetivos, p.puntaje_competencias,
-     p.puntaje_comportamientos, p.puntaje_final, usuario]);
-  return p;
+    [ev.id, p.puntaje_objetivos, p.puntaje_competencias, p.puntaje_final, usuario]);
+  return { ...p, detalles };
 }
 
 module.exports = {
   // Guardado parcial (autosave). Payload:
   //   { observaciones?, objetivos?: [...reemplazo completo...],
-  //     competencias?: [{competencia, orden_item, puntaje, comentario}],
-  //     comportamientos?: [{orden, puntaje, comentario}] }
+  //     competencias?: [{competencia, orden_item, puntaje, comentario}] }
   guardarParcial: async (id, payload, user) => {
     return db.tx(async (client) => {
       const ev = await cargarEvaluacion(client, id, true);
@@ -71,26 +67,34 @@ module.exports = {
       }
 
       // Objetivos: semántica de reemplazo (el evaluador define sus KPIs).
-      // La escala se DERIVA del cumplimiento con los rangos del formato:
-      // el cliente nunca envía el puntaje, solo el dato de negocio.
+      // El evaluador SOLO ingresa metas, sentido, peso y resultado_alcanzado;
+      // puntaje y puntaje_ponderado los deriva SIEMPRE el motor (RB-08) — el
+      // cliente nunca envía un puntaje.
       if (payload.objetivos) {
-        const rangos = await configRepo.escala(ev.formato_codigo);
         await client.query(
           `DELETE FROM detalle_objetivos WHERE evaluacion_id=$1`, [id]);
         let orden = 0;
         for (const o of payload.objetivos) {
           orden += 1;
-          const escala = motor.escalaDesdeCumplimiento(o.cumplimiento ?? null, rangos);
+          const peso = o.peso_objetivo ?? 100;
+          const puntaje = motor.puntajeDesdeResultado({
+            resultado_alcanzado: o.resultado_alcanzado ?? null,
+            cumplimiento_minimo: o.cumplimiento_minimo ?? null,
+            cumplimiento_meta: o.cumplimiento_meta ?? null,
+            cumplimiento_supera: o.cumplimiento_supera ?? null,
+            sentido: o.sentido || 'directa',
+          });
+          const puntajePonderado = puntaje !== null ? motor.round2(puntaje * peso / 100) : null;
           await client.query(
             `INSERT INTO detalle_objetivos
-               (evaluacion_id, orden, nombre_objetivo, descripcion, meta_minima,
-                meta_objetivo, meta_maxima, unidad_medida, ponderacion_item,
-                cumplimiento, escala, comentario)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-            [id, orden, o.nombre_objetivo, o.descripcion || null,
-             o.meta_minima ?? null, o.meta_objetivo ?? null, o.meta_maxima ?? null,
-             o.unidad_medida || null, o.ponderacion_item ?? 100,
-             o.cumplimiento ?? null, escala, o.comentario || null]);
+               (evaluacion_id, orden, objetivo, palanca, cumplimiento_minimo,
+                cumplimiento_meta, cumplimiento_supera, unidad, sentido,
+                peso_objetivo, resultado_alcanzado, puntaje, puntaje_ponderado, comentario)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+            [id, orden, o.objetivo, o.palanca || null,
+             o.cumplimiento_minimo ?? null, o.cumplimiento_meta ?? null, o.cumplimiento_supera ?? null,
+             o.unidad || null, o.sentido || 'directa', peso,
+             o.resultado_alcanzado ?? null, puntaje, puntajePonderado, o.comentario || null]);
         }
       }
 
@@ -103,28 +107,21 @@ module.exports = {
         }
       }
 
-      if (payload.comportamientos) {
-        for (const c of payload.comportamientos) {
-          await client.query(
-            `UPDATE detalle_comportamientos SET puntaje=$3, comentario=$4
-              WHERE evaluacion_id=$1 AND orden=$2`,
-            [id, c.orden, c.puntaje ?? null, c.comentario || null]);
-        }
-      }
-
       if (payload.observaciones !== undefined) {
         await client.query(
           `UPDATE evaluaciones SET observaciones=$2 WHERE id=$1`,
           [id, payload.observaciones]);
       }
 
-      const puntajes = await recalcularYPersistir(client, ev, user.correo);
+      const { detalles, ...puntajes } = await recalcularYPersistir(client, ev, user.correo);
       await client.query(
         `INSERT INTO bitacora (evaluacion_id, usuario, accion, detalle)
          VALUES ($1,$2,'editar',$3)`,
         [id, user.correo, JSON.stringify({
           secciones: Object.keys(payload), puntajes })]);
-      return { id, estado: ev.estado, ...puntajes };
+      // Se devuelven los objetivos recalculados (puntaje/puntaje_ponderado)
+      // para que la tabla del evaluador se refresque sin recargar la página.
+      return { id, estado: ev.estado, ...puntajes, objetivos: detalles.objetivos };
     });
   },
 
@@ -141,21 +138,21 @@ module.exports = {
       const faltantes = [];
       if (ev.usa_objetivos) {
         if (!d.objetivos.length) faltantes.push('sin objetivos registrados');
-        if (d.objetivos.some((o) => o.cumplimiento === null))
-          faltantes.push('objetivos sin % de cumplimiento');
-        const sumaPond = d.objetivos.reduce((a, o) => a + Number(o.ponderacion_item), 0);
-        if (d.objetivos.length && Math.abs(sumaPond - 100) > 0.5)
-          faltantes.push(`ponderaciones de objetivos suman ${sumaPond}% (deben sumar 100%)`);
+        if (d.objetivos.some((o) => o.puntaje === null))
+          faltantes.push('objetivos sin resultado alcanzado (o con metas incompletas)');
+        const sumaPeso = d.objetivos.reduce((a, o) => a + Number(o.peso_objetivo), 0);
+        if (d.objetivos.length && Math.abs(sumaPeso - 100) > 0.5)
+          faltantes.push(`el peso de los objetivos suma ${sumaPeso}% (debe sumar 100%)`);
       }
-      if (ev.usa_competencias && d.competencias.some((c) => c.puntaje === null))
-        faltantes.push('ítems de competencias sin calificar');
-      if (ev.usa_comportamientos && d.comportamientos.some((c) => c.puntaje === null))
-        faltantes.push('comportamientos sin calificar');
+      if (ev.usa_competencias && (!d.competencias.length || d.competencias.some((c) => c.puntaje === null)))
+        faltantes.push(!d.competencias.length
+          ? 'la sección de competencias está habilitada pero el formato no tiene catálogo definido'
+          : 'ítems de competencias sin calificar');
       if (faltantes.length) {
         throw new AppError(422, 'La evaluación no está completa', faltantes);
       }
 
-      const puntajes = await recalcularYPersistir(client, ev, user.correo);
+      const { detalles: _detalles, ...puntajes } = await recalcularYPersistir(client, ev, user.correo);
       await client.query(
         `UPDATE evaluaciones
             SET estado='lista', fecha_lista=now(), marcada_lista_por=$2

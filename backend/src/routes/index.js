@@ -39,6 +39,8 @@ router.post('/periodos/:id/cerrar', ...soloAdmin, periodos.cerrar);
 router.get('/formatos', ...evaluadorOAdmin, formatos.listar);
 router.get('/formatos/:codigo/ponderaciones/historial', ...soloAdmin, formatos.historial);
 router.put('/formatos/:codigo/ponderaciones', ...soloAdmin, formatos.editarPonderaciones);
+router.get('/formatos/:codigo/competencias', ...soloAdmin, formatos.competencias);
+router.put('/formatos/:codigo/competencias', ...soloAdmin, formatos.editarCompetencias);
 
 // --- Evaluaciones: lectura por rol + ciclo de vida (RF-02) ---
 router.get('/evaluaciones', ...cualquierRol, evaluaciones.listar);

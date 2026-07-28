@@ -2,7 +2,7 @@
 
 ## Contenido
 
-- `schema.sql` — Esquema PostgreSQL 16: 18 tablas, tipos enumerados, triggers y roles.
+- `schema.sql` — Esquema PostgreSQL 16: 16 tablas, tipos enumerados, triggers y roles.
 - `seed/seed.py` — Generador determinista de datos sintéticos de desarrollo (semilla 42).
 
 ## Uso local (sin Docker)
@@ -23,7 +23,7 @@ Con Docker Compose (Fase 7) esto se ejecuta automáticamente al inicializar el c
 | Roles: 1 administrador, 16 evaluadores, 275 lectura | 292 |
 | Períodos cerrados (2025-Q3 → 2026-Q2) | 4 |
 | Evaluaciones cerradas con trayectoria de tendencia impresa | 1 168 |
-| Detalles: 2 702 objetivos · 14 016 ítems de competencia · 228 comportamientos | ~17 000 |
+| Detalles: 2 702 objetivos · 14 016 ítems de competencia | ~17 000 |
 | Bitácora de auditoría | 2 336 |
 | Catálogo de intervenciones etiquetadas por competencia | 24 |
 
@@ -49,11 +49,11 @@ Con Docker Compose (Fase 7) esto se ejecuta automáticamente al inicializar el c
    solo SELECT + escritura exclusiva en sus tablas de salida). El "modo solo lectura"
    de la Alternativa B es un permiso verificable de PostgreSQL.
 
-6. **Ponderaciones sembradas desde los archivos fuente.** ED-1A2 calcula 80/20 y
-   ED-3A4/5A6/7A8 calculan `AVERAGE(objetivos, competencias)` (50/50). Los
-   comportamientos de ED-5A6/7A8 se habilitan con configuración inicial 40/40/20
-   *editable por el administrador*, dado que la hoja fuente los tiene pendientes
-   de diseño (`estado_diseno`).
+6. **Ponderaciones sembradas desde los archivos fuente.** ED-1A2 calcula 80/20,
+   ED-3A4 `AVERAGE(objetivos, competencias)` (50/50) y ED-5A6/7A8 40/60. Por
+   decisión de People & Culture, el modelo usa SOLO objetivos y competencias:
+   no existe una sección de "comportamientos" en el sistema (ni tabla, ni
+   catálogo, ni columna) — se consideraba redundante con competencias.
 
 7. **Señal de tendencia impresa, no almacenada.** El seed asigna trayectorias
    (15% mejora / 55% estable / 15% declive / 15% volátil) pero NO guarda la etiqueta:

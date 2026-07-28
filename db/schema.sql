@@ -18,13 +18,16 @@ BEGIN;
 -- ----------------------------------------------------------------------------
 -- 0. Tipos enumerados
 -- ----------------------------------------------------------------------------
-CREATE TYPE seccion_evaluacion AS ENUM ('objetivos', 'competencias', 'comportamientos');
+-- Solo objetivos y competencias: comportamientos se retiró del modelo (se
+-- consideraba redundante con competencias — decisión de People & Culture).
+CREATE TYPE seccion_evaluacion AS ENUM ('objetivos', 'competencias');
 CREATE TYPE estado_evaluacion  AS ENUM ('en_progreso', 'lista', 'reabierta');
 CREATE TYPE estado_periodo     AS ENUM ('configuracion', 'activo', 'cerrado');
 CREATE TYPE rol_acceso         AS ENUM ('administrador', 'evaluador', 'lectura');
 CREATE TYPE etiqueta_tendencia AS ENUM ('mejora_sostenida', 'estable', 'declive', 'volatil');
 CREATE TYPE nivel_atencion     AS ENUM ('atencion_prioritaria', 'monitoreo', 'sin_alerta');
 CREATE TYPE tipo_intervencion  AS ENUM ('curso', 'mentoria', 'lectura', 'asignacion');
+CREATE TYPE sentido_objetivo   AS ENUM ('directa', 'indirecta');
 
 -- ============================================================================
 -- 1. CONFIGURACIÓN METADATA-DRIVEN (editable por el administrador)
@@ -95,16 +98,19 @@ CREATE CONSTRAINT TRIGGER trg_validar_suma_pesos
     DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW EXECUTE FUNCTION fn_validar_suma_pesos();
 
--- 1.3 Escala de cumplimiento de KPIs (rangos → puntaje 1..5), por formato.
---     Replica la tabla de conversión de los archivos fuente
---     (<meta mínima = 1.0 ... ≥ meta máxima = 5.0).
+-- 1.3 Escala de conversión 0..5 (tabla REFERENCIAL, por formato): documenta el
+--     % de pago variable asociado a cada puntaje. El motor de cálculo YA NO
+--     deriva el puntaje de un objetivo desde esta tabla — cada objetivo tiene
+--     sus propios 3 umbrales (mínimo/meta/supera) y un sentido (directa/
+--     indirecta); ver motor.service.js::puntajeDesdeResultado. Esta tabla solo
+--     alimenta la tabla de referencia que ve el evaluador y el PDF (RB-08).
 CREATE TABLE escalas_cumplimiento (
-    id               SERIAL PRIMARY KEY,
-    formato_id       INT NOT NULL REFERENCES formatos(id),
-    orden            INT NOT NULL,
-    descripcion      VARCHAR(120) NOT NULL,
-    limite_inferior  NUMERIC(6,3) NOT NULL,   -- cumplimiento (fracción) desde el cual aplica
-    puntaje          NUMERIC(3,1) NOT NULL CHECK (puntaje BETWEEN 1 AND 5),
+    id                 SERIAL PRIMARY KEY,
+    formato_id         INT NOT NULL REFERENCES formatos(id),
+    orden              INT NOT NULL,          -- puntaje 0..5 (mismo valor que la columna puntaje)
+    descripcion        VARCHAR(120) NOT NULL,
+    pct_pago_variable  NUMERIC(5,1) NOT NULL, -- % de pago variable — SOLO REFERENCIAL, no entra en cálculos
+    puntaje             NUMERIC(3,1) NOT NULL CHECK (puntaje BETWEEN 0 AND 5),
     UNIQUE (formato_id, orden)
 );
 
@@ -125,17 +131,7 @@ CREATE TABLE catalogo_competencia_items (
     UNIQUE (competencia_id, orden)
 );
 
--- 1.5 Catálogo de comportamientos por formato (aplica a ED-5A6 y ED-7A8)
-CREATE TABLE catalogo_comportamientos (
-    id             SERIAL PRIMARY KEY,
-    formato_id     INT NOT NULL REFERENCES formatos(id),
-    orden          INT NOT NULL,
-    comportamiento VARCHAR(120) NOT NULL,
-    descripcion    TEXT,
-    UNIQUE (formato_id, orden)
-);
-
--- 1.6 Catálogo institucional de intervenciones de desarrollo (insumo del
+-- 1.5 Catálogo institucional de intervenciones de desarrollo (insumo del
 --     recomendador basado en contenido del microservicio analítico)
 CREATE TABLE catalogo_intervenciones (
     id          SERIAL PRIMARY KEY,
@@ -221,10 +217,8 @@ CREATE TABLE evaluaciones (
     -- snapshot de configuración del formato al instanciar (Q del período)
     usa_objetivos             BOOLEAN NOT NULL,
     usa_competencias          BOOLEAN NOT NULL,
-    usa_comportamientos       BOOLEAN NOT NULL,
     peso_objetivos            NUMERIC(5,2) NOT NULL,
     peso_competencias         NUMERIC(5,2) NOT NULL,
-    peso_comportamientos      NUMERIC(5,2) NOT NULL,
     -- ciclo de vida
     estado                    estado_evaluacion NOT NULL DEFAULT 'en_progreso',
     fecha_creacion            TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -235,31 +229,36 @@ CREATE TABLE evaluaciones (
     -- resultados (calculados por el motor; nunca ingresados a mano)
     puntaje_objetivos         NUMERIC(4,2),
     puntaje_competencias      NUMERIC(4,2),
-    puntaje_comportamientos   NUMERIC(4,2),
     puntaje_final             NUMERIC(4,2),
     observaciones             TEXT,
     url_pdf                   VARCHAR(300),
     UNIQUE (anio, trimestre, cedula),           -- RB-02: una evaluación por colaborador/trimestre
-    CHECK (peso_objetivos + peso_competencias + peso_comportamientos = 100)
+    CHECK (peso_objetivos + peso_competencias = 100)
 );
 CREATE INDEX ix_eval_evaluador ON evaluaciones (correo_evaluador_actual, estado);
 CREATE INDEX ix_eval_cedula_periodo ON evaluaciones (cedula, anio, trimestre);
 
 -- 2.4 Detalles por sección
+-- Objetivos: fiel a la estructura real de Tipti. El evaluador ingresa
+-- objetivo, palanca, los 3 niveles de meta, unidad, sentido, peso y el
+-- resultado alcanzado; puntaje y puntaje_ponderado los calcula SIEMPRE el
+-- motor (motor.service.js::puntajeDesdeResultado) — nunca se ingresan a mano.
 CREATE TABLE detalle_objetivos (
-    id              SERIAL PRIMARY KEY,
-    evaluacion_id   INT NOT NULL REFERENCES evaluaciones(id) ON DELETE CASCADE,
-    orden           INT NOT NULL,
-    nombre_objetivo VARCHAR(200) NOT NULL,
-    descripcion     TEXT,
-    meta_minima     NUMERIC(10,2),
-    meta_objetivo   NUMERIC(10,2),
-    meta_maxima     NUMERIC(10,2),
-    unidad_medida   VARCHAR(40),
-    ponderacion_item NUMERIC(5,2) NOT NULL DEFAULT 100,  -- peso del objetivo dentro de la sección
-    cumplimiento    NUMERIC(6,3),                         -- % alcanzado (fracción), ingresado por evaluador
-    escala          NUMERIC(3,1),                         -- 1..5 derivado vía escalas_cumplimiento
-    comentario      TEXT,
+    id                    SERIAL PRIMARY KEY,
+    evaluacion_id         INT NOT NULL REFERENCES evaluaciones(id) ON DELETE CASCADE,
+    orden                 INT NOT NULL,
+    objetivo              VARCHAR(200) NOT NULL,
+    palanca               VARCHAR(200),                    -- iniciativa/acción que impulsa el objetivo
+    cumplimiento_minimo   NUMERIC(12,2),                   -- meta mínima (valor real, no fracción)
+    cumplimiento_meta     NUMERIC(12,2),                   -- meta objetivo
+    cumplimiento_supera   NUMERIC(12,2),                   -- meta máxima / supera expectativas
+    unidad                VARCHAR(40),                     -- '$', '%', 'unidades', 'días', ...
+    sentido               sentido_objetivo NOT NULL DEFAULT 'directa',
+    peso_objetivo         NUMERIC(5,2) NOT NULL DEFAULT 100, -- peso del objetivo dentro de la sección
+    resultado_alcanzado   NUMERIC(12,2),                   -- valor real alcanzado, ingresado por el evaluador
+    puntaje               NUMERIC(3,1) CHECK (puntaje BETWEEN 0 AND 5),  -- calculado por sentido
+    puntaje_ponderado     NUMERIC(6,2),                    -- calculado: puntaje * peso_objetivo / 100
+    comentario            TEXT,
     UNIQUE (evaluacion_id, orden)
 );
 
@@ -274,17 +273,6 @@ CREATE TABLE detalle_competencias (
     UNIQUE (evaluacion_id, competencia, orden_item)
 );
 CREATE INDEX ix_detcomp_eval ON detalle_competencias (evaluacion_id);
-
-CREATE TABLE detalle_comportamientos (
-    id             SERIAL PRIMARY KEY,
-    evaluacion_id  INT NOT NULL REFERENCES evaluaciones(id) ON DELETE CASCADE,
-    orden          INT NOT NULL,
-    comportamiento VARCHAR(120) NOT NULL,
-    descripcion    TEXT,
-    puntaje        NUMERIC(3,1) CHECK (puntaje BETWEEN 1 AND 5),
-    comentario     TEXT,
-    UNIQUE (evaluacion_id, orden)
-);
 
 -- ============================================================================
 -- 3. AUDITORÍA (RF-07) — bitácora append-only e historial de reasignaciones

@@ -1,15 +1,28 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { api } from '../api.js';
 
 // ============================================================================
-// Reportes (RF-06): consolidado CSV del período y PDF individual.
+// Reportes (RF-06): consolidado en Excel (.xlsx) del período y PDF individual.
+// Los filtros de área/evaluador/estado se envían como query params y el
+// backend arma el .xlsx ya filtrado (reportes.service.js::consolidadoXLSX).
 // Las descargas van con el JWT en cabecera vía fetch -> blob (los enlaces
 // directos no llevarían Authorization).
 // ============================================================================
 export default function Reportes() {
   const [anio, setAnio] = useState(2026);
   const [trimestre, setTrimestre] = useState(2);
+  const [area, setArea] = useState('');
+  const [evaluador, setEvaluador] = useState('');
+  const [estado, setEstado] = useState('');
   const [idEval, setIdEval] = useState('');
+  const [colaboradores, setColaboradores] = useState([]);
   const [msj, setMsj] = useState(null);
+
+  useEffect(() => { api('/colaboradores?limit=300').then(setColaboradores); }, []);
+
+  const areas = [...new Set(colaboradores.map((c) => c.area).filter(Boolean))].sort();
+  const evaluadores = [...new Map(colaboradores.filter((c) => c.rol === 'evaluador')
+    .map((c) => [c.correo, c.nombre_completo])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
 
   const descargar = async (ruta, nombre) => {
     setMsj(null);
@@ -25,28 +38,55 @@ export default function Reportes() {
     setMsj({ tipo: 'ok', texto: `${nombre} descargado` });
   };
 
+  const descargarConsolidado = () => {
+    const qs = new URLSearchParams({ anio, trimestre });
+    if (area) qs.set('area', area);
+    if (evaluador) qs.set('evaluador', evaluador);
+    if (estado) qs.set('estado', estado);
+    descargar(`/reportes/consolidado?${qs.toString()}`, `consolidado_${anio}_Q${trimestre}.xlsx`);
+  };
+
   return (
     <>
       <h1>Reportes</h1>
       {msj && <div className={`aviso ${msj.tipo}`} role="status">{msj.texto}</div>}
       <div className="tarjeta">
         <h2>Consolidado general del período</h2>
-        <p style={{ color: 'var(--gris)' }}>CSV legible en Excel y Google Sheets.
-          Excluye colaboradores inactivos.</p>
-        <div className="fila-form" style={{ alignItems: 'end', maxWidth: 480 }}>
+        <p style={{ color: 'var(--gris)' }}>Archivo Excel (.xlsx) listo para abrir en Excel o Google
+          Sheets: cédula como texto, colores por rango de puntaje, fila congelada y autofiltro.
+          Excluye colaboradores inactivos. Los filtros aplicados se reflejan en el archivo.</p>
+        <div className="fila-form" style={{ alignItems: 'end' }}>
           <div><label className="etiqueta">Año</label>
             <input type="number" value={anio} onChange={(e) => setAnio(e.target.value)} /></div>
           <div><label className="etiqueta">Trimestre</label>
             <select value={trimestre} onChange={(e) => setTrimestre(e.target.value)}>
               {[1, 2, 3, 4].map((q) => <option key={q} value={q}>Q{q}</option>)}
             </select></div>
-          <button className="boton" onClick={() => descargar(
-            `/reportes/consolidado?anio=${anio}&trimestre=${trimestre}`,
-            `consolidado_${anio}_Q${trimestre}.csv`)}>Descargar consolidado</button>
+          <div><label className="etiqueta">Área</label>
+            <select value={area} onChange={(e) => setArea(e.target.value)}>
+              <option value="">Todas</option>
+              {areas.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select></div>
+          <div><label className="etiqueta">Evaluador</label>
+            <select value={evaluador} onChange={(e) => setEvaluador(e.target.value)}>
+              <option value="">Todos</option>
+              {evaluadores.map(([correo, nombre]) => <option key={correo} value={correo}>{nombre}</option>)}
+            </select></div>
+          <div><label className="etiqueta">Estado</label>
+            <select value={estado} onChange={(e) => setEstado(e.target.value)}>
+              <option value="">Todos</option>
+              <option value="en_progreso">En progreso</option>
+              <option value="reabierta">Reabiertas</option>
+              <option value="lista">Listas</option>
+            </select></div>
+          <button className="boton" onClick={descargarConsolidado}>Descargar consolidado (.xlsx)</button>
         </div>
       </div>
       <div className="tarjeta">
         <h2>PDF individual por evaluación</h2>
+        <p style={{ color: 'var(--gris)', marginTop: 0 }}>Documento oficial imprimible con objetivos,
+          competencias, escala de referencia y líneas de firma. También puede
+          descargarse desde la fila de cada evaluación en la pantalla Evaluaciones.</p>
         <div className="fila-form" style={{ alignItems: 'end', maxWidth: 480 }}>
           <div><label className="etiqueta">ID de la evaluación</label>
             <input value={idEval} onChange={(e) => setIdEval(e.target.value)}
@@ -54,9 +94,6 @@ export default function Reportes() {
           <button className="boton" disabled={!idEval} onClick={() => descargar(
             `/evaluaciones/${idEval}/pdf`, `evaluacion_${idEval}.pdf`)}>Descargar PDF</button>
         </div>
-        <p style={{ fontSize: 13, color: 'var(--gris)' }}>
-          El ID aparece en la lista de evaluaciones; en la Fase de integración se
-          añade el botón de descarga directa en cada fila.</p>
       </div>
     </>
   );

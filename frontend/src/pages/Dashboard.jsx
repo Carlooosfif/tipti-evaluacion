@@ -13,6 +13,7 @@ const ETIQUETAS = ['mejora_sostenida', 'estable', 'declive', 'volatil'];
 export default function Dashboard() {
   const [filas, setFilas] = useState([]);
   const [filtro, setFiltro] = useState('');
+  const [area, setArea] = useState(''); // filtro de área: se aplica en cliente (el microservicio solo filtra por atención)
   const [sel, setSel] = useState(null);       // detalle del colaborador elegido
   const [pdi, setPdi] = useState(null);
   const [msj, setMsj] = useState(null);
@@ -20,6 +21,9 @@ export default function Dashboard() {
   const cargar = () => api(`/analitica/tendencias${filtro ? `?atencion=${filtro}` : ''}`)
     .then(setFilas).catch((e) => setMsj({ tipo: 'error', texto: e.message }));
   useEffect(() => { cargar(); }, [filtro]);
+
+  const areas = [...new Set(filas.map((f) => f.area).filter(Boolean))].sort();
+  const visibles = area ? filas.filter((f) => f.area === area) : filas;
 
   const elegir = async (cedula) => {
     const [det, plan] = await Promise.all([
@@ -52,7 +56,7 @@ export default function Dashboard() {
     } catch (e) { setMsj({ tipo: 'error', texto: e.message }); }
   };
 
-  const conteo = (a) => filas.filter((f) => f.atencion === a).length;
+  const conteo = (a) => visibles.filter((f) => f.atencion === a).length;
 
   return (
     <>
@@ -64,6 +68,11 @@ export default function Dashboard() {
         <span><span className="chip monitoreo">{conteo('monitoreo')} monitoreo</span></span>
         <span><span className="chip sin_alerta">{conteo('sin_alerta')} sin alerta</span></span>
         <span style={{ flex: 1 }} />
+        <select style={{ width: 180 }} value={area} onChange={(e) => setArea(e.target.value)}
+                aria-label="Filtrar por área">
+          <option value="">Todas las áreas</option>
+          {areas.map((a) => <option key={a} value={a}>{a}</option>)}
+        </select>
         <select style={{ width: 220 }} value={filtro} onChange={(e) => setFiltro(e.target.value)}
                 aria-label="Filtrar por nivel de atención">
           <option value="">Todos los niveles</option>
@@ -78,7 +87,7 @@ export default function Dashboard() {
         <div className="tarjeta" style={{ padding: 0, maxHeight: 520, overflow: 'auto' }}>
           <table>
             <thead><tr><th>Colaborador</th><th>Tendencia</th><th>Atención</th><th>Razón</th></tr></thead>
-            <tbody>{filas.map((f) => (
+            <tbody>{visibles.map((f) => (
               <tr key={f.cedula} className="clicable" onClick={() => elegir(f.cedula)}>
                 <td><strong>{f.nombre_completo}</strong>
                   <div style={{ fontSize: 12, color: 'var(--gris)' }}>{f.area} · {f.nivel}</div></td>

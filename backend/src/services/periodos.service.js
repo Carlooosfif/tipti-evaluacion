@@ -8,9 +8,8 @@
 //     jamás duplica (regla del RF-01).
 //   * Snapshot: pesos y flags de sección se copian de la configuración VIGENTE
 //     al momento de activar, según la lógica trimestral (Q1/Q3 vs Q2/Q4).
-//   * Pre-instanciación: en Q2/Q4 se crean las filas de competencias (y
-//     comportamientos si aplica) desde el catálogo, con puntaje NULL: el
-//     evaluador solo califica, no construye la estructura.
+//   * Pre-instanciación: se crean las filas de competencias desde el catálogo,
+//     con puntaje NULL: el evaluador solo califica, no construye la estructura.
 // ============================================================================
 const db = require('../config/db');
 const { AppError } = require('../middleware/error');
@@ -69,7 +68,7 @@ module.exports = {
       const configPorFormato = {};
       for (const f of formatos) {
         const secciones = await configRepo.seccionesVigentes(f.codigo, client);
-        const cfg = { objetivos: 0, competencias: 0, comportamientos: 0 };
+        const cfg = { objetivos: 0, competencias: 0 };
         for (const s of secciones) {
           const aplica = esQ24 ? s.aplica_q2_q4 : s.aplica_q1_q3;
           if (aplica) cfg[s.seccion] = Number(esQ24 ? s.peso_q2_q4 : s.peso_q1_q3);
@@ -86,41 +85,35 @@ module.exports = {
              (periodo_id, anio, trimestre, cedula, nombre_colaborador, correo_colaborador,
               cargo, area, nivel, formato_codigo,
               jefe_original, correo_evaluador_original, jefe_actual, correo_evaluador_actual,
-              usa_objetivos, usa_competencias, usa_comportamientos,
-              peso_objetivos, peso_competencias, peso_comportamientos)
+              usa_objetivos, usa_competencias,
+              peso_objetivos, peso_competencias)
            SELECT $1, $2, $3, c.cedula, c.nombre_completo, c.correo,
                   c.cargo, c.area, c.nivel, c.formato_codigo,
                   c.jefe_reporte, c.correo_evaluador, c.jefe_reporte, c.correo_evaluador,
-                  $4::numeric > 0, $5::numeric > 0, $6::numeric > 0, $4, $5, $6
+                  $4::numeric > 0, $5::numeric > 0, $4, $5
              FROM colaboradores c
-            WHERE c.activo_app AND c.formato_codigo = $7
+            WHERE c.activo_app AND c.formato_codigo = $6
               AND c.correo_evaluador IS NOT NULL
            ON CONFLICT (anio, trimestre, cedula) DO NOTHING`,
           [id, periodo.anio, periodo.trimestre,
-           cfg.objetivos, cfg.competencias, cfg.comportamientos, codigo]);
+           cfg.objetivos, cfg.competencias, codigo]);
         insertadas += rowCount;
       }
 
-      // Pre-instanciar detalle de competencias/comportamientos (solo Q2/Q4)
-      if (esQ24) {
-        await client.query(
-          `INSERT INTO detalle_competencias (evaluacion_id, competencia, orden_item, descripcion)
-           SELECT e.id, cc.competencia, ci.orden, ci.descripcion
-             FROM evaluaciones e
-             JOIN formatos f ON f.codigo = e.formato_codigo
-             JOIN catalogo_competencias cc ON cc.formato_id = f.id
-             JOIN catalogo_competencia_items ci ON ci.competencia_id = cc.id
-            WHERE e.periodo_id = $1 AND e.usa_competencias
-           ON CONFLICT (evaluacion_id, competencia, orden_item) DO NOTHING`, [id]);
-        await client.query(
-          `INSERT INTO detalle_comportamientos (evaluacion_id, orden, comportamiento, descripcion)
-           SELECT e.id, cb.orden, cb.comportamiento, cb.descripcion
-             FROM evaluaciones e
-             JOIN formatos f ON f.codigo = e.formato_codigo
-             JOIN catalogo_comportamientos cb ON cb.formato_id = f.id
-            WHERE e.periodo_id = $1 AND e.usa_comportamientos
-           ON CONFLICT (evaluacion_id, orden) DO NOTHING`, [id]);
-      }
+      // Pre-instanciar detalle de competencias para las evaluaciones que las
+      // usan. El administrador puede habilitar esta sección en CUALQUIER
+      // lógica trimestral desde el editor de ponderaciones (ya no está fijo
+      // a Q2/Q4): el propio WHERE e.usa_competencias filtra qué evaluaciones
+      // reciben detalle, así que esto corre siempre sin condición de trimestre.
+      await client.query(
+        `INSERT INTO detalle_competencias (evaluacion_id, competencia, orden_item, descripcion)
+         SELECT e.id, cc.competencia, ci.orden, ci.descripcion
+           FROM evaluaciones e
+           JOIN formatos f ON f.codigo = e.formato_codigo
+           JOIN catalogo_competencias cc ON cc.formato_id = f.id
+           JOIN catalogo_competencia_items ci ON ci.competencia_id = cc.id
+          WHERE e.periodo_id = $1 AND e.usa_competencias
+         ON CONFLICT (evaluacion_id, competencia, orden_item) DO NOTHING`, [id]);
 
       await client.query(
         `INSERT INTO bitacora (usuario, accion, detalle)

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Routes, Route, NavLink, Navigate } from 'react-router-dom';
+import { Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom';
 import { sesion } from './api.js';
 import Login from './pages/Login.jsx';
 import Inicio from './pages/Inicio.jsx';
@@ -38,6 +38,11 @@ function iniciales(nombre) {
 }
 
 export default function App() {
+  // App no tiene estado propio de sesión: sesion.usuario() lee localStorage en
+  // cada render. useLocation() nos suscribe a los cambios de ruta del router,
+  // así que al hacer login (que navega a otra ruta) App SÍ vuelve a
+  // renderizarse y el sidebar aparece sin necesidad de recargar la página.
+  useLocation();
   const u = sesion.usuario();
   return (
     <div className="shell">

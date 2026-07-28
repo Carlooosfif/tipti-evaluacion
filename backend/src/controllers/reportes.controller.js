@@ -5,6 +5,6 @@ module.exports = {
     catch (e) { next(e); }
   },
   consolidado: async (req, res, next) => {
-    try { await svc.consolidadoCSV(req.query, res); } catch (e) { next(e); }
+    try { await svc.consolidadoXLSX(req.query, res); } catch (e) { next(e); }
   },
 };

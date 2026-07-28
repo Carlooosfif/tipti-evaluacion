@@ -4,7 +4,7 @@ import { api, sesion } from '../api.js';
 
 // ============================================================================
 // Formulario de evaluación (RF-02)
-//  * Pestañas Objetivos / Competencias / Comportamientos según el snapshot.
+//  * Pestañas Objetivos / Competencias según el snapshot.
 //  * Autosave con debounce (1.2 s tras el último cambio) — el guardado
 //    parcial persiste aunque se cierre el navegador (RNF-06).
 //  * Puntaje parcial EN VIVO: el servidor recalcula en cada guardado y la
@@ -23,7 +23,7 @@ export default function FormularioEvaluacion() {
 
   const cargar = () => api(`/evaluaciones/${id}`).then((d) => {
     setEv(d);
-    if (!d.usa_objetivos) setTab(d.usa_competencias ? 'competencias' : 'comportamientos');
+    if (!d.usa_objetivos) setTab('competencias');
   });
   useEffect(() => { cargar(); }, [id]);
 
@@ -76,6 +76,13 @@ export default function FormularioEvaluacion() {
     }, {});
   }, [ev]);
 
+  // Validación en vivo de ponderaciones de objetivos (100%) — puramente
+  // informativa: la validación real de completitud la hace el backend.
+  const sumaPeso = useMemo(() => ev
+    ? Math.round(ev.objetivos.reduce((a, o) => a + Number(o.peso_objetivo || 0), 0) * 100) / 100
+    : 0, [ev]);
+  const pesoValido = Math.abs(sumaPeso - 100) < 0.5;
+
   if (!ev) return <p>Cargando…</p>;
   const pct = ev.puntaje_final ? (ev.puntaje_final / 5) * 100 : 0;
 
@@ -99,51 +106,116 @@ export default function FormularioEvaluacion() {
               onClick={() => setTab('objetivos')}>Objetivos</button>}
             {ev.usa_competencias && <button role="tab" className={tab === 'competencias' ? 'activa' : ''}
               onClick={() => setTab('competencias')}>Competencias</button>}
-            {ev.usa_comportamientos && <button role="tab" className={tab === 'comportamientos' ? 'activa' : ''}
-              onClick={() => setTab('comportamientos')}>Comportamientos</button>}
           </div>
 
           {tab === 'objetivos' && (
             <>
+              <div className="tip">
+                <strong>Cómo completar tus objetivos</strong>
+                <ol>
+                  <li>Define el objetivo y sus 3 niveles de meta: cumplimiento mínimo, meta y supera expectativas.</li>
+                  <li>Ajusta el peso de cada objetivo hasta que la suma sea 100%.</li>
+                  <li>Ingresa el resultado alcanzado — el sistema aplica el sentido (directa/indirecta) y calcula el puntaje automáticamente.</li>
+                </ol>
+              </div>
+
               {ev.objetivos.map((o, i) => (
-                <div key={i} className="tarjeta" style={{ background: 'var(--fondo)' }}>
+                <div key={i} className="tarjeta objetivo-card">
+                  <div className="objetivo-card-header">
+                    <strong>Objetivo {i + 1}</strong>
+                    <div className="objetivo-card-resultado">
+                      <span>Puntaje: <strong>{o.puntaje ?? '—'}</strong></span>
+                      <span>Ponderado: <strong>{o.puntaje_ponderado ?? '—'}</strong></span>
+                      {editable && (
+                        <button className="boton peligro" style={{ padding: '4px 10px', fontSize: 12 }}
+                          aria-label={`Quitar objetivo ${i + 1}`}
+                          onClick={() => mutar('objetivos', (arr) => arr.filter((_, j) => j !== i))}>Quitar</button>
+                      )}
+                    </div>
+                  </div>
                   <div className="fila-form">
                     <div style={{ gridColumn: 'span 2' }}>
-                      <label className="etiqueta">Objetivo {i + 1}</label>
-                      <input disabled={!editable} value={o.nombre_objetivo || ''}
+                      <label className="etiqueta">Objetivo</label>
+                      <input disabled={!editable} value={o.objetivo || ''}
                         onChange={(e) => mutar('objetivos', (arr) =>
-                          arr.map((x, j) => j === i ? { ...x, nombre_objetivo: e.target.value } : x))} />
+                          arr.map((x, j) => j === i ? { ...x, objetivo: e.target.value } : x))} />
+                    </div>
+                    <div style={{ gridColumn: 'span 2' }}>
+                      <label className="etiqueta">Palanca</label>
+                      <input disabled={!editable} value={o.palanca || ''}
+                        onChange={(e) => mutar('objetivos', (arr) =>
+                          arr.map((x, j) => j === i ? { ...x, palanca: e.target.value } : x))} />
+                    </div>
+                    <div>
+                      <label className="etiqueta">Cumpl. mínimo</label>
+                      <input type="number" disabled={!editable} value={o.cumplimiento_minimo ?? ''}
+                        onChange={(e) => mutar('objetivos', (arr) => arr.map((x, j) => j === i
+                          ? { ...x, cumplimiento_minimo: e.target.value === '' ? null : Number(e.target.value) } : x))} />
+                    </div>
+                    <div>
+                      <label className="etiqueta">Cumpl. meta</label>
+                      <input type="number" disabled={!editable} value={o.cumplimiento_meta ?? ''}
+                        onChange={(e) => mutar('objetivos', (arr) => arr.map((x, j) => j === i
+                          ? { ...x, cumplimiento_meta: e.target.value === '' ? null : Number(e.target.value) } : x))} />
+                    </div>
+                    <div>
+                      <label className="etiqueta">Supera expectativas</label>
+                      <input type="number" disabled={!editable} value={o.cumplimiento_supera ?? ''}
+                        onChange={(e) => mutar('objetivos', (arr) => arr.map((x, j) => j === i
+                          ? { ...x, cumplimiento_supera: e.target.value === '' ? null : Number(e.target.value) } : x))} />
+                    </div>
+                    <div>
+                      <label className="etiqueta">Unidad</label>
+                      <input disabled={!editable} value={o.unidad || ''}
+                        onChange={(e) => mutar('objetivos', (arr) =>
+                          arr.map((x, j) => j === i ? { ...x, unidad: e.target.value } : x))} />
+                    </div>
+                    <div>
+                      <label className="etiqueta">Sentido</label>
+                      <select disabled={!editable} value={o.sentido || 'directa'}
+                        aria-label={`Sentido del objetivo ${i + 1}`}
+                        onChange={(e) => mutar('objetivos', (arr) =>
+                          arr.map((x, j) => j === i ? { ...x, sentido: e.target.value } : x))}>
+                        <option value="directa">Directa</option>
+                        <option value="indirecta">Indirecta</option>
+                      </select>
                     </div>
                     <div>
                       <label className="etiqueta">Peso del objetivo (%)</label>
-                      <input type="number" disabled={!editable} value={o.ponderacion_item ?? ''}
-                        onChange={(e) => mutar('objetivos', (arr) =>
-                          arr.map((x, j) => j === i ? { ...x, ponderacion_item: Number(e.target.value) } : x))} />
+                      <input type="number" disabled={!editable} value={o.peso_objetivo ?? ''}
+                        onChange={(e) => mutar('objetivos', (arr) => arr.map((x, j) => j === i
+                          ? { ...x, peso_objetivo: e.target.value === '' ? 0 : Number(e.target.value) } : x))} />
                     </div>
                     <div>
-                      <label className="etiqueta">Cumplimiento (%)</label>
-                      <input type="number" disabled={!editable}
-                        value={o.cumplimiento !== null && o.cumplimiento !== undefined
-                          ? Math.round(o.cumplimiento * 100) : ''}
-                        onChange={(e) => mutar('objetivos', (arr) =>
-                          arr.map((x, j) => j === i
-                            ? { ...x, cumplimiento: e.target.value === '' ? null : Number(e.target.value) / 100 }
-                            : x))} />
-                    </div>
-                    <div>
-                      <label className="etiqueta">Escala (calculada)</label>
-                      <input disabled value={o.escala ?? '—'} aria-label="Escala calculada por el sistema" />
+                      <label className="etiqueta">Resultado alcanzado</label>
+                      <input type="number" disabled={!editable} value={o.resultado_alcanzado ?? ''}
+                        onChange={(e) => mutar('objetivos', (arr) => arr.map((x, j) => j === i
+                          ? { ...x, resultado_alcanzado: e.target.value === '' ? null : Number(e.target.value) } : x))} />
                     </div>
                   </div>
                 </div>
               ))}
               {editable && (
-                <button className="boton secundario" onClick={() =>
-                  mutar('objetivos', (arr) => [...arr,
-                    { nombre_objetivo: '', ponderacion_item: 0, cumplimiento: null }])}>
+                <button className="boton secundario" style={{ marginTop: 10 }} onClick={() =>
+                  mutar('objetivos', (arr) => [...arr, {
+                    objetivo: '', palanca: '', cumplimiento_minimo: null, cumplimiento_meta: null,
+                    cumplimiento_supera: null, unidad: '', sentido: 'directa',
+                    peso_objetivo: 0, resultado_alcanzado: null }])}>
                   Agregar objetivo
                 </button>
               )}
+
+              <div className="tarjeta" style={{ background: 'var(--fondo)', marginTop: 14, display: 'flex',
+                justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <div>
+                  <span className="etiqueta">Subtotal Objetivos</span>
+                  <div style={{ fontSize: 30, fontWeight: 800, color: 'var(--naranja-oscuro)' }}>
+                    {ev.puntaje_objetivos ?? '—'} / 5.0</div>
+                </div>
+                <span className={`chip ${pesoValido ? 'lista' : 'atencion_prioritaria'}`}>
+                  {pesoValido ? 'Ponderaciones correctas (100%)' : `Suma de pesos: ${sumaPeso}% (debe ser 100%)`}
+                </span>
+              </div>
             </>
           )}
 
@@ -166,24 +238,6 @@ export default function FormularioEvaluacion() {
               ))}
             </div>
           ))}
-
-          {tab === 'comportamientos' && ev.comportamientos.map((c) => (
-            <div key={c.orden} style={{ display: 'flex', gap: 10, alignItems: 'center',
-              padding: '8px 0', borderBottom: '1px solid var(--linea)' }}>
-              <div style={{ flex: 1 }}>
-                <strong style={{ fontSize: 14 }}>{c.comportamiento}</strong>
-                <div style={{ fontSize: 13, color: 'var(--gris)' }}>{c.descripcion}</div>
-              </div>
-              <select disabled={!editable} style={{ width: 90 }}
-                value={c.puntaje ?? ''} aria-label={`Puntaje: ${c.comportamiento}`}
-                onChange={(e) => mutar('comportamientos', (arr) => arr.map((x) =>
-                  x.orden === c.orden
-                    ? { ...x, puntaje: e.target.value === '' ? null : Number(e.target.value) } : x))}>
-                <option value="">—</option>
-                {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
-              </select>
-            </div>
-          ))}
         </div>
 
         <div className="tarjeta">
@@ -198,13 +252,13 @@ export default function FormularioEvaluacion() {
 
       <aside>
         <div className="puntaje-vivo" aria-live="polite">
-          <span className="etiqueta">Puntaje parcial</span>
+          <span className="etiqueta">
+            {ev.estado === 'lista' ? 'Puntaje final de desempeño' : 'Puntaje parcial (en vivo)'}</span>
           <div className="valor">{ev.puntaje_final ?? '—'}</div>
           <div className="barra"><div style={{ width: `${pct}%` }} /></div>
           <div className="desglose">
             {ev.usa_objetivos && <span>Objetivos ({ev.peso_objetivos}%): {ev.puntaje_objetivos ?? '—'}</span>}
             {ev.usa_competencias && <span>Competencias ({ev.peso_competencias}%): {ev.puntaje_competencias ?? '—'}</span>}
-            {ev.usa_comportamientos && <span>Comportamientos ({ev.peso_comportamientos}%): {ev.puntaje_comportamientos ?? '—'}</span>}
           </div>
           <p style={{ fontSize: 12.5, color: 'var(--gris)', margin: '10px 0 0' }}>
             {estadoGuardado === 'sincronizado' && 'Todos los cambios guardados'}
@@ -226,6 +280,23 @@ export default function FormularioEvaluacion() {
             </div>
           )}
         </div>
+
+        {ev.usa_objetivos && ev.escala_referencia?.length > 0 && (
+          <div className="tarjeta">
+            <h3 style={{ marginTop: 0 }}>Escala de referencia</h3>
+            <table>
+              <thead><tr><th>Punt.</th><th>% pago var.</th></tr></thead>
+              <tbody>{ev.escala_referencia.map((e) => (
+                <tr key={e.orden} title={e.descripcion}>
+                  <td>{e.puntaje}</td><td>{e.pct_pago_variable}%</td>
+                </tr>))}
+              </tbody>
+            </table>
+            <p style={{ fontSize: 11, color: 'var(--gris)', marginBottom: 0 }}>
+              Solo referencial: el % de pago variable no interviene en el cálculo del puntaje.
+            </p>
+          </div>
+        )}
       </aside>
     </div>
   );
