@@ -2,18 +2,28 @@
 """
 app/features.py — Extracción de features estadísticos por colaborador (RF-08)
 ==============================================================================
-Cada colaborador con >= MIN_PERIODOS evaluaciones cerradas produce un vector
-de features derivado de su serie temporal de puntajes finales:
+Cada colaborador con >= min_periodos evaluaciones cerradas produce un vector
+de features derivado de su serie temporal de puntajes finales, YA ORDENADA
+cronológicamente (ver db.py::historico_evaluaciones + periodo.orden_cronologico
+— sin asumir ninguna cadencia fija):
 
-  slope        pendiente de la regresión lineal (tendencia media por trimestre)
+  slope        pendiente de la regresión lineal (tendencia media por período)
   mk_tau       tau de Mann-Kendall (dirección monótona, robusto a outliers)
   mk_pvalue    significancia de la tendencia de Mann-Kendall
   zscore       Z-score del ÚLTIMO puntaje respecto a su cohorte (mismo nivel)
   varianza     varianza de la serie (dispersión / volatilidad)
-  diff_ult     diferencia entre los dos últimos trimestres
+  diff_ult     diferencia entre los dos últimos períodos
   declives     nº de períodos consecutivos en descenso al final de la serie
   ultimo       último puntaje final
   n_periodos   longitud de la serie
+
+Nota de diseño (cadencia configurable): `slope`, Mann-Kendall, varianza, etc.
+se calculan sobre POSICIONES DE ÍNDICE (0..n-1) de la serie ya ordenada, NUNCA
+sobre el valor de orden_periodo ni sobre calendario real — por eso ninguno de
+estos cálculos necesita saber la frecuencia del colaborador; lo único sensible
+a la cadencia es CUÁNTOS puntos hacen falta antes de confiar en el resultado
+(min_periodos, ver periodo.py::MIN_PERIODOS_POR_FRECUENCIA), que ahora es un
+parámetro en vez de una constante fija.
 
 Estos features son la ENTRADA del clasificador Random Forest; los métodos
 estadísticos no compiten con el modelo: lo alimentan (diseño del anteproyecto,
@@ -24,7 +34,8 @@ import pandas as pd
 import pymannkendall as mk
 from scipy import stats
 
-MIN_PERIODOS = 2  # regla del RF-08: mínimo 2 períodos cerrados por colaborador
+MIN_PERIODOS = 2  # mínimo por defecto (frecuencia trimestral) — RF-08. Para
+                   # otras frecuencias, ver periodo.min_periodos(frecuencia).
 
 FEATURE_COLS = ["slope", "mk_tau", "mk_pvalue", "zscore", "varianza",
                 "diff_ult", "declives", "ultimo", "n_periodos"]
@@ -41,9 +52,13 @@ def _declives_consecutivos(serie: np.ndarray) -> int:
     return n
 
 
-def features_por_colaborador(df_evals: pd.DataFrame) -> pd.DataFrame:
+def features_por_colaborador(df_evals: pd.DataFrame, min_periodos: int = MIN_PERIODOS) -> pd.DataFrame:
     """df_evals: columnas [cedula, nivel, orden_periodo, puntaje_final].
-    Devuelve un DataFrame indexado por cédula con FEATURE_COLS."""
+    `min_periodos`: mínimo de puntos para no excluir al colaborador — por
+    defecto el histórico de siempre (2, frecuencia trimestral); el llamador
+    (modelo.py) pasa el valor adaptado a la frecuencia vigente
+    (periodo.min_periodos). Devuelve un DataFrame indexado por cédula con
+    FEATURE_COLS."""
     # Z-score del último puntaje se calcula contra la cohorte del MISMO nivel
     ultimos = (df_evals.sort_values("orden_periodo")
                .groupby("cedula").tail(1)[["cedula", "nivel", "puntaje_final"]])
@@ -52,7 +67,7 @@ def features_por_colaborador(df_evals: pd.DataFrame) -> pd.DataFrame:
     filas = []
     for cedula, g in df_evals.sort_values("orden_periodo").groupby("cedula"):
         serie = g["puntaje_final"].to_numpy(dtype=float)
-        if len(serie) < MIN_PERIODOS:
+        if len(serie) < min_periodos:
             continue
         x = np.arange(len(serie), dtype=float)
 
@@ -80,6 +95,14 @@ def features_por_colaborador(df_evals: pd.DataFrame) -> pd.DataFrame:
             "ultimo": round(float(serie[-1]), 2),
             "n_periodos": len(serie),
         })
+    if not filas:
+        # Nadie alcanzó min_periodos (posible con umbrales más exigentes —
+        # ej. mensual recién adoptado, sin 6 meses de historia todavía): un
+        # DataFrame vacío SIN la columna 'cedula' rompería set_index() más
+        # abajo. Se devuelve vacío pero bien formado (mismas columnas,
+        # índice 'cedula' vacío) para que el resto del pipeline (predict,
+        # iterrows, value_counts) siga funcionando con "cero clasificados".
+        return pd.DataFrame(columns=FEATURE_COLS).rename_axis("cedula")
     return pd.DataFrame(filas).set_index("cedula")
 
 

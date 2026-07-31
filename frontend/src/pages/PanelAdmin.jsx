@@ -1,29 +1,61 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../api.js';
+import { configEmpresa, cargarConfigEmpresa } from '../empresa.js';
+import { FRECUENCIAS, etiquetaPeriodo, periodosPorAnio } from '../periodos.js';
 
 // ============================================================================
-// Panel del administrador: períodos (RF-05), sincronización (RF-03), el
-// editor de PONDERACIONES por formato (edición versionada; la validación
-// suma=100 vive en la base de datos y aquí solo se previsualiza) y los
-// catálogo de competencias (qué evalúa esa sección). El modelo usa solo
-// objetivos y competencias — no existe una sección de comportamientos.
+// Panel del administrador: la FRECUENCIA del ciclo (Fase 3 — movida aquí
+// desde Configuración de marca, junto con lo que ya era suyo), la creación
+// de períodos (con número de período dentro de esa frecuencia), "Generar
+// datos de muestra" (Fase 3 — demo/analítica), sincronización (RF-03), el
+// editor de SECCIONES POR PERÍODO por formato (edición versionada; la
+// validación suma=100 por período vive en la base de datos y aquí solo se
+// previsualiza) y el catálogo de competencias. El modelo usa solo objetivos
+// y competencias — no existe una sección de comportamientos. El
+// superadministrador conserva SOLO identidad visual (nombre, color, dominio,
+// logo) en Configuración de marca.
 // ============================================================================
 export default function PanelAdmin() {
   const [periodos, setPeriodos] = useState([]);
   const [formatos, setFormatos] = useState([]);
-  const [nuevo, setNuevo] = useState({ anio: 2026, trimestre: 4, fecha_inicio: '2026-10-01', fecha_fin: '2026-12-31' });
+  const [empresa, setEmpresa] = useState(configEmpresa());
+  const [frecuenciaSel, setFrecuenciaSel] = useState(empresa?.frecuencia_evaluacion || 'trimestral');
+  const [guardandoFrecuencia, setGuardandoFrecuencia] = useState(false);
+  const [nuevo, setNuevo] = useState({ anio: 2026, numero_periodo: 4, fecha_inicio: '2026-10-01', fecha_fin: '2026-12-31' });
   const [msj, setMsj] = useState(null);
 
   const cargar = () => Promise.all([
     api('/periodos').then(setPeriodos),
-    api('/formatos').then(setFormatos),
+    // incluirInactivos: esta pantalla (gestión de formatos) también debe
+    // poder reactivar un formato desactivado, así que necesita verlo.
+    api('/formatos?incluirInactivos=1').then(setFormatos),
   ]);
-  useEffect(() => { cargar(); }, []);
+  useEffect(() => { cargar(); cargarConfigEmpresa().then((cfg) => cfg && setEmpresa(cfg)); }, []);
+  useEffect(() => { setFrecuenciaSel(empresa?.frecuencia_evaluacion || 'trimestral'); }, [empresa]);
+
+  const totalPeriodos = empresa?.periodos_por_anio || periodosPorAnio(empresa?.frecuencia_evaluacion) || 4;
+  const frecuencia = empresa?.frecuencia_evaluacion || 'trimestral';
+  const hayPeriodosEsteAnio = periodos.some((p) => p.anio === new Date().getFullYear());
 
   const accion = async (fn, exito) => {
     setMsj(null);
     try { const r = await fn(); setMsj({ tipo: 'ok', texto: exito(r) }); await cargar(); }
     catch (e) { setMsj({ tipo: 'error', texto: e.data?.detalle ? `${e.message}: ${JSON.stringify(e.data.detalle)}` : e.message }); }
+  };
+
+  const guardarFrecuencia = async () => {
+    setGuardandoFrecuencia(true);
+    setMsj(null);
+    try {
+      const actualizado = await api('/config-empresa/frecuencia',
+        { method: 'PUT', body: { frecuencia_evaluacion: frecuenciaSel } });
+      setEmpresa(actualizado);
+      localStorage.setItem('config_empresa', JSON.stringify(actualizado));
+      setMsj({ tipo: 'ok', texto: `Frecuencia actualizada a ${frecuenciaSel} ` +
+        `(${periodosPorAnio(frecuenciaSel)} períodos/año)` });
+    } catch (e) {
+      setMsj({ tipo: 'error', texto: e.data?.detalle || e.message });
+    } finally { setGuardandoFrecuencia(false); }
   };
 
   return (
@@ -32,15 +64,51 @@ export default function PanelAdmin() {
       {msj && <div className={`aviso ${msj.tipo}`} role="status">{msj.texto}</div>}
 
       <div className="tarjeta">
+        <h2>Frecuencia del ciclo de evaluación</h2>
+        <p style={{ color: 'var(--gris)', marginTop: 0 }}>
+          Cuántos períodos de evaluación tiene un año. Cada frecuencia define su propio número
+          de períodos: <strong>anual</strong> (1), <strong>semestral</strong> (2),{' '}
+          <strong>cuatrimestral</strong> (3), <strong>trimestral</strong> (4, el uso de Tipti),{' '}
+          <strong>bimensual</strong> (6) o <strong>mensual</strong> (12).
+        </p>
+        <p style={{ color: 'var(--gris)', fontSize: 13 }}>
+          Se puede cambiar de un año a otro, pero <strong>no a mitad de año</strong>: una vez que
+          este año ya tiene períodos creados, la frecuencia queda fija hasta el año siguiente
+          (evita mezclar dos cadencias distintas en el mismo año).
+        </p>
+        {hayPeriodosEsteAnio && (
+          <div className="aviso error" style={{ marginBottom: 10 }}>
+            Ya hay períodos creados para {new Date().getFullYear()}: no podrás cambiar la
+            frecuencia hasta {new Date().getFullYear() + 1}.
+          </div>
+        )}
+        <div className="fila-form" style={{ alignItems: 'end' }}>
+          <div>
+            <label className="etiqueta">Frecuencia vigente</label>
+            <select value={frecuenciaSel} onChange={(e) => setFrecuenciaSel(e.target.value)}>
+              {FRECUENCIAS.map((f) => <option key={f.valor} value={f.valor}>{f.etiqueta}</option>)}
+            </select>
+          </div>
+          <button className="boton" disabled={guardandoFrecuencia || frecuenciaSel === frecuencia}
+            onClick={guardarFrecuencia}>Guardar frecuencia</button>
+        </div>
+      </div>
+
+      <div className="tarjeta">
         <h2>Períodos de evaluación</h2>
+        <p style={{ color: 'var(--gris)', marginTop: 0, fontSize: 13 }}>
+          Frecuencia vigente: <strong>{frecuencia}</strong> ({totalPeriodos} períodos/año).
+        </p>
         <div className="fila-form" style={{ alignItems: 'end' }}>
           <div><label className="etiqueta">Año</label>
             <input type="number" value={nuevo.anio}
               onChange={(e) => setNuevo({ ...nuevo, anio: Number(e.target.value) })} /></div>
-          <div><label className="etiqueta">Trimestre</label>
-            <select value={nuevo.trimestre}
-              onChange={(e) => setNuevo({ ...nuevo, trimestre: Number(e.target.value) })}>
-              {[1, 2, 3, 4].map((q) => <option key={q} value={q}>Q{q}</option>)}
+          <div><label className="etiqueta">Número de período</label>
+            <select value={nuevo.numero_periodo}
+              onChange={(e) => setNuevo({ ...nuevo, numero_periodo: Number(e.target.value) })}>
+              {[...Array(totalPeriodos)].map((_, i) => i + 1).map((n) => (
+                <option key={n} value={n}>{etiquetaPeriodo(nuevo.anio, n, frecuencia)}</option>
+              ))}
             </select></div>
           <div><label className="etiqueta">Inicio</label>
             <input type="date" value={nuevo.fecha_inicio}
@@ -50,13 +118,14 @@ export default function PanelAdmin() {
               onChange={(e) => setNuevo({ ...nuevo, fecha_fin: e.target.value })} /></div>
           <button className="boton" onClick={() => accion(
             () => api('/periodos', { method: 'POST', body: nuevo }),
-            (r) => `Período ${r.anio}-Q${r.trimestre} creado`)}>Crear período</button>
+            (r) => `Período ${r.etiqueta} creado`)}>Crear período</button>
         </div>
         <table style={{ marginTop: 12 }}>
           <thead><tr><th>Período</th><th>Estado</th><th>Evaluaciones</th><th>Listas</th><th>Acciones</th></tr></thead>
           <tbody>{periodos.map((p) => (
             <tr key={p.id}>
-              <td>{p.anio}-Q{p.trimestre}</td>
+              <td>{p.etiqueta}{' '}
+                {p.es_muestra && <span className="chip manual" style={{ fontSize: 10 }}>muestra</span>}</td>
               <td><span className={`chip ${p.estado === 'activo' ? 'en_progreso' : p.estado === 'cerrado' ? 'lista' : 'reabierta'}`}>{p.estado}</span></td>
               <td>{p.evaluaciones}</td><td>{p.listas}</td>
               <td style={{ display: 'flex', gap: 6 }}>
@@ -91,48 +160,277 @@ export default function PanelAdmin() {
           Sincronizar ahora</button>
       </div>
 
+      <div className="tarjeta">
+        <h2>Datos de muestra</h2>
+        <p style={{ color: 'var(--gris)' }}>
+          Carga la configuración COMPLETA de Tipti (4 formatos con sus secciones y pesos,
+          292 colaboradores con evaluadores asignados) si todavía no existe, y genera
+          períodos históricos y evaluaciones de EJEMPLO (marcadas como datos de prueba) para
+          poblar la Analítica en demostraciones. Es idempotente: si ya existe, no duplica
+          nada ni toca datos reales.
+        </p>
+        <button className="boton secundario" onClick={() => accion(
+          () => api('/datos-muestra/generar', { method: 'POST' }),
+          (r) => r.mensaje)}>Generar datos de muestra</button>
+      </div>
+
+      <FormularioCrearFormato onCreado={cargar} setMsj={setMsj} />
+
       {formatos.map((f) => (
-        <React.Fragment key={f.codigo}>
-          <EditorPonderaciones formato={f} onGuardado={cargar} setMsj={setMsj} />
-          <EditorCatalogoCompetencias formato={f} setMsj={setMsj} />
-        </React.Fragment>
+        <EditorFormato key={f.codigo} formato={f} periodosPorAnio={totalPeriodos}
+          onGuardado={cargar} setMsj={setMsj} />
       ))}
     </>
   );
 }
 
-// Toda evaluación puede tener hasta estas 2 secciones (objetivos y
-// competencias — no existe comportamientos); el formato solo trae las que ya
-// tienen una fila vigente en formato_secciones. Completamos con valores
-// "apagados" las que faltan para que el administrador pueda HABILITAR
-// competencias, no solo editar el peso de lo que ya existía.
-const SECCIONES_CANONICAS = ['objetivos', 'competencias'];
-function completarSecciones(secciones) {
-  return SECCIONES_CANONICAS.map((sec) => secciones.find((s) => s.seccion === sec) || {
-    seccion: sec, aplica_q1_q3: false, aplica_q2_q4: false, peso_q1_q3: 0, peso_q2_q4: 0,
-  });
+// ============================================================================
+// Gestión de formatos (Fase 3): el administrador CREA los formatos de
+// evaluación — Tipti ya no viene precargado. Cada formato define nombre,
+// descripción, una etiqueta libre de niveles y, opcionalmente, un nombre
+// visible propio para cada sección (la mecánica de objetivos/competencias no
+// cambia: NO son tipos de sección nuevos, solo cómo se llaman en la pantalla
+// del evaluador). La matriz de secciones×período y el catálogo de
+// competencias se configuran DESPUÉS, con los editores de siempre — aparecen
+// automáticamente debajo en cuanto el formato existe.
+// ============================================================================
+const FORMATO_VACIO = { codigo: '', nombre: '', descripcion: '', niveles: '',
+  etiqueta_objetivos: '', etiqueta_competencias: '' };
+
+function FormularioCrearFormato({ onCreado, setMsj }) {
+  const [abierto, setAbierto] = useState(false);
+  const [datos, setDatos] = useState(FORMATO_VACIO);
+  const [creando, setCreando] = useState(false);
+  const set = (campo, valor) => setDatos((d) => ({ ...d, [campo]: valor }));
+
+  const crear = async () => {
+    setCreando(true);
+    setMsj(null);
+    try {
+      await api('/formatos', { method: 'POST', body: datos });
+      setMsj({ tipo: 'ok', texto: `Formato ${datos.codigo} creado. Configura sus secciones y ` +
+        'catálogo de competencias más abajo.' });
+      setDatos(FORMATO_VACIO);
+      setAbierto(false);
+      await onCreado();
+    } catch (e) {
+      setMsj({ tipo: 'error', texto: e.data?.detalle || e.message });
+    } finally { setCreando(false); }
+  };
+
+  return (
+    <div className="tarjeta">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h2 style={{ margin: 0 }}>Formatos de evaluación</h2>
+        <button className="boton secundario" onClick={() => setAbierto(!abierto)}>
+          {abierto ? 'Cancelar' : 'Crear formato'}</button>
+      </div>
+      {!abierto && <p style={{ color: 'var(--gris)', marginBottom: 0 }}>
+        Cada formato define qué colaboradores evalúa, qué secciones usa (objetivos y,
+        opcionalmente, competencias) y sus pesos por período — configúralo debajo de crearlo.</p>}
+      {abierto && (
+        <>
+          <div className="fila-form">
+            <div>
+              <label className="etiqueta" htmlFor="nf-codigo">Código</label>
+              <input id="nf-codigo" value={datos.codigo} placeholder="ej. ED-1A2" maxLength={10}
+                onChange={(e) => set('codigo', e.target.value.toUpperCase())} />
+            </div>
+            <div>
+              <label className="etiqueta" htmlFor="nf-nombre">Nombre</label>
+              <input id="nf-nombre" value={datos.nombre} placeholder="ej. Evaluación de Desempeño Niveles 1-2"
+                onChange={(e) => set('nombre', e.target.value)} />
+            </div>
+            <div>
+              <label className="etiqueta" htmlFor="nf-niveles">Niveles (libre)</label>
+              <input id="nf-niveles" value={datos.niveles} placeholder="ej. Operativo, Administrativo"
+                onChange={(e) => set('niveles', e.target.value)} />
+            </div>
+            <div style={{ gridColumn: 'span 2' }}>
+              <label className="etiqueta" htmlFor="nf-desc">Descripción</label>
+              <input id="nf-desc" value={datos.descripcion} placeholder="Opcional"
+                onChange={(e) => set('descripcion', e.target.value)} />
+            </div>
+            <div>
+              <label className="etiqueta" htmlFor="nf-eobj">Nombre visible de "Objetivos"</label>
+              <input id="nf-eobj" value={datos.etiqueta_objetivos} placeholder="Objetivos"
+                onChange={(e) => set('etiqueta_objetivos', e.target.value)} />
+            </div>
+            <div>
+              <label className="etiqueta" htmlFor="nf-ecomp">Nombre visible de "Competencias"</label>
+              <input id="nf-ecomp" value={datos.etiqueta_competencias} placeholder="Competencias"
+                onChange={(e) => set('etiqueta_competencias', e.target.value)} />
+            </div>
+          </div>
+          <button className="boton" disabled={creando || !datos.codigo.trim() || !datos.nombre.trim()}
+            onClick={crear}>Crear formato</button>
+        </>
+      )}
+    </div>
+  );
 }
 
-function EditorPonderaciones({ formato, onGuardado, setMsj }) {
-  const [secciones, setSecciones] = useState(completarSecciones(formato.secciones));
-  useEffect(() => setSecciones(completarSecciones(formato.secciones)), [formato]);
+// Edita los campos propios del formato (nombre/descripción/niveles/etiquetas
+// de sección) y su estado activo/inactivo (soft delete: nunca se borra un
+// formato, se desactiva — puede tener colaboradores/evaluaciones asociados).
+// Debajo, SIEMPRE la matriz de secciones×período y el catálogo de
+// competencias — así crear/editar el formato y su configuración quedan en
+// un mismo flujo continuo.
+function EditorFormato({ formato, periodosPorAnio: totalPeriodos, onGuardado, setMsj }) {
+  const [editando, setEditando] = useState(false);
+  const [datos, setDatos] = useState({
+    nombre: formato.nombre, descripcion: formato.descripcion || '', niveles: formato.niveles || '',
+    etiqueta_objetivos: formato.etiqueta_objetivos || '', etiqueta_competencias: formato.etiqueta_competencias || '',
+  });
+  const [guardando, setGuardando] = useState(false);
+  const set = (campo, valor) => setDatos((d) => ({ ...d, [campo]: valor }));
 
-  // Recibe un objeto de cambios (no un solo campo) para poder togglear
-  // "aplica" y resetear el peso a la vez sin pisarse por closures viejas.
-  const set = (i, cambios) =>
-    setSecciones((prev) => prev.map((s, j) => (j === i ? { ...s, ...cambios } : s)));
+  const guardar = async () => {
+    setGuardando(true);
+    setMsj(null);
+    try {
+      await api(`/formatos/${formato.codigo}`, { method: 'PUT', body: datos });
+      setMsj({ tipo: 'ok', texto: `Formato ${formato.codigo} actualizado` });
+      setEditando(false);
+      await onGuardado();
+    } catch (e) {
+      setMsj({ tipo: 'error', texto: e.data?.detalle || e.message });
+    } finally { setGuardando(false); }
+  };
 
-  const suma = (clave, flag) => secciones
-    .filter((s) => s[flag]).reduce((a, s) => a + Number(s[clave] || 0), 0);
-  const s13 = suma('peso_q1_q3', 'aplica_q1_q3');
-  const s24 = suma('peso_q2_q4', 'aplica_q2_q4');
-  const valido = s13 === 100 && s24 === 100;
+  const cambiarEstado = async () => {
+    setMsj(null);
+    try {
+      await api(`/formatos/${formato.codigo}/estado`, { method: 'PATCH', body: { activo: !formato.activo } });
+      await onGuardado();
+    } catch (e) { setMsj({ tipo: 'error', texto: e.data?.detalle || e.message }); }
+  };
+
+  return (
+    <>
+      <div className="tarjeta">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <h2 style={{ margin: 0 }}>{formato.nombre} <span style={{ color: 'var(--gris)', fontWeight: 400, fontSize: 14 }}>({formato.codigo})</span></h2>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <span className={`chip ${formato.activo ? 'lista' : 'atencion_prioritaria'}`}>
+              {formato.activo ? 'activo' : 'inactivo'}</span>
+            {formato.es_muestra && <span className="chip manual">muestra</span>}
+            <button className="boton secundario" style={{ padding: '4px 10px', fontSize: 12 }}
+              onClick={() => setEditando(!editando)}>{editando ? 'Cancelar' : 'Editar'}</button>
+            <button className={`boton ${formato.activo ? 'peligro' : ''}`} style={{ padding: '4px 10px', fontSize: 12 }}
+              onClick={cambiarEstado}>{formato.activo ? 'Desactivar' : 'Activar'}</button>
+          </div>
+        </div>
+
+        {formato.tiene_evaluaciones && (
+          <div className="aviso error" style={{ marginTop: 10 }}>
+            Este formato tiene evaluaciones generadas; los cambios (secciones, pesos, nombre)
+            solo aplican a evaluaciones FUTURAS — las ya creadas conservan su configuración
+            original (quedó copiada al generarse).
+          </div>
+        )}
+
+        {!editando ? (
+          <>
+            {formato.descripcion && <p style={{ color: 'var(--gris)', marginTop: 10 }}>{formato.descripcion}</p>}
+            {formato.niveles && <p style={{ fontSize: 13, color: 'var(--gris)' }}>Niveles: {formato.niveles}</p>}
+          </>
+        ) : (
+          <div style={{ marginTop: 10 }}>
+            <div className="fila-form">
+              <div>
+                <label className="etiqueta" htmlFor={`f-nombre-${formato.codigo}`}>Nombre</label>
+                <input id={`f-nombre-${formato.codigo}`} value={datos.nombre}
+                  onChange={(e) => set('nombre', e.target.value)} />
+              </div>
+              <div>
+                <label className="etiqueta" htmlFor={`f-niveles-${formato.codigo}`}>Niveles (libre)</label>
+                <input id={`f-niveles-${formato.codigo}`} value={datos.niveles}
+                  onChange={(e) => set('niveles', e.target.value)} />
+              </div>
+              <div style={{ gridColumn: 'span 2' }}>
+                <label className="etiqueta" htmlFor={`f-desc-${formato.codigo}`}>Descripción</label>
+                <input id={`f-desc-${formato.codigo}`} value={datos.descripcion}
+                  onChange={(e) => set('descripcion', e.target.value)} />
+              </div>
+              <div>
+                <label className="etiqueta" htmlFor={`f-eobj-${formato.codigo}`}>Nombre visible de "Objetivos"</label>
+                <input id={`f-eobj-${formato.codigo}`} value={datos.etiqueta_objetivos} placeholder="Objetivos"
+                  onChange={(e) => set('etiqueta_objetivos', e.target.value)} />
+              </div>
+              <div>
+                <label className="etiqueta" htmlFor={`f-ecomp-${formato.codigo}`}>Nombre visible de "Competencias"</label>
+                <input id={`f-ecomp-${formato.codigo}`} value={datos.etiqueta_competencias} placeholder="Competencias"
+                  onChange={(e) => set('etiqueta_competencias', e.target.value)} />
+              </div>
+            </div>
+            <button className="boton" disabled={guardando || !datos.nombre.trim()} onClick={guardar}>
+              Guardar cambios</button>
+          </div>
+        )}
+      </div>
+
+      <EditorMatrizPeriodos formato={formato} periodosPorAnio={totalPeriodos} onGuardado={onGuardado} setMsj={setMsj} />
+      <EditorCatalogoCompetencias formato={formato} setMsj={setMsj} />
+    </>
+  );
+}
+
+// Toda evaluación puede tener hasta estas 2 secciones (objetivos y
+// competencias — no existe comportamientos); el formato solo trae las filas
+// con vigencia en formato_periodo_secciones. Completamos con valores por
+// defecto las que faltan (nuevos números de período, p.ej. tras un cambio de
+// frecuencia) para que el administrador pueda configurarlas: objetivos nace
+// SIEMPRE aplicada (invariante del modelo, sin casilla para apagarla, igual
+// que antes); competencias nace apagada, a que el admin la habilite.
+const SECCIONES_CANONICAS = ['objetivos', 'competencias'];
+function completarMatriz(matriz, periodosPorAnio) {
+  const filas = [];
+  for (const seccion of SECCIONES_CANONICAS) {
+    for (let numero_periodo = 1; numero_periodo <= periodosPorAnio; numero_periodo += 1) {
+      const existente = matriz.find((m) => m.seccion === seccion && m.numero_periodo === numero_periodo);
+      filas.push(existente
+        ? { numero_periodo, seccion, aplica: existente.aplica, peso: Number(existente.peso) }
+        : { numero_periodo, seccion, aplica: seccion === 'objetivos', peso: seccion === 'objetivos' ? 100 : 0 });
+    }
+  }
+  return filas;
+}
+
+// ============================================================================
+// Editor visual de la matriz SECCIÓN × NÚMERO DE PERÍODO (Fase 2): reemplaza
+// el viejo editor de "Q1/Q3 vs Q2/Q4". Para Tipti (trimestral) muestra 4
+// columnas con exactamente el patrón de siempre pre-cargado (períodos 1 y 3:
+// solo objetivos; 2 y 4: objetivos+competencias) — visible aquí como datos,
+// no como código. Cada número de período debe sumar 100% entre sus secciones
+// aplicadas (RB validada también por la base de datos).
+// ============================================================================
+// Nombre visible de la sección (Fase 3): personalizable por formato, la
+// mecánica sigue siendo la de siempre — ver formatos.etiqueta_objetivos/
+// etiqueta_competencias en schema.sql.
+function etiquetaSeccion(formato, seccion) {
+  const custom = seccion === 'objetivos' ? formato.etiqueta_objetivos : formato.etiqueta_competencias;
+  return custom || (seccion === 'objetivos' ? 'Objetivos' : 'Competencias');
+}
+
+function EditorMatrizPeriodos({ formato, periodosPorAnio: totalPeriodos, onGuardado, setMsj }) {
+  const [matriz, setMatriz] = useState(completarMatriz(formato.matriz, totalPeriodos));
+  useEffect(() => setMatriz(completarMatriz(formato.matriz, totalPeriodos)), [formato, totalPeriodos]);
+
+  const set = (numeroPeriodo, seccion, cambios) =>
+    setMatriz((prev) => prev.map((m) => (m.numero_periodo === numeroPeriodo && m.seccion === seccion
+      ? { ...m, ...cambios } : m)));
+
+  const periodos = [...Array(totalPeriodos)].map((_, i) => i + 1);
+  const sumaPeriodo = (np) => matriz
+    .filter((m) => m.numero_periodo === np && m.aplica)
+    .reduce((a, m) => a + Number(m.peso || 0), 0);
+  const valido = periodos.every((np) => sumaPeriodo(np) === 100);
 
   const guardar = async () => {
     try {
-      await api(`/formatos/${formato.codigo}/ponderaciones`,
-        { method: 'PUT', body: { secciones } });
-      setMsj({ tipo: 'ok', texto: `Ponderaciones de ${formato.codigo} actualizadas (queda versión histórica en auditoría)` });
+      await api(`/formatos/${formato.codigo}/ponderaciones`, { method: 'PUT', body: { matriz } });
+      setMsj({ tipo: 'ok', texto: `Secciones por período de ${formato.codigo} actualizadas (queda versión histórica en auditoría)` });
       onGuardado();
     } catch (e) {
       setMsj({ tipo: 'error', texto: e.data?.detalle || e.message });
@@ -141,65 +439,59 @@ function EditorPonderaciones({ formato, onGuardado, setMsj }) {
 
   return (
     <div className="tarjeta">
-      <h2>Ponderaciones — {formato.codigo}</h2>
-      <p style={{ color: 'var(--gris)', marginTop: 0 }}>{formato.niveles}. Marca la casilla para
-        incluir competencias en la lógica Q1/Q3 y/o Q2/Q4 de este formato.
+      <h2>Secciones por período — {formato.codigo}</h2>
+      <p style={{ color: 'var(--gris)', marginTop: 0 }}>{formato.niveles ? `${formato.niveles}. ` : ''}Marca qué secciones
+        aplican en cada número de período del ciclo y su ponderación (debe sumar 100% por período).
         Los cambios aplican a evaluaciones FUTURAS; las cerradas conservan sus pesos originales.</p>
 
-      <div className="pond-grid">
-        {secciones.map((s, i) => {
-          const puedeApagar = s.seccion !== 'objetivos'; // objetivos siempre aplica
-          return (
-            <div className="pond-card" key={s.seccion}>
-              <h4>{s.seccion}</h4>
-              <div className="pond-fila">
-                <label>Q1 / Q3</label>
-                {puedeApagar && (
-                  <input type="checkbox" checked={s.aplica_q1_q3} aria-label={`Incluir ${s.seccion} en Q1/Q3`}
-                    onChange={(e) => set(i, e.target.checked
-                      ? { aplica_q1_q3: true }
-                      : { aplica_q1_q3: false, peso_q1_q3: 0 })} />
-                )}
-                <div className="pond-barra"><div style={{ width: `${Math.min(s.peso_q1_q3, 100)}%` }} /></div>
-                <input type="number" disabled={!s.aplica_q1_q3} value={s.peso_q1_q3}
-                  aria-label={`Peso Q1/Q3 de ${s.seccion}`}
-                  onChange={(e) => set(i, { peso_q1_q3: Number(e.target.value) })} />
-              </div>
-              <div className="pond-fila">
-                <label>Q2 / Q4</label>
-                {puedeApagar && (
-                  <input type="checkbox" checked={s.aplica_q2_q4} aria-label={`Incluir ${s.seccion} en Q2/Q4`}
-                    onChange={(e) => set(i, e.target.checked
-                      ? { aplica_q2_q4: true }
-                      : { aplica_q2_q4: false, peso_q2_q4: 0 })} />
-                )}
-                <div className="pond-barra"><div style={{ width: `${Math.min(s.peso_q2_q4, 100)}%` }} /></div>
-                <input type="number" disabled={!s.aplica_q2_q4} value={s.peso_q2_q4}
-                  aria-label={`Peso Q2/Q4 de ${s.seccion}`}
-                  onChange={(e) => set(i, { peso_q2_q4: Number(e.target.value) })} />
-              </div>
-              {s.seccion !== 'objetivos' && (s.aplica_q1_q3 || s.aplica_q2_q4) && (
-                <p style={{ fontSize: 11, color: 'var(--gris)', margin: '6px 0 0' }}>
-                  Recuerda definir el catálogo de {s.seccion} más abajo antes de activar
-                  un período con esta sección habilitada.
-                </p>
-              )}
-            </div>
-          );
-        })}
+      <div style={{ overflowX: 'auto' }}>
+        <table>
+          <thead>
+            <tr>
+              <th>Sección</th>
+              {periodos.map((np) => <th key={np} style={{ textAlign: 'center' }}>Período {np}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {SECCIONES_CANONICAS.map((seccion) => (
+              <tr key={seccion}>
+                <td style={{ fontWeight: 600 }}>{etiquetaSeccion(formato, seccion)}</td>
+                {periodos.map((np) => {
+                  const fila = matriz.find((m) => m.numero_periodo === np && m.seccion === seccion);
+                  const puedeApagar = seccion !== 'objetivos'; // objetivos siempre aplica
+                  return (
+                    <td key={np} style={{ textAlign: 'center', padding: 6 }}>
+                      {puedeApagar ? (
+                        <input type="checkbox" checked={fila.aplica}
+                          aria-label={`Incluir ${seccion} en el período ${np}`}
+                          onChange={(e) => set(np, seccion, e.target.checked
+                            ? { aplica: true } : { aplica: false, peso: 0 })} />
+                      ) : <div style={{ fontSize: 11, color: 'var(--gris)' }}>siempre</div>}
+                      <div>
+                        <input type="number" style={{ width: 64, marginTop: 4 }}
+                          disabled={!fila.aplica} value={fila.peso}
+                          aria-label={`Peso de ${seccion} en el período ${np}`}
+                          onChange={(e) => set(np, seccion, { peso: Number(e.target.value) })} />
+                      </div>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
 
-      <div className="pond-resumen">
-        <span style={{ color: s13 === 100 ? 'var(--verde)' : 'var(--rojo)', fontWeight: 700 }}>
-          {s13 === 100 ? '✓' : '✗'} Suma Q1/Q3: {s13}%
-        </span>
-        <span style={{ color: s24 === 100 ? 'var(--verde)' : 'var(--rojo)', fontWeight: 700 }}>
-          {s24 === 100 ? '✓' : '✗'} Suma Q2/Q4: {s24}%
-        </span>
+      <div className="pond-resumen" style={{ flexWrap: 'wrap' }}>
+        {periodos.map((np) => (
+          <span key={np} style={{ color: sumaPeriodo(np) === 100 ? 'var(--verde)' : 'var(--rojo)', fontWeight: 700 }}>
+            {sumaPeriodo(np) === 100 ? '✓' : '✗'} Período {np}: {sumaPeriodo(np)}%
+          </span>
+        ))}
       </div>
 
       <button className="boton" style={{ marginTop: 12 }} disabled={!valido} onClick={guardar}>
-        Guardar ponderaciones de {formato.codigo}</button>
+        Guardar secciones de {formato.codigo}</button>
     </div>
   );
 }

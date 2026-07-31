@@ -10,7 +10,7 @@ import os
 from fastapi import FastAPI, HTTPException, Header, Depends
 from pydantic import BaseModel
 
-from . import db, modelo, recomendador
+from . import db, modelo, periodo, recomendador
 
 SERVICE_TOKEN = os.environ.get("SERVICE_TOKEN", "dev-service-token")
 
@@ -71,10 +71,18 @@ def tendencia_detalle(cedula: str):
          ORDER BY ct.generado_en DESC LIMIT 1""", (cedula,), fetch=True)
     if not filas:
         raise HTTPException(404, "Sin clasificación para este colaborador")
+    # ORDER BY anio, trimestre ya es cronológicamente correcto sin importar
+    # la frecuencia (numero_periodo siempre cae en [1, periodos_por_anio] de
+    # SU año, así que ordenar por año y luego por número dentro del año es
+    # syntácticamente correcto); el JOIN a config_periodo es solo para poder
+    # construir la etiqueta REAL de cada punto (Q/M/S/C/B), no para el orden.
     serie = db.ejecutar("""
-        SELECT anio, trimestre, puntaje_final::float
-          FROM evaluaciones WHERE cedula=%s AND estado='lista'
-         ORDER BY anio, trimestre""", (cedula,), fetch=True)
+        SELECT e.anio, e.trimestre, p.frecuencia, e.puntaje_final::float
+          FROM evaluaciones e JOIN config_periodo p ON p.id = e.periodo_id
+         WHERE e.cedula=%s AND e.estado='lista'
+         ORDER BY e.anio, e.trimestre""", (cedula,), fetch=True)
+    for fila in serie:
+        fila["etiqueta"] = periodo.etiqueta_periodo(fila["anio"], fila["trimestre"], fila["frecuencia"])
     return {**filas[0], "serie": serie}
 
 

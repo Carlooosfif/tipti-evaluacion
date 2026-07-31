@@ -12,13 +12,16 @@ const CAMPOS = `
   e.estado, e.usa_objetivos, e.usa_competencias,
   e.peso_objetivos, e.peso_competencias,
   e.puntaje_objetivos, e.puntaje_competencias,
-  e.puntaje_final, e.fecha_lista`;
+  e.puntaje_final, e.fecha_lista, e.es_muestra`;
 
 module.exports = {
   // Listado con visibilidad según rol (RF-04):
   //  - administrador: todas
   //  - evaluador: solo las asignadas a su correo
-  //  - lectura: solo las propias (donde es el colaborador evaluado)
+  //  - lectura: TODAS (con los mismos filtros que el admin) — es un
+  //    observador de RRHH/dirección de solo consulta, no un colaborador
+  //    evaluado viendo "su" evaluación (ese modelo antiguo era incorrecto:
+  //    mezclaba "colaborador evaluado" con "usuario lectura").
   listarSegunRol: async (user, { anio, trimestre, estado, area, formato, evaluador, q }) => {
     const cond = [];
     const params = [];
@@ -33,10 +36,7 @@ module.exports = {
     if (user.rol === 'evaluador') {
       params.push(user.correo);
       cond.push(`lower(e.correo_evaluador_actual) = lower($${params.length})`);
-    } else if (user.rol === 'lectura') {
-      params.push(user.cedula);
-      cond.push(`e.cedula = $${params.length}`);
-    } // administrador: sin restricción de filas
+    } // administrador y lectura: sin restricción de filas
 
     const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
     const { rows } = await db.query(
@@ -45,10 +45,18 @@ module.exports = {
     return rows;
   },
 
+  // JOIN a formatos SOLO aquí (detalle de una evaluación): el evaluador
+  // necesita el nombre visible de cada sección (Fase 3 — "Objetivos"/
+  // "Competencias" son personalizables por formato, ej. "Metas de Ventas";
+  // la mecánica no cambia, solo cómo se llama en la pantalla). NULL = usa el
+  // nombre genérico (el frontend hace el fallback).
   porId: async (id) => {
     const { rows } = await db.query(
-      `SELECT ${CAMPOS}, e.correo_evaluador_original, e.observaciones
-         FROM evaluaciones e WHERE e.id = $1`, [id]);
+      `SELECT ${CAMPOS}, e.correo_evaluador_original, e.observaciones,
+              f.etiqueta_objetivos, f.etiqueta_competencias
+         FROM evaluaciones e
+         JOIN formatos f ON f.codigo = e.formato_codigo
+        WHERE e.id = $1`, [id]);
     return rows[0] || null;
   },
 

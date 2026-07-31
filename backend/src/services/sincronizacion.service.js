@@ -76,7 +76,7 @@ module.exports = {
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::rol_acceso,$13,$14,'sincronizado',now())`,
             [f.cedula, f.nombre_completo, f.correo, f.cargo, f.area, f.nivel,
              f.region, f.ciudad, f.jefe_reporte, f.correo_evaluador,
-             f.formato_codigo, f.rol || 'lectura', f.fecha_ingreso, f.activo_app !== false]);
+             f.formato_codigo, f.rol || null, f.fecha_ingreso, f.activo_app !== false]);
           resumen.altas += 1;
           eventos.push({ tipo: 'alta', cedula: f.cedula });
           continue;

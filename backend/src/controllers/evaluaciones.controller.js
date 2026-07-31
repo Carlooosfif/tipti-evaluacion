@@ -4,12 +4,14 @@ const { AppError } = require('../middleware/error');
 
 // Autorización a nivel de RECURSO: además del rol, se verifica que el
 // usuario tenga derecho sobre ESTA evaluación concreta (RF-04).
+// 'lectura' es un observador de solo consulta con visibilidad TOTAL (como el
+// administrador, pero sin poder editar nada) — no un colaborador evaluado
+// viendo su propia evaluación; ese modelo mezclaba ambos conceptos.
 function puedeVer(user, ev) {
-  if (user.rol === 'administrador') return true;
   if (user.rol === 'evaluador') {
     return ev.correo_evaluador_actual.toLowerCase() === user.correo.toLowerCase();
   }
-  return ev.cedula === user.cedula; // lectura: solo su propia evaluación
+  return true; // administrador y lectura: ven todas
 }
 
 module.exports = {

@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, sesion } from '../api.js';
+import { configEmpresa } from '../empresa.js';
+import { etiquetaPeriodo } from '../periodos.js';
 
 // Color por rango — mismos umbrales semánticos que el resto de la app
 // (verde alto / ámbar medio / rojo bajo). Puramente visual.
@@ -22,10 +24,16 @@ export default function PanelEvaluador() {
   const [descargando, setDescargando] = useState(null);
   const nav = useNavigate();
   const u = sesion.usuario();
+  // evaluaciones.trimestre guarda el numero_periodo (nombre histórico, ver
+  // schema.sql); la frecuencia vigente de la empresa da la etiqueta correcta
+  // (Q3, M07, S1...) incluso para ciclos no trimestrales.
+  const frecuencia = configEmpresa()?.frecuencia_evaluacion || 'trimestral';
 
   useEffect(() => { api('/evaluaciones').then((d) => { setTodas(d); setFilas(d); }); }, []);
 
-  const periodos = useMemo(() => [...new Set(todas.map((e) => `${e.anio}-Q${e.trimestre}`))]
+  // Valor interno "anio|numero_periodo" (no depende de la frecuencia, a
+  // diferencia de la etiqueta legible que sí se muestra al usuario).
+  const periodos = useMemo(() => [...new Set(todas.map((e) => `${e.anio}|${e.trimestre}`))]
     .sort().reverse(), [todas]);
   const areas = useMemo(() => [...new Set(todas.map((e) => e.area).filter(Boolean))].sort(), [todas]);
   const formatos = useMemo(() => [...new Set(todas.map((e) => e.formato_codigo).filter(Boolean))].sort(), [todas]);
@@ -38,7 +46,7 @@ export default function PanelEvaluador() {
   const aplicarFiltros = (f) => {
     setFiltros(f);
     const qs = new URLSearchParams();
-    if (f.periodo) { const [anio, q] = f.periodo.split('-Q'); qs.set('anio', anio); qs.set('trimestre', q); }
+    if (f.periodo) { const [anio, np] = f.periodo.split('|'); qs.set('anio', anio); qs.set('trimestre', np); }
     if (f.area) qs.set('area', f.area);
     if (f.formato) qs.set('formato', f.formato);
     if (f.estado) qs.set('estado', f.estado);
@@ -85,7 +93,10 @@ export default function PanelEvaluador() {
         <select style={{ width: 130 }} value={filtros.periodo} aria-label="Filtrar por período"
           onChange={(e) => aplicarFiltros({ ...filtros, periodo: e.target.value })}>
           <option value="">Todo período</option>
-          {periodos.map((p) => <option key={p} value={p}>{p}</option>)}
+          {periodos.map((p) => {
+            const [anio, np] = p.split('|');
+            return <option key={p} value={p}>{etiquetaPeriodo(anio, np, frecuencia)}</option>;
+          })}
         </select>
         <select style={{ width: 170 }} value={filtros.area} aria-label="Filtrar por área"
           onChange={(e) => aplicarFiltros({ ...filtros, area: e.target.value })}>
@@ -104,7 +115,7 @@ export default function PanelEvaluador() {
           <option value="reabierta">Reabiertas</option>
           <option value="lista">Listas</option>
         </select>
-        {u.rol === 'administrador' && (
+        {(u.rol === 'administrador' || u.rol === 'superadministrador' || u.rol === 'lectura') && (
           <select style={{ width: 190 }} value={filtros.evaluador} aria-label="Filtrar por evaluador"
             onChange={(e) => aplicarFiltros({ ...filtros, evaluador: e.target.value })}>
             <option value="">Todo evaluador</option>
@@ -118,18 +129,19 @@ export default function PanelEvaluador() {
           <thead><tr>
             <th>Período</th><th>Colaborador</th><th>Cargo · Área</th>
             <th>Formato</th><th>Puntaje</th><th>Estado</th>
-            {u.rol === 'administrador' && <th>PDF</th>}
+            {(u.rol === 'administrador' || u.rol === 'superadministrador') && <th>PDF</th>}
           </tr></thead>
           <tbody>
             {visibles.map((e) => (
               <tr key={e.id} className="clicable" onClick={() => nav(`/evaluaciones/${e.id}`)}>
-                <td>{e.anio}-Q{e.trimestre}</td>
+                <td>{etiquetaPeriodo(e.anio, e.trimestre, frecuencia)}</td>
                 <td><strong>{e.nombre_colaborador}</strong></td>
                 <td>{e.cargo} · {e.area}</td>
                 <td>{e.formato_codigo}</td>
                 <td><span className={claseColor(e.puntaje_final)}>{e.puntaje_final ?? '—'}</span></td>
-                <td><span className={`chip ${e.estado}`}>{e.estado.replace('_', ' ')}</span></td>
-                {u.rol === 'administrador' && (
+                <td><span className={`chip ${e.estado}`}>{e.estado.replace('_', ' ')}</span>{' '}
+                  {e.es_muestra && <span className="chip manual" style={{ fontSize: 10 }}>muestra</span>}</td>
+                {(u.rol === 'administrador' || u.rol === 'superadministrador') && (
                   <td>
                     <button className="boton secundario" style={{ padding: '4px 10px', fontSize: 12 }}
                       disabled={descargando === e.id}

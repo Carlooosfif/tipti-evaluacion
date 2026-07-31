@@ -38,10 +38,13 @@ module.exports = {
   },
 
   // --- Gestión de usuarios (evaluador/lectura) por el administrador -------
-  // Nunca incluye al 'administrador': esa cuenta se mantiene por seed/código,
-  // no desde esta pantalla (ver usuarios.service.js).
+  // rol IS NOT NULL filtra a los USUARIOS reales: excluye tanto a los
+  // colaboradores evaluados (rol NULL, la inmensa mayoría — no son cuentas)
+  // como al 'administrador' y al 'superadministrador' (esas cuentas se
+  // mantienen por seed/código, no desde esta pantalla — ver usuarios.service.js).
   listarUsuarios: async ({ area, formato, rol, estado, q, limit = 200, offset = 0 }) => {
-    const cond = [`rol <> 'administrador'::rol_acceso`];
+    const cond = [`rol IS NOT NULL`,
+      `rol NOT IN ('administrador'::rol_acceso, 'superadministrador'::rol_acceso)`];
     const params = [];
     if (area)    { params.push(area);    cond.push(`area = $${params.length}`); }
     if (formato) { params.push(formato); cond.push(`formato_codigo = $${params.length}`); }

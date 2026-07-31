@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
          ReferenceLine } from 'recharts';
-import { api } from '../api.js';
+import { api, sesion } from '../api.js';
 
 // ============================================================================
 // Dashboard analítico (RF-08): tendencias por colaborador con filtro de
@@ -11,6 +11,8 @@ import { api } from '../api.js';
 const ETIQUETAS = ['mejora_sostenida', 'estable', 'declive', 'volatil'];
 
 export default function Dashboard() {
+  const u = sesion.usuario();
+  const esAdmin = u.rol === 'administrador' || u.rol === 'superadministrador'; // 'lectura': solo consulta, sin reentrenar/corregir
   const [filas, setFilas] = useState([]);
   const [filtro, setFiltro] = useState('');
   const [area, setArea] = useState(''); // filtro de área: se aplica en cliente (el microservicio solo filtra por atención)
@@ -80,7 +82,7 @@ export default function Dashboard() {
           <option value="monitoreo">Monitoreo</option>
           <option value="sin_alerta">Sin alerta</option>
         </select>
-        <button className="boton secundario" onClick={pipeline}>Reentrenar y clasificar</button>
+        {esAdmin && <button className="boton secundario" onClick={pipeline}>Reentrenar y clasificar</button>}
       </div>
 
       <div className="grid-2">
@@ -110,7 +112,7 @@ export default function Dashboard() {
                 <h3 style={{ marginTop: 0 }}>Serie de desempeño</h3>
                 <ResponsiveContainer width="100%" height={170}>
                   <LineChart data={sel.serie.map((s) => ({
-                    periodo: `${s.anio}-Q${s.trimestre}`, puntaje: s.puntaje_final }))}>
+                    periodo: s.etiqueta || `${s.anio}-Q${s.trimestre}`, puntaje: s.puntaje_final }))}>
                     <XAxis dataKey="periodo" fontSize={11} />
                     <YAxis domain={[1, 5]} fontSize={11} width={26} />
                     <Tooltip />
@@ -122,12 +124,16 @@ export default function Dashboard() {
                   pendiente {sel.features.slope} · MK tau {sel.features.mk_tau} (p={sel.features.mk_pvalue}) ·
                   z {sel.features.zscore} · varianza {sel.features.varianza}
                 </div>
-                <p className="etiqueta" style={{ marginBottom: 4 }}>Corregir clasificación (human-in-the-loop)</p>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {ETIQUETAS.map((e) => (
-                    <button key={e} className="boton secundario" style={{ padding: '5px 10px', fontSize: 12.5 }}
-                      onClick={() => corregir(e)}>{e.replace('_', ' ')}</button>))}
-                </div>
+                {esAdmin && (
+                  <>
+                    <p className="etiqueta" style={{ marginBottom: 4 }}>Corregir clasificación (human-in-the-loop)</p>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {ETIQUETAS.map((e) => (
+                        <button key={e} className="boton secundario" style={{ padding: '5px 10px', fontSize: 12.5 }}
+                          onClick={() => corregir(e)}>{e.replace('_', ' ')}</button>))}
+                    </div>
+                  </>
+                )}
               </div>
               <div className="tarjeta">
                 <h3 style={{ marginTop: 0 }}>Plan de desarrollo individual</h3>

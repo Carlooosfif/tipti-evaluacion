@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../api.js';
+import { configEmpresa } from '../empresa.js';
+import { etiquetaPeriodo } from '../periodos.js';
 
 // ============================================================================
 // Auditoría (RF-07): tabla de solo lectura de la bitácora append-only.
@@ -71,7 +73,9 @@ export default function Auditoria() {
               <td>{r.usuario}</td>
               <td><span className="chip accion">{r.accion.replace(/_/g, ' ')}</span></td>
               <td>{r.nombre_colaborador
-                ? <>{r.nombre_colaborador}<div style={{ fontSize: 12, color: 'var(--gris)' }}>{r.anio}-Q{r.trimestre}</div></>
+                ? <>{r.nombre_colaborador}<div style={{ fontSize: 12, color: 'var(--gris)' }}>
+                    {etiquetaPeriodo(r.anio, r.trimestre, configEmpresa()?.frecuencia_evaluacion || 'trimestral')}
+                  </div></>
                 : '—'}</td>
               <td style={{ fontSize: 12.5, fontFamily: 'monospace', maxWidth: 360, wordBreak: 'break-word' }}>
                 {formatearDetalle(r.detalle)}</td>

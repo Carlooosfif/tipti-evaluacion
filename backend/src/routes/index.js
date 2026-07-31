@@ -16,16 +16,33 @@ const notificaciones = require('../controllers/notificaciones.controller');
 const analitica = require('../controllers/analitica.controller');
 const bitacora = require('../controllers/bitacora.controller');
 const usuarios = require('../controllers/usuarios.controller');
+const empresa = require('../controllers/empresa.controller');
+const datosMuestra = require('../controllers/datosMuestra.controller');
 
 const router = Router();
-const soloAdmin = [requireAuth, requireRole('administrador')];
-const evaluadorOAdmin = [requireAuth, requireRole('administrador', 'evaluador')];
-const cualquierRol = [requireAuth, requireRole('administrador', 'evaluador', 'lectura')];
+// 'superadministrador' tiene TODO el alcance de 'administrador' (por eso
+// aparece en los mismos grupos), más la configuración de marca exclusiva de
+// 'soloSuperAdmin' (ver /config-empresa más abajo).
+const soloAdmin = [requireAuth, requireRole('administrador', 'superadministrador')];
+const evaluadorOAdmin = [requireAuth, requireRole('administrador', 'superadministrador', 'evaluador')];
+const cualquierRol = [requireAuth, requireRole('administrador', 'superadministrador', 'evaluador', 'lectura')];
+const adminOLectura = [requireAuth, requireRole('administrador', 'superadministrador', 'lectura')];
+const soloSuperAdmin = [requireAuth, requireRole('superadministrador')];
 
 // --- Autenticación ---
 router.post('/auth/dev-login', auth.devLogin);
 router.post('/auth/google', auth.googleLogin);
 router.get('/auth/me', requireAuth, auth.me);
+
+// --- Configuración de empresa: GET es PÚBLICO (sin requireAuth) porque el
+// login la necesita antes de autenticar — solo expone marca (nombre/color/
+// dominio), nunca datos sensibles. Responsabilidades separadas (Fase 3):
+//   * PUT /config-empresa            -> identidad visual, SOLO superadmin.
+//   * PUT /config-empresa/frecuencia -> ciclo de evaluación, SOLO admin
+//     (junto con creación de períodos y matriz de secciones, ya suyas).
+router.get('/config-empresa', empresa.obtener);
+router.put('/config-empresa', ...soloSuperAdmin, empresa.actualizar);
+router.put('/config-empresa/frecuencia', ...soloAdmin, empresa.actualizarFrecuencia);
 
 // --- Base maestra: solo administrador (RB-13) ---
 router.get('/colaboradores', ...soloAdmin, colaboradores.listar);
@@ -36,8 +53,13 @@ router.post('/periodos', ...soloAdmin, periodos.crear);
 router.post('/periodos/:id/activar', ...soloAdmin, periodos.activar);
 router.post('/periodos/:id/cerrar', ...soloAdmin, periodos.cerrar);
 
-// --- Configuración de formatos y ponderaciones (edición versionada) ---
+// --- Formatos (Fase 3: CRUD del administrador — Tipti ya no viene
+// precargado, ver "Generar datos de muestra"). Ponderaciones y competencias
+// siguen siendo edición versionada, como siempre. ---
 router.get('/formatos', ...evaluadorOAdmin, formatos.listar);
+router.post('/formatos', ...soloAdmin, formatos.crear);
+router.put('/formatos/:codigo', ...soloAdmin, formatos.actualizar);
+router.patch('/formatos/:codigo/estado', ...soloAdmin, formatos.cambiarEstado);
 router.get('/formatos/:codigo/ponderaciones/historial', ...soloAdmin, formatos.historial);
 router.put('/formatos/:codigo/ponderaciones', ...soloAdmin, formatos.editarPonderaciones);
 router.get('/formatos/:codigo/competencias', ...soloAdmin, formatos.competencias);
@@ -53,6 +75,12 @@ router.post('/evaluaciones/:id/reabrir', ...soloAdmin, evaluaciones.reabrir);
 // --- Sincronización con base maestra corporativa (RF-03) ---
 router.post('/sincronizacion', ...soloAdmin, sincronizacion.ejecutar);
 
+// --- Datos de muestra (Fase 3): el seed base deja la BD sin evaluaciones;
+// esto genera períodos históricos + evaluaciones de EJEMPLO bajo pedido
+// (demo/analítica), claramente marcados (es_muestra) e idempotente — nunca
+// pisa un período real. Mismo grupo que administra períodos y formatos.
+router.post('/datos-muestra/generar', ...soloAdmin, datosMuestra.generar);
+
 // --- Reportes (RF-06): exclusivos del administrador ---
 router.get('/evaluaciones/:id/pdf', ...soloAdmin, reportes.pdf);
 router.get('/reportes/consolidado', ...soloAdmin, reportes.consolidado);
@@ -60,10 +88,12 @@ router.get('/reportes/consolidado', ...soloAdmin, reportes.consolidado);
 // --- Recordatorios de período (RF-05) ---
 router.post('/periodos/:id/recordatorio', ...soloAdmin, notificaciones.recordatorio);
 
-// --- Analítica (RF-08): proxy al microservicio, exclusivo del administrador ---
-router.get('/analitica/tendencias', ...soloAdmin, analitica.tendencias);
-router.get('/analitica/tendencias/:cedula', ...soloAdmin, analitica.tendenciaDetalle);
-router.get('/analitica/pdi/:cedula', ...soloAdmin, analitica.pdi);
+// --- Analítica (RF-08): proxy al microservicio. Las vistas de solo lectura
+// también las ve 'lectura' (observador de RRHH/dirección); entrenar/clasificar/
+// corregir son acciones de escritura, exclusivas del administrador. ---
+router.get('/analitica/tendencias', ...adminOLectura, analitica.tendencias);
+router.get('/analitica/tendencias/:cedula', ...adminOLectura, analitica.tendenciaDetalle);
+router.get('/analitica/pdi/:cedula', ...adminOLectura, analitica.pdi);
 router.post('/analitica/entrenar', ...soloAdmin, analitica.entrenar);
 router.post('/analitica/clasificar', ...soloAdmin, analitica.clasificar);
 router.post('/analitica/correccion', ...soloAdmin, analitica.corregir);

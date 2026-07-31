@@ -24,7 +24,7 @@ async function cargarEvaluacion(client, id, forUpdate = false) {
 }
 
 function exigirAutoridad(user, ev) {
-  const esAdmin = user.rol === 'administrador';
+  const esAdmin = user.rol === 'administrador' || user.rol === 'superadministrador';
   const esSuEvaluador =
     ev.correo_evaluador_actual.toLowerCase() === user.correo.toLowerCase();
   if (!esAdmin && !esSuEvaluador) {
@@ -167,9 +167,9 @@ module.exports = {
     });
   },
 
-  // Reapertura RF-02: exclusiva del administrador, con motivo obligatorio
+  // Reapertura RF-02: exclusiva del administrador (y superadministrador), con motivo obligatorio
   reabrir: async (id, motivo, user) => {
-    if (user.rol !== 'administrador') {
+    if (user.rol !== 'administrador' && user.rol !== 'superadministrador') {
       throw new AppError(403, 'Solo el administrador puede reabrir evaluaciones');
     }
     if (!motivo || !motivo.trim()) {

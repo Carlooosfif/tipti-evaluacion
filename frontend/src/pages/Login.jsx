@@ -1,11 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, sesion } from '../api.js';
+import { cargarConfigEmpresa, configEmpresa } from '../empresa.js';
 
 // Login de desarrollo: correo + accesos rápidos por rol. En producción este
 // formulario se reemplaza por el botón "Continuar con Google" (OAuth 2.0,
-// dominio @tipti.market); el resto de la aplicación no cambia.
+// dominio de la empresa configurada). El resto de la aplicación no cambia.
+// Los atajos de acceso rápido corresponden a cuentas YA sembradas en la BD
+// (dev): no se derivan de config_empresa porque son datos, no marca.
 const ATAJOS = [
+  { rol: 'Superadministrador', correo: 'superadmin@tipti.market' },
   { rol: 'Administradora', correo: 'admin.do@tipti.market' },
   { rol: 'Evaluador', correo: 'jose.herrera274@tipti.market' },
 ];
@@ -13,26 +17,36 @@ const ATAJOS = [
 export default function Login() {
   const [correo, setCorreo] = useState('');
   const [error, setError] = useState('');
+  const [empresa, setEmpresa] = useState(configEmpresa());
   const nav = useNavigate();
+
+  // GET /config-empresa es público: se puede pedir antes de autenticar.
+  useEffect(() => { cargarConfigEmpresa().then((cfg) => cfg && setEmpresa(cfg)); }, []);
+  const nombreSistema = empresa?.nombre_sistema || 'Evaluación de Desempeño';
+  const dominio = empresa?.dominio_correo || 'tipti.market';
 
   const entrar = async (c) => {
     setError('');
     try {
       const d = await api('/auth/dev-login', { method: 'POST', body: { correo: c } });
       sesion.guardar(d);
-      nav(d.usuario.rol === 'administrador' ? '/inicio' : '/evaluaciones');
+      nav(['administrador', 'superadministrador'].includes(d.usuario.rol) ? '/inicio' : '/evaluaciones');
     } catch (e) { setError(e.message); }
   };
 
   return (
     <div style={{ maxWidth: 420, margin: '8vh auto' }}>
       <div className="tarjeta" style={{ padding: 28 }}>
-        <div className="logo" style={{ color: 'var(--naranja)', fontWeight: 800, fontSize: 26 }}>tipti</div>
-        <h2 style={{ margin: '6px 0 2px' }}>Evaluación de Desempeño</h2>
+        <div className="logo" style={{ color: 'var(--naranja)', fontWeight: 800, fontSize: 26 }}>
+          {empresa?.logo_imagen
+            ? <img src={empresa.logo_imagen} alt="logo" style={{ maxHeight: 48, maxWidth: 180, objectFit: 'contain' }} />
+            : (empresa?.logo_texto || 'tipti')}
+        </div>
+        <h2 style={{ margin: '6px 0 2px' }}>{nombreSistema}</h2>
         <p style={{ color: 'var(--gris)', marginTop: 0 }}>Ingresa con tu correo corporativo.</p>
-        <label className="etiqueta" htmlFor="correo">Correo @tipti.market</label>
+        <label className="etiqueta" htmlFor="correo">Correo @{dominio}</label>
         <input id="correo" value={correo} onChange={(e) => setCorreo(e.target.value)}
-               placeholder="nombre.apellido@tipti.market"
+               placeholder={`nombre.apellido@${dominio}`}
                onKeyDown={(e) => e.key === 'Enter' && entrar(correo)} />
         {error && <div className="aviso error">{error}</div>}
         <button className="boton" style={{ width: '100%', marginTop: 12 }}

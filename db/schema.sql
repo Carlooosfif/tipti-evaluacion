@@ -4,8 +4,10 @@
 -- ============================================================================
 -- Principios de diseño:
 --  1. Motor dirigido por metadatos: la estructura, ponderaciones y catálogos
---     de cada formato (ED-1A2, ED-3A4, ED-5A6, ED-7A8) viven en tablas de
---     configuración, NO en código. Agregar/modificar un formato = INSERT/UPDATE.
+--     de cada formato viven en tablas de configuración, NO en código. Los
+--     formatos los CREA el administrador (Fase 3) — Tipti (ED-1A2/3A4/5A6/
+--     7A8) es un caso de uso cargado por "Generar datos de muestra", no algo
+--     precargado. Agregar/modificar un formato = INSERT/UPDATE, vía la API.
 --  2. Snapshot de configuración: cada evaluación COPIA los pesos vigentes al
 --     instanciarse. Editar ponderaciones nunca altera evaluaciones históricas.
 --  3. Auditoría append-only: la bitácora rechaza UPDATE y DELETE por trigger.
@@ -23,7 +25,20 @@ BEGIN;
 CREATE TYPE seccion_evaluacion AS ENUM ('objetivos', 'competencias');
 CREATE TYPE estado_evaluacion  AS ENUM ('en_progreso', 'lista', 'reabierta');
 CREATE TYPE estado_periodo     AS ENUM ('configuracion', 'activo', 'cerrado');
-CREATE TYPE rol_acceso         AS ENUM ('administrador', 'evaluador', 'lectura');
+-- 'superadministrador': el DUEÑO DEL PRODUCTO (Tipti como proveedor del
+-- sistema), no un empleado del cliente. Se gestiona solo por seed/código,
+-- igual que el 'administrador' único — nunca se crea/edita desde la interfaz
+-- de gestión de usuarios. Tiene TODO el alcance de 'administrador' MÁS la
+-- configuración de marca (config_empresa), que 'administrador' ya no edita:
+-- esa personalización es del proveedor del producto, no del cliente.
+CREATE TYPE rol_acceso         AS ENUM ('administrador', 'evaluador', 'lectura', 'superadministrador');
+-- Fase 2 de generalización: el ciclo "trimestre 1-4" se generaliza a
+-- "período N de M", donde M (periodos_por_anio) sale de la frecuencia
+-- elegida por la empresa. Tipti usa 'trimestral' (M=4) — el mismo
+-- comportamiento de siempre, ahora por configuración (ver config_empresa,
+-- config_periodo) y no cableado en el código.
+CREATE TYPE frecuencia_evaluacion AS ENUM
+    ('anual', 'semestral', 'cuatrimestral', 'trimestral', 'bimensual', 'mensual');
 CREATE TYPE etiqueta_tendencia AS ENUM ('mejora_sostenida', 'estable', 'declive', 'volatil');
 CREATE TYPE nivel_atencion     AS ENUM ('atencion_prioritaria', 'monitoreo', 'sin_alerta');
 CREATE TYPE tipo_intervencion  AS ENUM ('curso', 'mentoria', 'lectura', 'asignacion');
@@ -37,70 +52,132 @@ CREATE TYPE origen_colaborador AS ENUM ('manual', 'sincronizado');
 -- 1. CONFIGURACIÓN METADATA-DRIVEN (editable por el administrador)
 -- ============================================================================
 
--- 1.1 Formatos de evaluación
+-- 0.1 Configuración de EMPRESA (Fase 1 de generalización del producto): fila
+--     única con la marca del cliente actual. Tipti es el primer cliente, no
+--     algo fijo en el código — todo lo que "sabe a Tipti" (nombre, color,
+--     dominio de correo del login) sale de aquí. Se sembra con los valores
+--     de Tipti para que nada cambie visualmente por defecto.
+--     RESPONSABILIDADES SEPARADAS POR ENDPOINT (Fase 3):
+--       * IDENTIDAD VISUAL (nombre_empresa, nombre_sistema, color_primario,
+--         dominio_correo, logo_texto, logo_imagen): PUT /config-empresa,
+--         exclusivo de 'superadministrador' (el dueño del producto).
+--       * FRECUENCIA del ciclo (frecuencia_evaluacion): PUT
+--         /config-empresa/frecuencia, exclusivo de 'administrador' (junto con
+--         la creación de períodos y la matriz de secciones, que ya eran
+--         suyas) — ver empresa.service.js::actualizarFrecuencia.
+--     GET sigue público (el login la necesita sin sesión).
+CREATE TABLE config_empresa (
+    id                    SERIAL PRIMARY KEY,
+    nombre_empresa        VARCHAR(160) NOT NULL,
+    nombre_sistema        VARCHAR(160) NOT NULL,
+    color_primario        VARCHAR(7) NOT NULL,   -- '#RRGGBB'
+    dominio_correo        VARCHAR(120) NOT NULL, -- reemplaza GOOGLE_ALLOWED_DOMAIN fijo
+    logo_texto            VARCHAR(20),           -- FALLBACK textual si no hay logo_imagen (ej. 'tipti')
+    -- Logo como imagen (Fase 3): data URI completo ('data:image/png;base64,...')
+    -- guardado tal cual en la columna — sin servir archivos ni tabla de
+    -- adjuntos aparte: la fila de config_empresa ya es un singleton pequeño
+    -- (RNF-05 no exige más), así que la forma más simple y robusta es que el
+    -- dato viva ahí mismo, atómico con el resto de la marca (un solo SELECT/
+    -- UPDATE, sin archivos huérfanos que limpiar). Si es NULL, se usa
+    -- logo_texto como respaldo (header, login y PDF).
+    logo_imagen           TEXT,
+    -- Fase 2: frecuencia del ciclo de evaluación (períodos/año). El servicio
+    -- (empresa.service.js) bloquea el cambio si el año EN CURSO ya tiene
+    -- períodos creados — cada config_periodo ya generado conserva su propio
+    -- snapshot de frecuencia (ver más abajo), así que nunca queda ambiguo
+    -- bajo qué cadencia se creó un período histórico.
+    frecuencia_evaluacion frecuencia_evaluacion NOT NULL DEFAULT 'trimestral',
+    actualizado_en        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    actualizado_por       VARCHAR(160)
+);
+-- Garantiza una sola fila (mismo patrón que ux_periodo_activo/ux_modelo_activo)
+CREATE UNIQUE INDEX ux_config_empresa_singleton ON config_empresa ((TRUE));
+
+-- 1.1 Formatos de evaluación (Fase 3: los CREA el administrador — Tipti ya
+--     no viene precargado; los 4 formatos ED-1A2/3A4/5A6/7A8 son ahora un
+--     caso de uso más, cargado por el botón "Generar datos de muestra").
+--     Mecánica FIJA (no cambia): cada formato usa una o ambas de las dos
+--     secciones que siempre existieron ('objetivos'/'competencias', ver
+--     seccion_evaluacion) — eso se define en formato_periodo_secciones, no
+--     aquí. `etiqueta_objetivos`/`etiqueta_competencias` son SOLO el nombre
+--     visible de cada sección (ej. "Metas de Ventas" en vez de "Objetivos");
+--     NULL = usa el nombre genérico de la sección. Puramente cosmético: el
+--     motor de cálculo (motor.service.js) nunca los lee.
 CREATE TABLE formatos (
-    id          SERIAL PRIMARY KEY,
-    codigo      VARCHAR(10) NOT NULL UNIQUE,        -- 'ED-1A2', 'ED-3A4', ...
-    nombre      VARCHAR(120) NOT NULL,
-    niveles     VARCHAR(120) NOT NULL,              -- niveles organizacionales que abarca
-    activo      BOOLEAN NOT NULL DEFAULT TRUE,
-    creado_en   TIMESTAMPTZ NOT NULL DEFAULT now()
+    id                   SERIAL PRIMARY KEY,
+    codigo               VARCHAR(10) NOT NULL UNIQUE,        -- 'ED-1A2', 'ED-3A4', ...
+    nombre               VARCHAR(120) NOT NULL,
+    descripcion          TEXT,                               -- libre, para contexto del formato
+    niveles              VARCHAR(120),                       -- niveles organizacionales que abarca (etiqueta libre, opcional)
+    etiqueta_objetivos   VARCHAR(60),                        -- nombre visible de la sección 'objetivos'
+    etiqueta_competencias VARCHAR(60),                       -- nombre visible de la sección 'competencias'
+    activo               BOOLEAN NOT NULL DEFAULT TRUE,
+    -- TRUE si lo creó "Generar datos de muestra" (config completa de Tipti
+    -- para demos), no el administrador real — mismo patrón que
+    -- config_periodo.es_muestra / evaluaciones.es_muestra.
+    es_muestra           BOOLEAN NOT NULL DEFAULT FALSE,
+    creado_en            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 1.2 Secciones y ponderaciones por formato — VERSIONADAS.
+-- 1.2 Secciones y ponderaciones por PERÍODO DEL CICLO, por formato —
+--     VERSIONADAS. Reemplaza la regla cableada "Q1/Q3 solo objetivos, Q2/Q4
+--     objetivos+competencias": ahora es una MATRIZ configurable (formato ×
+--     número de período del ciclo × sección), leída por periodos.service.js
+--     al activar un período — sin ningún `if` de trimestre en el código.
+--     Tipti queda igual (períodos 1 y 3: solo objetivos; 2 y 4: ambas), pero
+--     como datos sembrados (ver seed.py), no como lógica.
 --     Editar un peso = cerrar la vigencia de la fila actual (vigente_hasta)
 --     e insertar una nueva. Así conservamos el historial completo de pesos,
 --     auditable, y las evaluaciones futuras toman siempre la fila vigente.
-CREATE TABLE formato_secciones (
+CREATE TABLE formato_periodo_secciones (
     id             SERIAL PRIMARY KEY,
     formato_id     INT NOT NULL REFERENCES formatos(id),
+    numero_periodo INT NOT NULL CHECK (numero_periodo BETWEEN 1 AND 12), -- 12 = tope de 'mensual'
     seccion        seccion_evaluacion NOT NULL,
-    aplica_q1_q3   BOOLEAN NOT NULL DEFAULT FALSE,
-    aplica_q2_q4   BOOLEAN NOT NULL DEFAULT FALSE,
-    peso_q1_q3     NUMERIC(5,2) NOT NULL DEFAULT 0 CHECK (peso_q1_q3 BETWEEN 0 AND 100),
-    peso_q2_q4     NUMERIC(5,2) NOT NULL DEFAULT 0 CHECK (peso_q2_q4 BETWEEN 0 AND 100),
+    aplica         BOOLEAN NOT NULL DEFAULT FALSE,
+    peso           NUMERIC(5,2) NOT NULL DEFAULT 0 CHECK (peso BETWEEN 0 AND 100),
     vigente_desde  TIMESTAMPTZ NOT NULL DEFAULT now(),
     vigente_hasta  TIMESTAMPTZ,                     -- NULL = configuración vigente
     modificado_por VARCHAR(120)                     -- correo del admin que la creó
 );
 
--- Solo puede haber UNA fila vigente por (formato, sección)
-CREATE UNIQUE INDEX ux_formato_seccion_vigente
-    ON formato_secciones (formato_id, seccion)
+-- Solo puede haber UNA fila vigente por (formato, número de período, sección)
+CREATE UNIQUE INDEX ux_formato_periodo_seccion_vigente
+    ON formato_periodo_secciones (formato_id, numero_periodo, seccion)
     WHERE vigente_hasta IS NULL;
 
--- Validación de consistencia: los pesos vigentes de las secciones que aplican
--- deben sumar exactamente 100 por lógica trimestral. Se implementa como
--- CONSTRAINT TRIGGER diferido para permitir la edición transaccional
--- (cerrar fila vieja + insertar nueva) sin falsos positivos intermedios.
-CREATE OR REPLACE FUNCTION fn_validar_suma_pesos() RETURNS TRIGGER AS $$
+-- Validación de consistencia: para cada número de período que tenga
+-- configuración vigente, los pesos de las secciones que aplican deben sumar
+-- exactamente 100 (antes era "por trimestre Q1/Q3 o Q2/Q4"; ahora es "por
+-- cada período del ciclo", generalizado a M períodos en vez de 4 fijos).
+-- CONSTRAINT TRIGGER diferido para permitir la edición transaccional (cerrar
+-- filas viejas + insertar el set nuevo completo) sin falsos positivos.
+CREATE OR REPLACE FUNCTION fn_validar_suma_pesos_periodo() RETURNS TRIGGER AS $$
 DECLARE
     v_formato INT;
-    v_suma_q13 NUMERIC;
-    v_suma_q24 NUMERIC;
+    r RECORD;
 BEGIN
     v_formato := COALESCE(NEW.formato_id, OLD.formato_id);
 
-    SELECT COALESCE(SUM(peso_q1_q3) FILTER (WHERE aplica_q1_q3), 0),
-           COALESCE(SUM(peso_q2_q4) FILTER (WHERE aplica_q2_q4), 0)
-      INTO v_suma_q13, v_suma_q24
-      FROM formato_secciones
-     WHERE formato_id = v_formato AND vigente_hasta IS NULL;
-
-    IF v_suma_q13 <> 100 THEN
-        RAISE EXCEPTION 'Ponderaciones Q1/Q3 del formato % suman %%% (deben sumar 100)', v_formato, v_suma_q13;
-    END IF;
-    IF v_suma_q24 <> 100 THEN
-        RAISE EXCEPTION 'Ponderaciones Q2/Q4 del formato % suman %%% (deben sumar 100)', v_formato, v_suma_q24;
-    END IF;
+    FOR r IN
+        SELECT numero_periodo, COALESCE(SUM(peso) FILTER (WHERE aplica), 0) AS suma
+          FROM formato_periodo_secciones
+         WHERE formato_id = v_formato AND vigente_hasta IS NULL
+         GROUP BY numero_periodo
+    LOOP
+        IF r.suma <> 100 THEN
+            RAISE EXCEPTION 'Ponderaciones del período % (formato %) suman %%% (deben sumar 100)',
+                r.numero_periodo, v_formato, r.suma;
+        END IF;
+    END LOOP;
     RETURN NULL;
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE CONSTRAINT TRIGGER trg_validar_suma_pesos
-    AFTER INSERT OR UPDATE OR DELETE ON formato_secciones
+CREATE CONSTRAINT TRIGGER trg_validar_suma_pesos_periodo
+    AFTER INSERT OR UPDATE OR DELETE ON formato_periodo_secciones
     DEFERRABLE INITIALLY DEFERRED
-    FOR EACH ROW EXECUTE FUNCTION fn_validar_suma_pesos();
+    FOR EACH ROW EXECUTE FUNCTION fn_validar_suma_pesos_periodo();
 
 -- 1.3 Escala de conversión 0..5 (tabla REFERENCIAL, por formato): documenta el
 --     % de pago variable asociado a cada puntaje. El motor de cálculo YA NO
@@ -159,8 +236,19 @@ CREATE TABLE intervencion_competencias (
 
 -- 2.1 Réplica local de la base maestra corporativa (RF-03, solo lectura desde
 --     la fuente; esta tabla ES la réplica que el sistema mantiene sincronizada)
---     Además funciona como tabla de USUARIOS: correo + rol es lo que valida
---     el login (Google OAuth autentica identidad, esta tabla autoriza acceso).
+--
+--     MODELO DE ACCESO (corregido): esta tabla mezcla dos conceptos que NO son
+--     lo mismo — "colaborador evaluado" (sujeto de evaluación, un dato) y
+--     "usuario" (quien inicia sesión). rol = NULL significa "es un colaborador
+--     evaluado común, NO es usuario": no inicia sesión, no aparece en la
+--     gestión de usuarios. Solo las filas con rol IN ('administrador',
+--     'evaluador','lectura') son cuentas reales — la inmensa mayoría de los
+--     ~292 colaboradores (los evaluados) tienen rol NULL. Se eligió "rol
+--     nullable" en vez de una columna separada "es_usuario" porque así es
+--     estructuralmente imposible tener un estado inconsistente (usuario sin
+--     rol, o rol sin ser usuario): tener rol ES ser usuario, un solo campo
+--     basta. Ver auth.service.js (login rechaza rol NULL) y
+--     usuarios.service.js (gestión de usuarios solo opera sobre rol NOT NULL).
 CREATE TABLE colaboradores (
     cedula           VARCHAR(15) PRIMARY KEY,
     nombre_completo  VARCHAR(160) NOT NULL,
@@ -173,10 +261,14 @@ CREATE TABLE colaboradores (
     jefe_reporte     VARCHAR(160),
     correo_evaluador VARCHAR(160),
     formato_codigo   VARCHAR(10) REFERENCES formatos(codigo),
-    rol              rol_acceso NOT NULL DEFAULT 'lectura',
+    rol              rol_acceso,              -- NULL = colaborador evaluado, NO usuario
     fecha_ingreso    DATE,
     activo_app       BOOLEAN NOT NULL DEFAULT TRUE,
     origen           origen_colaborador NOT NULL DEFAULT 'sincronizado',
+    -- TRUE si lo creó "Generar datos de muestra" (los 292 colaboradores de
+    -- ejemplo de Tipti), no la sincronización real ni un usuario manual del
+    -- admin — mismo patrón que formatos.es_muestra.
+    es_muestra       BOOLEAN NOT NULL DEFAULT FALSE,
     sincronizado_en  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX ix_colab_evaluador ON colaboradores (correo_evaluador);
@@ -187,20 +279,39 @@ CREATE INDEX ix_colab_evaluador ON colaboradores (correo_evaluador);
 -- fuente corporativa, así que la sincronización jamás las confunde.
 CREATE SEQUENCE seq_cedula_manual START 1;
 
--- 2.2 Períodos de evaluación (RF-05)
+-- 2.2 Períodos de evaluación (RF-05). `numero_periodo` generaliza el antiguo
+--     `trimestre` (1-4 fijo) a "período N de M": M = periodos_por_anio, que
+--     junto con `frecuencia` se SNAPSHOTEA de config_empresa al crear el
+--     período (mismo principio que el resto del sistema: una vez creado, un
+--     período conserva su propio contexto para siempre, aunque la empresa
+--     cambie de frecuencia en un año posterior — ver periodos.service.js).
+--     Por eso el CHECK de rango usa la propia columna periodos_por_anio y no
+--     una consulta a config_empresa (que además Postgres no permite en un
+--     CHECK). Para Tipti: frecuencia='trimestral', periodos_por_anio=4,
+--     numero_periodo 1-4 = los trimestres de siempre.
+--     `es_muestra` (Fase 3 — base limpia + datos de muestra): el seed base ya
+--     NO crea períodos ni evaluaciones (deja solo estructura y usuarios). Este
+--     flag distingue los períodos que sí crea el botón "Generar datos de
+--     muestra" (demo/analítica) de los períodos REALES creados por el admin
+--     — ver datosMuestra.service.js, que nunca pisa un (anio,numero_periodo)
+--     que ya exista, sea real o de una corrida anterior (idempotencia).
 CREATE TABLE config_periodo (
     id                    SERIAL PRIMARY KEY,
     anio                  INT NOT NULL,
-    trimestre             INT NOT NULL CHECK (trimestre BETWEEN 1 AND 4),
+    numero_periodo        INT NOT NULL,
+    frecuencia            frecuencia_evaluacion NOT NULL,
+    periodos_por_anio     SMALLINT NOT NULL,
     fecha_inicio          DATE NOT NULL,
     fecha_fin             DATE NOT NULL,
     estado                estado_periodo NOT NULL DEFAULT 'configuracion',
     mensaje_lanzamiento   TEXT,
     mensaje_recordatorio  TEXT,
+    es_muestra            BOOLEAN NOT NULL DEFAULT FALSE,
     creado_en             TIMESTAMPTZ NOT NULL DEFAULT now(),
     cerrado_en            TIMESTAMPTZ,
-    UNIQUE (anio, trimestre),
-    CHECK (fecha_fin >= fecha_inicio)
+    UNIQUE (anio, numero_periodo),
+    CHECK (fecha_fin >= fecha_inicio),
+    CHECK (numero_periodo BETWEEN 1 AND periodos_por_anio)
 );
 -- Regla de negocio: solo un período activo a la vez
 CREATE UNIQUE INDEX ux_periodo_activo ON config_periodo ((TRUE)) WHERE estado = 'activo';
@@ -209,11 +320,16 @@ CREATE UNIQUE INDEX ux_periodo_activo ON config_periodo ((TRUE)) WHERE estado = 
 --     los datos del colaborador y los PESOS se copian aquí (snapshot) porque
 --     una evaluación histórica debe conservar exactamente el contexto con el
 --     que fue calculada, aunque la base maestra o la configuración cambien.
+--     `trimestre` conserva su nombre histórico por alcance acotado de la Fase
+--     2 (generalización del ciclo): guarda el mismo valor que
+--     config_periodo.numero_periodo al instanciarse (el período_id ya liga a
+--     la fila completa, con su frecuencia); no se renombró aquí para no
+--     tocar reportes/PDF/XLSX/analítica, que quedan fuera del alcance pedido.
 CREATE TABLE evaluaciones (
     id                        SERIAL PRIMARY KEY,
     periodo_id                INT NOT NULL REFERENCES config_periodo(id),
     anio                      INT NOT NULL,
-    trimestre                 INT NOT NULL,
+    trimestre                 INT NOT NULL, -- = numero_periodo del período al generarse (ver nota arriba)
     cedula                    VARCHAR(15) NOT NULL REFERENCES colaboradores(cedula),
     -- snapshot del colaborador al instanciar
     nombre_colaborador        VARCHAR(160) NOT NULL,
@@ -245,6 +361,10 @@ CREATE TABLE evaluaciones (
     puntaje_final             NUMERIC(4,2),
     observaciones             TEXT,
     url_pdf                   VARCHAR(300),
+    -- Fase 3: TRUE si la generó el botón "Generar datos de muestra" (demo/
+    -- analítica) y no un período real activado por el admin — así nunca se
+    -- confunde con datos reales en reportes/auditoría (ver PanelEvaluador.jsx).
+    es_muestra                BOOLEAN NOT NULL DEFAULT FALSE,
     UNIQUE (anio, trimestre, cedula),           -- RB-02: una evaluación por colaborador/trimestre
     CHECK (peso_objetivos + peso_competencias = 100)
 );

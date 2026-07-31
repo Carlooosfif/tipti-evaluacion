@@ -12,6 +12,8 @@ import psycopg2
 import psycopg2.extras
 import pandas as pd
 
+from . import periodo
+
 DSN = os.environ.get(
     "ANALYTICS_DATABASE_URL",
     "postgresql://analytics_ro:analytics_ro_dev@127.0.0.1:5432/tipti_eval")
@@ -39,16 +41,33 @@ def ejecutar(sql, params=None, fetch=False):
 
 def historico_evaluaciones():
     """Serie histórica de evaluaciones CERRADAS (estado lista) de
-    colaboradores activos, ordenable por período."""
-    return df("""
+    colaboradores activos, ordenable cronológicamente SIN asumir una
+    cadencia fija. JOIN a config_periodo por e.periodo_id: cada evaluación
+    trae el periodos_por_anio y la frecuencia REALES del período que la
+    generó (snapshoteados al crearse, ver schema.sql) — así el orden
+    (calculado en Python con periodo.orden_cronologico, no aquí) es correcto
+    incluso si la empresa cambió de frecuencia entre años."""
+    hist = df("""
         SELECT e.cedula, e.nivel, e.anio, e.trimestre,
-               (e.anio - 2025) * 4 + e.trimestre AS orden_periodo,
+               p.periodos_por_anio, p.frecuencia,
                e.puntaje_final::float AS puntaje_final
           FROM evaluaciones e
           JOIN colaboradores c ON c.cedula = e.cedula
+          JOIN config_periodo p ON p.id = e.periodo_id
          WHERE e.estado = 'lista' AND e.puntaje_final IS NOT NULL
-           AND c.activo_app
-         ORDER BY e.cedula, orden_periodo""")
+           AND c.activo_app""")
+    hist["orden_periodo"] = periodo.orden_cronologico(
+        hist["anio"], hist["trimestre"], hist["periodos_por_anio"])
+    return hist.sort_values(["cedula", "orden_periodo"]).reset_index(drop=True)
+
+
+def frecuencia_vigente():
+    """Frecuencia ACTUAL del ciclo de evaluación (config_empresa) — de aquí
+    sale el mínimo adaptativo de períodos para calcular tendencia (ver
+    periodo.min_periodos). 'trimestral' como respaldo defensivo si la tabla
+    llegara vacía (no debería pasar tras el seed)."""
+    filas = ejecutar("SELECT frecuencia_evaluacion FROM config_empresa LIMIT 1", fetch=True)
+    return filas[0]["frecuencia_evaluacion"] if filas else periodo.FRECUENCIA_DEFECTO
 
 
 def brechas_por_competencia():

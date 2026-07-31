@@ -7,39 +7,60 @@
 //   * Idempotencia: ON CONFLICT (anio,trimestre,cedula) DO NOTHING — reintentar
 //     jamás duplica (regla del RF-01).
 //   * Snapshot: pesos y flags de sección se copian de la configuración VIGENTE
-//     al momento de activar, según la lógica trimestral (Q1/Q3 vs Q2/Q4).
+//     al momento de activar, leída de formato_periodo_secciones para el
+//     numero_periodo de ESTE período (Fase 2: ya no hay `if` de Q1/Q3 vs
+//     Q2/Q4 — toda la variación vive en la matriz configurable, ver
+//     config.repo.js::seccionesVigentes y periodo.util.js::configDesdeSecciones).
 //   * Pre-instanciación: se crean las filas de competencias desde el catálogo,
 //     con puntaje NULL: el evaluador solo califica, no construye la estructura.
 // ============================================================================
 const db = require('../config/db');
 const { AppError } = require('../middleware/error');
 const configRepo = require('../repositories/config.repo');
+const empresaRepo = require('../repositories/empresa.repo');
+const { periodosPorAnio, etiquetaPeriodo, configDesdeSecciones } = require('../utils/periodo.util');
 
 module.exports = {
   listar: async () => {
     const { rows } = await db.query(
       `SELECT p.*, (SELECT COUNT(*) FROM evaluaciones e WHERE e.periodo_id = p.id) AS evaluaciones,
               (SELECT COUNT(*) FROM evaluaciones e WHERE e.periodo_id = p.id AND e.estado='lista') AS listas
-         FROM config_periodo p ORDER BY p.anio DESC, p.trimestre DESC`);
-    return rows;
+         FROM config_periodo p ORDER BY p.anio DESC, p.numero_periodo DESC`);
+    return rows.map((p) => ({ ...p, etiqueta: etiquetaPeriodo(p.anio, p.numero_periodo, p.frecuencia) }));
   },
 
-  crear: async ({ anio, trimestre, fecha_inicio, fecha_fin,
+  // El número de período se valida y se SNAPSHOTEA junto con la frecuencia
+  // VIGENTE de config_empresa al momento de crear — un período conserva para
+  // siempre bajo qué cadencia nació, aunque la empresa cambie de frecuencia
+  // en un año posterior (RB: eso solo puede pasar entre años, ver
+  // empresa.service.js::actualizar).
+  crear: async ({ anio, numero_periodo, fecha_inicio, fecha_fin,
                   mensaje_lanzamiento, mensaje_recordatorio }, usuario) => {
-    if (!anio || !trimestre) throw new AppError(400, 'anio y trimestre son obligatorios');
+    if (!anio || !numero_periodo) throw new AppError(400, 'anio y numero_periodo son obligatorios');
+    const empresa = await empresaRepo.obtener();
+    const frecuencia = empresa?.frecuencia_evaluacion || 'trimestral';
+    const totalPeriodos = periodosPorAnio(frecuencia);
+    if (numero_periodo < 1 || numero_periodo > totalPeriodos) {
+      throw new AppError(400,
+        `numero_periodo debe estar entre 1 y ${totalPeriodos} para la frecuencia ${frecuencia} vigente`);
+    }
     try {
       const { rows } = await db.query(
         `INSERT INTO config_periodo
-           (anio, trimestre, fecha_inicio, fecha_fin, mensaje_lanzamiento, mensaje_recordatorio)
-         VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-        [anio, trimestre, fecha_inicio, fecha_fin,
+           (anio, numero_periodo, frecuencia, periodos_por_anio, fecha_inicio, fecha_fin,
+            mensaje_lanzamiento, mensaje_recordatorio)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        [anio, numero_periodo, frecuencia, totalPeriodos, fecha_inicio, fecha_fin,
          mensaje_lanzamiento || null, mensaje_recordatorio || null]);
+      const periodo = rows[0];
       await db.query(`INSERT INTO bitacora (usuario, accion, detalle)
                       VALUES ($1,'crear_periodo',$2)`,
-        [usuario, JSON.stringify({ anio, trimestre })]);
-      return rows[0];
+        [usuario, JSON.stringify({ anio, numero_periodo, frecuencia })]);
+      return { ...periodo, etiqueta: etiquetaPeriodo(periodo.anio, periodo.numero_periodo, periodo.frecuencia) };
     } catch (e) {
-      if (e.code === '23505') throw new AppError(409, `Ya existe el período ${anio}-Q${trimestre}`);
+      if (e.code === '23505') {
+        throw new AppError(409, `Ya existe el período ${etiquetaPeriodo(anio, numero_periodo, frecuencia)}`);
+      }
       throw e;
     }
   },
@@ -61,23 +82,21 @@ module.exports = {
         throw e;
       }
 
-      const esQ24 = [2, 4].includes(periodo.trimestre);
-
-      // Pesos vigentes por formato para la lógica trimestral de ESTE período
+      // Config vigente por formato para EL NÚMERO DE PERÍODO de este período
+      // (Fase 2: ya no hay `if` de trimestre — configDesdeSecciones traduce
+      // la matriz configurable en pesos, sea cual sea la frecuencia).
       const { rows: formatos } = await client.query(`SELECT codigo FROM formatos WHERE activo`);
       const configPorFormato = {};
       for (const f of formatos) {
-        const secciones = await configRepo.seccionesVigentes(f.codigo, client);
-        const cfg = { objetivos: 0, competencias: 0 };
-        for (const s of secciones) {
-          const aplica = esQ24 ? s.aplica_q2_q4 : s.aplica_q1_q3;
-          if (aplica) cfg[s.seccion] = Number(esQ24 ? s.peso_q2_q4 : s.peso_q1_q3);
-        }
-        configPorFormato[f.codigo] = cfg;
+        const secciones = await configRepo.seccionesVigentes(f.codigo, periodo.numero_periodo, client);
+        configPorFormato[f.codigo] = configDesdeSecciones(secciones);
       }
 
       // Elegibles (RB: activo, con formato y evaluador vigentes) e inserción
       // idempotente con snapshot. Los pesos se inyectan vía CASE por formato.
+      // NOTA: evaluaciones.trimestre conserva su nombre histórico (alcance
+      // acotado de esta fase, ver comentario en schema.sql) pero guarda el
+      // numero_periodo del período que la generó.
       let insertadas = 0;
       for (const [codigo, cfg] of Object.entries(configPorFormato)) {
         const { rowCount } = await client.query(
@@ -95,7 +114,7 @@ module.exports = {
             WHERE c.activo_app AND c.formato_codigo = $6
               AND c.correo_evaluador IS NOT NULL
            ON CONFLICT (anio, trimestre, cedula) DO NOTHING`,
-          [id, periodo.anio, periodo.trimestre,
+          [id, periodo.anio, periodo.numero_periodo,
            cfg.objetivos, cfg.competencias, codigo]);
         insertadas += rowCount;
       }
@@ -115,11 +134,11 @@ module.exports = {
           WHERE e.periodo_id = $1 AND e.usa_competencias
          ON CONFLICT (evaluacion_id, competencia, orden_item) DO NOTHING`, [id]);
 
+      const etiqueta = etiquetaPeriodo(periodo.anio, periodo.numero_periodo, periodo.frecuencia);
       await client.query(
         `INSERT INTO bitacora (usuario, accion, detalle)
          VALUES ($1,'activar_periodo',$2)`,
-        [usuario, JSON.stringify({ periodo: `${periodo.anio}-Q${periodo.trimestre}`,
-                                   evaluaciones_generadas: insertadas })]);
+        [usuario, JSON.stringify({ periodo: etiqueta, evaluaciones_generadas: insertadas })]);
       // Notificación de lanzamiento a evaluadores: se registra el evento;
       // el envío SMTP real se integra en la Fase 4.
       await client.query(
@@ -127,14 +146,14 @@ module.exports = {
          VALUES ('sistema','notificar_lanzamiento',$1)`,
         [JSON.stringify({ periodo_id: id, mensaje: periodo.mensaje_lanzamiento })]);
 
-      return { periodo: `${periodo.anio}-Q${periodo.trimestre}`, generadas: insertadas };
+      return { periodo: etiqueta, generadas: insertadas };
     });
   },
 
   cerrar: async (id, usuario) => {
     const { rows } = await db.query(
       `UPDATE config_periodo SET estado='cerrado', cerrado_en=now()
-        WHERE id=$1 AND estado='activo' RETURNING anio, trimestre`, [id]);
+        WHERE id=$1 AND estado='activo' RETURNING anio, numero_periodo, frecuencia`, [id]);
     if (!rows.length) throw new AppError(409, 'Solo se puede cerrar un período activo');
     await db.query(`INSERT INTO bitacora (usuario, accion, detalle)
                     VALUES ($1,'cerrar_periodo',$2)`,

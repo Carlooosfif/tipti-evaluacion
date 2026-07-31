@@ -3,6 +3,7 @@
 const db = require('../config/db');
 const correo = require('../services/correo.service');
 const { AppError } = require('../middleware/error');
+const { etiquetaPeriodo } = require('../utils/periodo.util');
 
 module.exports = {
   recordatorio: async (req, res, next) => {
@@ -16,10 +17,11 @@ module.exports = {
            FROM evaluaciones
           WHERE periodo_id=$1 AND estado IN ('en_progreso','reabierta')
           GROUP BY 1 ORDER BY 2 DESC`, [id]);
+      const etiqueta = etiquetaPeriodo(p[0].anio, p[0].numero_periodo, p[0].frecuencia);
       for (const r of rows) {
         await correo.enviar({
           para: r.correo,
-          asunto: `Recordatorio: ${r.pendientes} evaluaciones pendientes (${p[0].anio}-Q${p[0].trimestre})`,
+          asunto: `Recordatorio: ${r.pendientes} evaluaciones pendientes (${etiqueta})`,
           cuerpo: p[0].mensaje_recordatorio || 'Tienes evaluaciones pendientes por completar.',
         });
       }

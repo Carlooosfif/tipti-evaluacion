@@ -14,11 +14,25 @@ const ExcelJS = require('exceljs');
 const db = require('../config/db');
 const { AppError } = require('../middleware/error');
 const configRepo = require('../repositories/config.repo');
+const empresaRepo = require('../repositories/empresa.repo');
+const { etiquetaPeriodo } = require('../utils/periodo.util');
 
+// Valores de respaldo si config_empresa llegara vacía (no debería pasar tras
+// el seed) — Fase 1 de generalización: el color y el nombre reales salen de
+// la configuración de empresa, nunca fijos en el código.
 const NARANJA = '#F26A21';
-const NARANJA_SUAVE = '#FDEBDD';
 const GRIS = '#4A4A4A';
 const LINEA = '#E6E2DD';
+
+// Deriva un tono "suave" (mezcla con blanco) de CUALQUIER color de marca,
+// igual que --naranja-suave se deriva de --naranja en el frontend — así el
+// PDF se retematiza completo con un solo color_primario, sin paleta fija.
+function tonoSuave(hex, factor = 0.88) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const canal = (c) => Math.round(c + (255 - c) * factor).toString(16).padStart(2, '0');
+  return `#${canal(r)}${canal(g)}${canal(b)}`;
+}
 
 async function datosEvaluacion(id) {
   const { rows } = await db.query('SELECT * FROM evaluaciones WHERE id=$1', [id]);
@@ -42,12 +56,12 @@ const num = (v, dec = 2) => (v === null || v === undefined ? '—'
 // naranja, filas alternadas, angosta para caber cómoda en A4 vertical. Salto
 // de página seguro repitiendo el encabezado si el contenido no alcanza.
 // ----------------------------------------------------------------------------
-function dibujarTabla(doc, { x, columnas, filas, alto = 15 }) {
+function dibujarTabla(doc, { x, columnas, filas, alto = 15, color = NARANJA }) {
   const anchoTotal = columnas.reduce((a, c) => a + c.width, 0);
   let y = doc.y;
 
   const encabezado = () => {
-    doc.rect(x, y, anchoTotal, alto).fill(NARANJA);
+    doc.rect(x, y, anchoTotal, alto).fill(color);
     let cx = x;
     doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(7.3);
     for (const c of columnas) {
@@ -77,9 +91,9 @@ function dibujarTabla(doc, { x, columnas, filas, alto = 15 }) {
   doc.y = y + 7;
 }
 
-function tituloSeccion(doc, texto) {
+function tituloSeccion(doc, texto, color = NARANJA) {
   doc.moveDown(0.35);
-  doc.fillColor(NARANJA).font('Helvetica-Bold').fontSize(10.5).text(texto);
+  doc.fillColor(color).font('Helvetica-Bold').fontSize(10.5).text(texto);
   doc.fillColor(GRIS).moveDown(0.15);
 }
 
@@ -93,19 +107,42 @@ module.exports = {
   // Genera el PDF en memoria y lo entrega como stream al response. Documento
   // VERTICAL (A4 retrato) y compacto — pensado para imprimirse y firmarse.
   pdfIndividual: async (id, res) => {
-    const { ev, objetivos, competencias, escala_referencia } = await datosEvaluacion(id);
+    const [{ ev, objetivos, competencias, escala_referencia }, empresaCfg] = await Promise.all([
+      datosEvaluacion(id), empresaRepo.obtener(),
+    ]);
+    const nombreEmpresa = empresaCfg?.nombre_empresa || 'Tipti S.A.';
+    const nombreSistema = empresaCfg?.nombre_sistema || 'Evaluación de Desempeño';
+    const color = empresaCfg?.color_primario || NARANJA;
+    const colorSuave = tonoSuave(color);
+    // evaluaciones.trimestre guarda el numero_periodo (ver schema.sql); la
+    // frecuencia vigente de la empresa da el formato correcto de etiqueta
+    // (Q3, M07, S1...) incluso para ciclos no trimestrales.
+    const etiquetaPer = etiquetaPeriodo(ev.anio, ev.trimestre, empresaCfg?.frecuencia_evaluacion || 'trimestral');
+
     const doc = new PDFDocument({ size: 'A4', margin: 46 });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition',
-      `attachment; filename="evaluacion_${ev.anio}Q${ev.trimestre}_${ev.cedula}.pdf"`);
+      `attachment; filename="evaluacion_${etiquetaPer}_${ev.cedula}.pdf"`);
     doc.pipe(res);
 
     // -- Cabecera compacta ----------------------------------------------------
-    doc.rect(0, 0, doc.page.width, 60).fill(NARANJA);
+    // Logo como imagen (Fase 3) si la empresa subió una en Configuración de
+    // marca; si no hay imagen (o falla al decodificarse), el título de texto
+    // ocupa todo el ancho — mismo fallback que el header y el login.
+    doc.rect(0, 0, doc.page.width, 60).fill(color);
+    let tituloX = 46;
+    if (empresaCfg?.logo_imagen) {
+      try {
+        const base64 = empresaCfg.logo_imagen.split(',')[1];
+        doc.image(Buffer.from(base64, 'base64'), 46, 12, { fit: [80, 36] });
+        tituloX = 46 + 80 + 12;
+      } catch { /* imagen corrupta: se omite, el título de texto sigue solo */ }
+    }
     doc.fillColor('#FFFFFF').fontSize(15).font('Helvetica-Bold')
-       .text('TIPTI S.A. — Evaluación de Desempeño', 46, 15);
+       .text(`${nombreEmpresa.toUpperCase()} — ${nombreSistema}`, tituloX, 15,
+         { width: doc.page.width - tituloX - 46 });
     doc.fontSize(9.5).font('Helvetica')
-       .text(`Período Q${ev.trimestre} ${ev.anio}`, 46, 36);
+       .text(`Período ${etiquetaPer}`, tituloX, 36);
 
     // -- Ficha del colaborador: bloque ordenado de 3 filas x 2 columnas ------
     doc.fillColor(GRIS);
@@ -127,9 +164,9 @@ module.exports = {
 
     // -- Objetivos: tabla angosta (# · Objetivo · Resultado · Puntaje · Ponderado) --
     if (ev.usa_objetivos) {
-      tituloSeccion(doc, `OBJETIVOS  ·  peso ${ev.peso_objetivos}%`);
+      tituloSeccion(doc, `OBJETIVOS  ·  peso ${ev.peso_objetivos}%`, color);
       dibujarTabla(doc, {
-        x: 46,
+        x: 46, color,
         columnas: [
           { label: '#', width: 18, align: 'center' },
           { label: 'Objetivo', width: 255 },
@@ -149,9 +186,9 @@ module.exports = {
     // -- Competencias: tabla angosta -------------------------------------------
     if (ev.usa_competencias) {
       asegurarEspacio(doc, 90);
-      tituloSeccion(doc, `COMPETENCIAS  ·  peso ${ev.peso_competencias}%`);
+      tituloSeccion(doc, `COMPETENCIAS  ·  peso ${ev.peso_competencias}%`, color);
       dibujarTabla(doc, {
-        x: 46,
+        x: 46, color,
         columnas: [
           { label: 'Competencia', width: 260 },
           { label: 'Promedio', width: 100, align: 'right' },
@@ -171,9 +208,9 @@ module.exports = {
       const altoTabla = 13 + escala_referencia.length * 13; // encabezado + filas
       const altoBloque = 18 + altoTabla + 7; // + título + cierre de tabla
       if (doc.y + altoBloque < doc.page.height - doc.page.margins.bottom) {
-        tituloSeccion(doc, 'ESCALA DE REFERENCIA (% pago variable — solo informativo)');
+        tituloSeccion(doc, 'ESCALA DE REFERENCIA (% pago variable — solo informativo)', color);
         dibujarTabla(doc, {
-          x: 46, alto: 13,
+          x: 46, alto: 13, color,
           columnas: [
             { label: 'Punt.', width: 34, align: 'center' },
             { label: 'Descripción', width: 320 },
@@ -189,8 +226,8 @@ module.exports = {
     doc.moveDown(0.3);
     const cajaY = doc.y;
     doc.roundedRect(46, cajaY, doc.page.width - 92, 46, 7)
-       .lineWidth(1.5).strokeColor(NARANJA).fillAndStroke(NARANJA_SUAVE, NARANJA);
-    doc.fillColor(NARANJA).font('Helvetica-Bold').fontSize(9.5)
+       .lineWidth(1.5).strokeColor(color).fillAndStroke(colorSuave, color);
+    doc.fillColor(color).font('Helvetica-Bold').fontSize(9.5)
        .text('PUNTAJE FINAL DE DESEMPEÑO', 60, cajaY + 8);
     doc.fontSize(21).text(`${num(ev.puntaje_final)} / 5.0`, 60, cajaY + 20);
     doc.y = cajaY + 56;
@@ -198,7 +235,7 @@ module.exports = {
     // -- Cierre: comentarios del evaluador + firmas ------------------------------
     asegurarEspacio(doc, 130);
     doc.moveDown(0.3);
-    doc.fillColor(NARANJA).font('Helvetica-Bold').fontSize(11).text('CIERRE');
+    doc.fillColor(color).font('Helvetica-Bold').fontSize(11).text('CIERRE');
     doc.fillColor(GRIS).font('Helvetica-Bold').fontSize(8.5).moveDown(0.2).text('Comentarios del evaluador');
     doc.font('Helvetica').fontSize(9)
        .text(ev.observaciones || 'Sin comentarios registrados.', { width: doc.page.width - 92 });
@@ -218,7 +255,7 @@ module.exports = {
     // es el límite real que usa pdfkit para decidir si agrega página nueva; un
     // y fuera de ese límite dispara un salto de página solo para esta línea).
     doc.fillColor('#999999').fontSize(7)
-       .text(`Documento generado por el Sistema de Evaluación de Desempeño · ${new Date().toISOString()}`,
+       .text(`Documento generado por el ${nombreSistema} · ${new Date().toISOString()}`,
          46, doc.page.height - doc.page.margins.bottom - 14, { width: doc.page.width - 92 });
     doc.end();
   },
@@ -226,6 +263,11 @@ module.exports = {
   // Consolidado general del período: XLSX real, filtrable (RF-06 + RNF-05)
   consolidadoXLSX: async ({ anio, trimestre, area, evaluador, estado }, res) => {
     if (!anio || !trimestre) throw new AppError(400, 'anio y trimestre son obligatorios');
+    const empresaCfg = await empresaRepo.obtener();
+    const nombreEmpresa = empresaCfg?.nombre_empresa || 'Tipti S.A.';
+    const nombreSistema = empresaCfg?.nombre_sistema || 'Evaluación de Desempeño';
+    const colorArgb = `FF${(empresaCfg?.color_primario || NARANJA).replace('#', '').toUpperCase()}`;
+    const etiquetaPer = etiquetaPeriodo(anio, trimestre, empresaCfg?.frecuencia_evaluacion || 'trimestral');
     const cond = ['e.anio=$1', 'e.trimestre=$2', 'c.activo_app']; // excluye inactivos (RF-06)
     const params = [anio, trimestre];
     if (area)      { params.push(area);      cond.push(`e.area = $${params.length}`); }
@@ -243,9 +285,9 @@ module.exports = {
         ORDER BY e.area, e.nombre_colaborador`, params);
 
     const wb = new ExcelJS.Workbook();
-    wb.creator = 'Sistema de Evaluación de Desempeño Tipti S.A.';
+    wb.creator = `${nombreSistema} ${nombreEmpresa}`;
     wb.created = new Date();
-    const ws = wb.addWorksheet(`Consolidado Q${trimestre} ${anio}`, {
+    const ws = wb.addWorksheet(`Consolidado ${etiquetaPer}`, {
       views: [{ state: 'frozen', ySplit: 1 }],
     });
 
@@ -268,14 +310,14 @@ module.exports = {
     const header = ws.getRow(1);
     header.eachCell((cell) => {
       cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF26A21' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: colorArgb } };
       cell.alignment = { vertical: 'middle' };
     });
     header.height = 20;
     ws.autoFilter = { from: 'A1', to: `${String.fromCharCode(64 + ws.columns.length)}1` };
 
-    // Color por rango — mismos umbrales semánticos que la identidad Tipti
-    // (verde alto / ámbar medio / rojo bajo). Referencial, no altera el dato.
+    // Color por rango — semántica universal (verde alto / ámbar medio /
+    // rojo bajo), independiente del color de marca. Referencial, no altera el dato.
     const colorPuntaje = (v) => {
       if (v === null || v === undefined) return null;
       if (v >= 4) return { fill: 'FFE6F4EA', font: 'FF1E8E3E' };
@@ -317,7 +359,7 @@ module.exports = {
     }
 
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="consolidado_${anio}_Q${trimestre}.xlsx"`);
+    res.setHeader('Content-Disposition', `attachment; filename="consolidado_${etiquetaPer}.xlsx"`);
     await wb.xlsx.write(res);
     res.end();
   },

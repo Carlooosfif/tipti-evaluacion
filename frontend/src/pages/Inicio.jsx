@@ -39,7 +39,7 @@ export default function Inicio() {
       )}
       {activo && (
         <p style={{ color: 'var(--gris)', marginTop: -8 }}>
-          Período activo: <strong>{activo.anio}-Q{activo.trimestre}</strong>
+          Período activo: <strong>{activo.etiqueta}</strong>
         </p>
       )}
 
@@ -84,7 +84,7 @@ export default function Inicio() {
             const av = ev ? Math.round((Number(p.listas) / ev) * 100) : 0;
             return (
               <tr key={p.id}>
-                <td>{p.anio}-Q{p.trimestre}</td>
+                <td>{p.etiqueta}</td>
                 <td><span className={`chip ${p.estado === 'activo' ? 'en_progreso' : p.estado === 'cerrado' ? 'lista' : 'reabierta'}`}>{p.estado}</span></td>
                 <td>{p.evaluaciones}</td>
                 <td>{p.listas}</td>

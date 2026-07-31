@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { api, sesion } from '../api.js';
+import { configEmpresa } from '../empresa.js';
+import { etiquetaPeriodo } from '../periodos.js';
 
 // ============================================================================
 // Formulario de evaluación (RF-02)
@@ -28,7 +30,7 @@ export default function FormularioEvaluacion() {
   useEffect(() => { cargar(); }, [id]);
 
   const editable = ev && ['en_progreso', 'reabierta'].includes(ev.estado)
-    && (u.rol === 'administrador' || u.rol === 'evaluador');
+    && (u.rol === 'administrador' || u.rol === 'superadministrador' || u.rol === 'evaluador');
 
   // ---- autosave con debounce -------------------------------------------------
   const programarGuardado = (payload) => {
@@ -85,13 +87,19 @@ export default function FormularioEvaluacion() {
 
   if (!ev) return <p>Cargando…</p>;
   const pct = ev.puntaje_final ? (ev.puntaje_final / 5) * 100 : 0;
+  // Nombre visible de cada sección (Fase 3): personalizable por formato
+  // (ej. "Metas de Ventas" en vez de "Objetivos"); NULL = nombre genérico.
+  // La mecánica no cambia — esto es solo la etiqueta que se muestra.
+  const etiquetaObjetivos = ev.etiqueta_objetivos || 'Objetivos';
+  const etiquetaCompetencias = ev.etiqueta_competencias || 'Competencias';
 
   return (
     <div className="grid-2">
       <div>
         <h1 style={{ marginBottom: 2 }}>{ev.nombre_colaborador}</h1>
         <p style={{ color: 'var(--gris)', marginTop: 0 }}>
-          {ev.cargo} · {ev.area} · {ev.formato_codigo} · Período {ev.anio}-Q{ev.trimestre}{' '}
+          {ev.cargo} · {ev.area} · {ev.formato_codigo} · Período{' '}
+          {etiquetaPeriodo(ev.anio, ev.trimestre, configEmpresa()?.frecuencia_evaluacion || 'trimestral')}{' '}
           <span className={`chip ${ev.estado}`}>{ev.estado.replace('_', ' ')}</span>
         </p>
 
@@ -103,9 +111,9 @@ export default function FormularioEvaluacion() {
         <div className="tarjeta">
           <div className="pestanas" role="tablist">
             {ev.usa_objetivos && <button role="tab" className={tab === 'objetivos' ? 'activa' : ''}
-              onClick={() => setTab('objetivos')}>Objetivos</button>}
+              onClick={() => setTab('objetivos')}>{etiquetaObjetivos}</button>}
             {ev.usa_competencias && <button role="tab" className={tab === 'competencias' ? 'activa' : ''}
-              onClick={() => setTab('competencias')}>Competencias</button>}
+              onClick={() => setTab('competencias')}>{etiquetaCompetencias}</button>}
           </div>
 
           {tab === 'objetivos' && (
@@ -208,7 +216,7 @@ export default function FormularioEvaluacion() {
               <div className="tarjeta" style={{ background: 'var(--fondo)', marginTop: 14, display: 'flex',
                 justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                 <div>
-                  <span className="etiqueta">Subtotal Objetivos</span>
+                  <span className="etiqueta">Subtotal {etiquetaObjetivos}</span>
                   <div style={{ fontSize: 30, fontWeight: 800, color: 'var(--naranja-oscuro)' }}>
                     {ev.puntaje_objetivos ?? '—'} / 5.0</div>
                 </div>
@@ -257,8 +265,8 @@ export default function FormularioEvaluacion() {
           <div className="valor">{ev.puntaje_final ?? '—'}</div>
           <div className="barra"><div style={{ width: `${pct}%` }} /></div>
           <div className="desglose">
-            {ev.usa_objetivos && <span>Objetivos ({ev.peso_objetivos}%): {ev.puntaje_objetivos ?? '—'}</span>}
-            {ev.usa_competencias && <span>Competencias ({ev.peso_competencias}%): {ev.puntaje_competencias ?? '—'}</span>}
+            {ev.usa_objetivos && <span>{etiquetaObjetivos} ({ev.peso_objetivos}%): {ev.puntaje_objetivos ?? '—'}</span>}
+            {ev.usa_competencias && <span>{etiquetaCompetencias} ({ev.peso_competencias}%): {ev.puntaje_competencias ?? '—'}</span>}
           </div>
           <p style={{ fontSize: 12.5, color: 'var(--gris)', margin: '10px 0 0' }}>
             {estadoGuardado === 'sincronizado' && 'Todos los cambios guardados'}
@@ -270,11 +278,11 @@ export default function FormularioEvaluacion() {
             <button className="boton" style={{ width: '100%', marginTop: 10 }}
               onClick={marcarLista}>Marcar como revisada y lista</button>
           )}
-          {ev.estado === 'lista' && u.rol === 'administrador' && (
+          {ev.estado === 'lista' && (u.rol === 'administrador' || u.rol === 'superadministrador') && (
             <button className="boton peligro" style={{ width: '100%', marginTop: 10 }}
               onClick={reabrir}>Reabrir evaluación</button>
           )}
-          {ev.estado === 'lista' && u.rol !== 'administrador' && (
+          {ev.estado === 'lista' && u.rol !== 'administrador' && u.rol !== 'superadministrador' && (
             <div className="aviso ok" style={{ marginTop: 10 }}>
               Evaluación cerrada. Solo el administrador puede reabrirla.
             </div>

@@ -22,7 +22,7 @@ from sklearn.model_selection import StratifiedKFold, cross_val_predict
 from sklearn.metrics import (accuracy_score, precision_recall_fscore_support,
                              confusion_matrix)
 
-from . import db
+from . import db, periodo
 from .features import (features_por_colaborador, etiquetas_debiles,
                        FEATURE_COLS, MIN_PERIODOS)
 
@@ -36,9 +36,12 @@ HIPERPARAMS = dict(n_estimators=200, max_depth=6, class_weight="balanced",
 
 
 def _dataset():
-    """Features + etiquetas de entrenamiento (débiles ∪ correcciones HITL)."""
+    """Features + etiquetas de entrenamiento (débiles ∪ correcciones HITL).
+    El mínimo de períodos para no excluir a un colaborador se adapta a la
+    frecuencia VIGENTE de la empresa (periodo.min_periodos) — para Tipti
+    (trimestral) es el mismo 2 de siempre, sin cambio de comportamiento."""
     hist = db.historico_evaluaciones()
-    X = features_por_colaborador(hist)
+    X = features_por_colaborador(hist, periodo.min_periodos(db.frecuencia_vigente()))
     y = etiquetas_debiles(X)
     correcciones = db.correcciones_admin()
     n_corr = 0
@@ -106,13 +109,17 @@ def clasificar_todos():
     clf = joblib.load(RUTA_MODELO)
 
     hist = db.historico_evaluaciones()
-    X = features_por_colaborador(hist)
+    X = features_por_colaborador(hist, periodo.min_periodos(db.frecuencia_vigente()))
     pred = clf.predict(X[FEATURE_COLS])
     proba = clf.predict_proba(X[FEATURE_COLS]).max(axis=1)
 
+    # Etiqueta REAL del último período de cada colaborador, según la
+    # frecuencia con la que SE GENERÓ (frecuencia por fila, no la vigente
+    # hoy): '2026-Q3' (trimestral), '2026-M07' (mensual), etc. — ya no un
+    # formato "-Q" cableado.
     ultimo = hist.sort_values("orden_periodo").groupby("cedula").tail(1)
     hasta = ultimo.set_index("cedula").apply(
-        lambda r: f"{int(r.anio)}-Q{int(r.trimestre)}", axis=1)
+        lambda r: periodo.etiqueta_periodo(r.anio, r.trimestre, r.frecuencia), axis=1)
 
     # Detección de atención: combinación de Z-score y salida del clasificador
     n = {"atencion_prioritaria": 0, "monitoreo": 0, "sin_alerta": 0}

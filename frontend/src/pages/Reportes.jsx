@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../api.js';
+import { configEmpresa, cargarConfigEmpresa } from '../empresa.js';
+import { etiquetaPeriodo, periodosPorAnio } from '../periodos.js';
 
 // ============================================================================
 // Reportes (RF-06): consolidado en Excel (.xlsx) del período y PDF individual.
@@ -16,9 +18,16 @@ export default function Reportes() {
   const [estado, setEstado] = useState('');
   const [idEval, setIdEval] = useState('');
   const [colaboradores, setColaboradores] = useState([]);
+  const [empresa, setEmpresa] = useState(configEmpresa());
   const [msj, setMsj] = useState(null);
 
-  useEffect(() => { api('/colaboradores?limit=300').then(setColaboradores); }, []);
+  useEffect(() => {
+    api('/colaboradores?limit=300').then(setColaboradores);
+    cargarConfigEmpresa().then((cfg) => cfg && setEmpresa(cfg));
+  }, []);
+
+  const frecuencia = empresa?.frecuencia_evaluacion || 'trimestral';
+  const totalPeriodos = empresa?.periodos_por_anio || periodosPorAnio(frecuencia);
 
   const areas = [...new Set(colaboradores.map((c) => c.area).filter(Boolean))].sort();
   const evaluadores = [...new Map(colaboradores.filter((c) => c.rol === 'evaluador')
@@ -43,7 +52,7 @@ export default function Reportes() {
     if (area) qs.set('area', area);
     if (evaluador) qs.set('evaluador', evaluador);
     if (estado) qs.set('estado', estado);
-    descargar(`/reportes/consolidado?${qs.toString()}`, `consolidado_${anio}_Q${trimestre}.xlsx`);
+    descargar(`/reportes/consolidado?${qs.toString()}`, `consolidado_${etiquetaPeriodo(anio, trimestre, frecuencia)}.xlsx`);
   };
 
   return (
@@ -58,9 +67,11 @@ export default function Reportes() {
         <div className="fila-form" style={{ alignItems: 'end' }}>
           <div><label className="etiqueta">Año</label>
             <input type="number" value={anio} onChange={(e) => setAnio(e.target.value)} /></div>
-          <div><label className="etiqueta">Trimestre</label>
+          <div><label className="etiqueta">Número de período</label>
             <select value={trimestre} onChange={(e) => setTrimestre(e.target.value)}>
-              {[1, 2, 3, 4].map((q) => <option key={q} value={q}>Q{q}</option>)}
+              {[...Array(totalPeriodos)].map((_, i) => i + 1).map((n) => (
+                <option key={n} value={n}>{etiquetaPeriodo(anio, n, frecuencia)}</option>
+              ))}
             </select></div>
           <div><label className="etiqueta">Área</label>
             <select value={area} onChange={(e) => setArea(e.target.value)}>

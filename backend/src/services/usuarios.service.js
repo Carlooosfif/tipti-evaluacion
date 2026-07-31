@@ -4,11 +4,16 @@
 // Modelo de autenticación (respetado aquí): el admin NO maneja contraseñas.
 // Google OAuth valida la identidad; esta pantalla solo decide qué correo
 // existe con qué rol y si está activo (ver auth.service.js). Reglas:
-//   * rol SIEMPRE ∈ {evaluador, lectura} — nunca 'administrador' por esta
-//     vía, ni al crear ni al editar, sin importar quién llame al endpoint
-//     (la validación vive aquí, no solo en el RBAC del endpoint).
-//   * El administrador único (seed) nunca aparece en este listado y no puede
-//     editarse ni desactivarse desde esta pantalla.
+//   * rol SIEMPRE ∈ {evaluador, lectura} — nunca 'administrador' ni
+//     'superadministrador' por esta vía, ni al crear ni al editar, sin
+//     importar quién llame al endpoint (la validación vive aquí, no solo en
+//     el RBAC del endpoint).
+//   * El administrador único y el superadministrador (seed/código) nunca
+//     aparecen en este listado y no pueden editarse ni desactivarse desde
+//     esta pantalla.
+//   * Un colaborador EVALUADO (rol NULL, la inmensa mayoría) tampoco es un
+//     "usuario" para esta API: actualizar/cambiarEstado responden 404 como
+//     si la cuenta no existiera, porque no existe como cuenta.
 //   * correo del dominio corporativo y único (RB del login).
 //   * Cada creación/edición/cambio de estado queda en bitácora (RF-07).
 // ============================================================================
@@ -18,6 +23,7 @@ const { GOOGLE_ALLOWED_DOMAIN } = require('../config/env');
 const repo = require('../repositories/colaboradores.repo');
 
 const ROLES_GESTIONABLES = ['evaluador', 'lectura'];
+const ROLES_PROTEGIDOS = ['administrador', 'superadministrador'];
 
 function validarCorreo(correo) {
   if (!correo || !correo.trim()) throw new AppError(400, 'El correo es obligatorio');
@@ -58,6 +64,9 @@ module.exports = {
     if (correo_evaluador) {
       const evaluador = await repo.porCorreo(correo_evaluador);
       if (!evaluador) throw new AppError(400, 'El evaluador asignado no existe en el sistema');
+      if (evaluador.rol !== 'evaluador') {
+        throw new AppError(400, 'El evaluador asignado debe ser un usuario con rol evaluador');
+      }
       jefeNombre = evaluador.nombre_completo;
     }
 
@@ -85,9 +94,12 @@ module.exports = {
 
   actualizar: async (cedula, datos, admin) => {
     const actual = await repo.porCedula(cedula);
-    if (!actual) throw new AppError(404, 'Usuario no encontrado');
-    if (actual.rol === 'administrador') {
-      throw new AppError(403, 'El administrador no se gestiona desde esta pantalla');
+    // rol NULL = colaborador evaluado, no una cuenta: para esta API, "no
+    // existe" como usuario (404), no 403 — no es que esté prohibido, es que
+    // no hay nada que gestionar.
+    if (!actual || !actual.rol) throw new AppError(404, 'Usuario no encontrado');
+    if (ROLES_PROTEGIDOS.includes(actual.rol)) {
+      throw new AppError(403, 'Esta cuenta no se gestiona desde esta pantalla');
     }
 
     const cambios = {};
@@ -118,6 +130,9 @@ module.exports = {
       if (datos.correo_evaluador) {
         const evaluador = await repo.porCorreo(datos.correo_evaluador);
         if (!evaluador) throw new AppError(400, 'El evaluador asignado no existe en el sistema');
+        if (evaluador.rol !== 'evaluador') {
+          throw new AppError(400, 'El evaluador asignado debe ser un usuario con rol evaluador');
+        }
         cambios.correo_evaluador = datos.correo_evaluador;
         cambios.jefe_reporte = evaluador.nombre_completo;
       } else {
@@ -141,9 +156,9 @@ module.exports = {
 
   cambiarEstado: async (cedula, activo, admin) => {
     const actual = await repo.porCedula(cedula);
-    if (!actual) throw new AppError(404, 'Usuario no encontrado');
-    if (actual.rol === 'administrador') {
-      throw new AppError(403, 'El administrador no se gestiona desde esta pantalla');
+    if (!actual || !actual.rol) throw new AppError(404, 'Usuario no encontrado');
+    if (ROLES_PROTEGIDOS.includes(actual.rol)) {
+      throw new AppError(403, 'Esta cuenta no se gestiona desde esta pantalla');
     }
     const actualizado = await repo.cambiarEstado(cedula, activo);
     await bitacora(admin, activo ? 'activar_usuario' : 'desactivar_usuario',
