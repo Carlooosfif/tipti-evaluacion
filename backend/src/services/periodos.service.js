@@ -4,7 +4,7 @@
 // La activación de un período dispara la generación de evaluaciones para todos
 // los colaboradores elegibles. Propiedades garantizadas:
 //   * Atomicidad: todo ocurre en una transacción.
-//   * Idempotencia: ON CONFLICT (anio,trimestre,cedula) DO NOTHING — reintentar
+//   * Idempotencia: ON CONFLICT (anio,numero_periodo,cedula) DO NOTHING — reintentar
 //     jamás duplica (regla del RF-01).
 //   * Snapshot: pesos y flags de sección se copian de la configuración VIGENTE
 //     al momento de activar, leída de formato_periodo_secciones para el
@@ -99,14 +99,11 @@ module.exports = {
 
       // Elegibles (RB: activo, con formato y evaluador vigentes) e inserción
       // idempotente con snapshot. Los pesos se inyectan vía CASE por formato.
-      // NOTA: evaluaciones.trimestre conserva su nombre histórico (alcance
-      // acotado de esta fase, ver comentario en schema.sql) pero guarda el
-      // numero_periodo del período que la generó.
       let insertadas = 0;
       for (const [codigo, cfg] of Object.entries(configPorFormato)) {
         const { rowCount } = await client.query(
           `INSERT INTO evaluaciones
-             (periodo_id, anio, trimestre, cedula, nombre_colaborador, correo_colaborador,
+             (periodo_id, anio, numero_periodo, cedula, nombre_colaborador, correo_colaborador,
               cargo, area, nivel, formato_codigo,
               jefe_original, correo_evaluador_original, cedula_evaluador_original,
               jefe_actual, correo_evaluador_actual, cedula_evaluador_actual,
@@ -126,7 +123,7 @@ module.exports = {
              JOIN colaboradores ev ON lower(ev.correo) = lower(c.correo_evaluador)
             WHERE c.activo_app AND c.formato_codigo = $6
               AND c.correo_evaluador IS NOT NULL
-           ON CONFLICT (anio, trimestre, cedula) DO NOTHING`,
+           ON CONFLICT (anio, numero_periodo, cedula) DO NOTHING`,
           [id, periodo.anio, periodo.numero_periodo,
            cfg.objetivos, cfg.competencias, codigo]);
         insertadas += rowCount;

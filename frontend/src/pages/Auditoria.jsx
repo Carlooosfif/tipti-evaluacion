@@ -74,7 +74,7 @@ export default function Auditoria() {
               <td><span className="chip accion">{r.accion.replace(/_/g, ' ')}</span></td>
               <td>{r.nombre_colaborador
                 ? <>{r.nombre_colaborador}<div style={{ fontSize: 12, color: 'var(--gris)' }}>
-                    {etiquetaPeriodo(r.anio, r.trimestre, configEmpresa()?.frecuencia_evaluacion || 'trimestral')}
+                    {etiquetaPeriodo(r.anio, r.numero_periodo, configEmpresa()?.frecuencia_evaluacion || 'trimestral')}
                   </div></>
                 : '—'}</td>
               <td style={{ fontSize: 12.5, fontFamily: 'monospace', maxWidth: 360, wordBreak: 'break-word' }}>

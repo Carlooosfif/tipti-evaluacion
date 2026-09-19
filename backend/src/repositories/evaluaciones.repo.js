@@ -7,7 +7,7 @@
 const db = require('../config/db');
 
 const CAMPOS = `
-  e.id, e.anio, e.trimestre, e.cedula, e.nombre_colaborador, e.cargo, e.area,
+  e.id, e.anio, e.numero_periodo, e.cedula, e.nombre_colaborador, e.cargo, e.area,
   e.nivel, e.formato_codigo, e.jefe_actual, e.correo_evaluador_actual,
   e.cedula_evaluador_actual,
   e.estado, e.usa_objetivos, e.usa_competencias,
@@ -23,11 +23,11 @@ module.exports = {
   //    observador de RRHH/dirección de solo consulta, no un colaborador
   //    evaluado viendo "su" evaluación (ese modelo antiguo era incorrecto:
   //    mezclaba "colaborador evaluado" con "usuario lectura").
-  listarSegunRol: async (user, { anio, trimestre, estado, area, formato, evaluador, q }) => {
+  listarSegunRol: async (user, { anio, numero_periodo, estado, area, formato, evaluador, q }) => {
     const cond = [];
     const params = [];
-    if (anio)      { params.push(anio);      cond.push(`e.anio = $${params.length}`); }
-    if (trimestre) { params.push(trimestre); cond.push(`e.trimestre = $${params.length}`); }
+    if (anio)           { params.push(anio);           cond.push(`e.anio = $${params.length}`); }
+    if (numero_periodo) { params.push(numero_periodo); cond.push(`e.numero_periodo = $${params.length}`); }
     if (estado)    { params.push(estado);    cond.push(`e.estado = $${params.length}::estado_evaluacion`); }
     if (area)      { params.push(area);      cond.push(`e.area = $${params.length}`); }
     if (formato)   { params.push(formato);   cond.push(`e.formato_codigo = $${params.length}`); }
@@ -46,7 +46,7 @@ module.exports = {
     const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
     const { rows } = await db.query(
       `SELECT ${CAMPOS} FROM evaluaciones e ${where}
-        ORDER BY e.anio DESC, e.trimestre DESC, e.nombre_colaborador`, params);
+        ORDER BY e.anio DESC, e.numero_periodo DESC, e.nombre_colaborador`, params);
     return rows;
   },
 

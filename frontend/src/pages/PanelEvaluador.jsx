@@ -24,16 +24,17 @@ export default function PanelEvaluador() {
   const [descargando, setDescargando] = useState(null);
   const nav = useNavigate();
   const u = sesion.usuario();
-  // evaluaciones.trimestre guarda el numero_periodo (nombre histórico, ver
-  // schema.sql); la frecuencia vigente de la empresa da la etiqueta correcta
-  // (Q3, M07, S1...) incluso para ciclos no trimestrales.
+  // La frecuencia vigente de la empresa da la etiqueta legible (Q3, M07,
+  // S1...) incluso para ciclos no trimestrales. DEUDA CONOCIDA: debería ser la
+  // frecuencia SNAPSHOTEADA de cada período, como ya hace el backend; la API de
+  // evaluaciones todavía no la expone (ver CLAUDE.md).
   const frecuencia = configEmpresa()?.frecuencia_evaluacion || 'trimestral';
 
   useEffect(() => { api('/evaluaciones').then((d) => { setTodas(d); setFilas(d); }); }, []);
 
   // Valor interno "anio|numero_periodo" (no depende de la frecuencia, a
   // diferencia de la etiqueta legible que sí se muestra al usuario).
-  const periodos = useMemo(() => [...new Set(todas.map((e) => `${e.anio}|${e.trimestre}`))]
+  const periodos = useMemo(() => [...new Set(todas.map((e) => `${e.anio}|${e.numero_periodo}`))]
     .sort().reverse(), [todas]);
   const areas = useMemo(() => [...new Set(todas.map((e) => e.area).filter(Boolean))].sort(), [todas]);
   const formatos = useMemo(() => [...new Set(todas.map((e) => e.formato_codigo).filter(Boolean))].sort(), [todas]);
@@ -54,7 +55,7 @@ export default function PanelEvaluador() {
   const aplicarFiltros = (f) => {
     setFiltros(f);
     const qs = new URLSearchParams();
-    if (f.periodo) { const [anio, np] = f.periodo.split('|'); qs.set('anio', anio); qs.set('trimestre', np); }
+    if (f.periodo) { const [anio, np] = f.periodo.split('|'); qs.set('anio', anio); qs.set('numero_periodo', np); }
     if (f.area) qs.set('area', f.area);
     if (f.formato) qs.set('formato', f.formato);
     if (f.estado) qs.set('estado', f.estado);
@@ -142,7 +143,7 @@ export default function PanelEvaluador() {
           <tbody>
             {visibles.map((e) => (
               <tr key={e.id} className="clicable" onClick={() => nav(`/evaluaciones/${e.id}`)}>
-                <td>{etiquetaPeriodo(e.anio, e.trimestre, frecuencia)}</td>
+                <td>{etiquetaPeriodo(e.anio, e.numero_periodo, frecuencia)}</td>
                 <td><strong>{e.nombre_colaborador}</strong></td>
                 <td>{e.cargo} · {e.area}</td>
                 <td>{e.formato_codigo}</td>
@@ -151,9 +152,14 @@ export default function PanelEvaluador() {
                   {e.es_muestra && <span className="chip manual" style={{ fontSize: 10 }}>muestra</span>}</td>
                 {(u.rol === 'administrador' || u.rol === 'superadministrador') && (
                   <td>
+                    {/* DEUDA: la 'Q' del nombre del archivo está cableada, así que
+                        un ciclo mensual se descarga como 2025Q7_Nombre.pdf — el
+                        mismo defecto ya corregido en el XLSX. No se arregla aquí a
+                        propósito: este commit es un renombrado de identificadores y
+                        no puede mover nada visible, y el nombre del archivo lo es. */}
                     <button className="boton secundario" style={{ padding: '4px 10px', fontSize: 12 }}
                       disabled={descargando === e.id}
-                      onClick={(ev) => descargarPdf(ev, e.id, `${e.anio}Q${e.trimestre}_${e.nombre_colaborador.replace(/\s+/g, '_')}`)}>
+                      onClick={(ev) => descargarPdf(ev, e.id, `${e.anio}Q${e.numero_periodo}_${e.nombre_colaborador.replace(/\s+/g, '_')}`)}>
                       {descargando === e.id ? '…' : 'PDF'}
                     </button>
                   </td>

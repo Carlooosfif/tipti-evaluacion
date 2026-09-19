@@ -53,6 +53,16 @@ describe('etiquetaPeriodo', () => {
     // esto no debería llegar): mejor '2026-P3' que un `undefined` en el PDF.
     expect(etiquetaPeriodo(2026, 3, 'quincenal')).toBe('2026-P3');
   });
+
+  // Red de no-regresión del renombrado `trimestre` -> `numero_periodo`. Ese
+  // cambio es de IDENTIFICADORES: lo que el usuario ve no puede moverse ni un
+  // carácter. Para una cadencia trimestral real la 'Q' sigue siendo la etiqueta
+  // correcta, así que renombrar la columna no la toca. Si alguien "generaliza"
+  // también el prefijo creyendo que es parte de la deuda, esto lo detiene.
+  test('el ciclo trimestral completo conserva Q1..Q4 exactamente', () => {
+    expect([1, 2, 3, 4].map((n) => etiquetaPeriodo(2026, n, 'trimestral')))
+      .toEqual(['2026-Q1', '2026-Q2', '2026-Q3', '2026-Q4']);
+  });
 });
 
 // ----------------------------------------------------------------------------
@@ -88,15 +98,24 @@ describe('etiquetaDesdeSnapshot — la frecuencia del período manda sobre la vi
       expect(conSnapshot).not.toBe(etiquetaPeriodo(2025, 2, 'mensual'));
     });
 
-  test('acepta `trimestre` (nombre de la columna en evaluaciones) igual que numero_periodo', () => {
-    // evaluaciones.trimestre conserva el nombre histórico pero guarda el
-    // numero_periodo del período que la generó (ver schema.sql).
-    expect(etiquetaDesdeSnapshot({ anio: 2025, trimestre: 7, frecuencia: 'mensual' })).toBe('2025-M07');
+  // Un solo nombre para el número de período, en las dos tablas que lo guardan.
+  // Hasta el renombrado, evaluaciones llamaba `trimestre` a esta columna y esta
+  // función aceptaba los dos nombres. El alias se retiró junto con la columna:
+  // que siga aceptándose sería conservar el problema con otro nombre, y además
+  // haría que un snapshot mal armado produjera una etiqueta plausible en vez de
+  // fallar de forma visible.
+  test('el número de período se lee SOLO de numero_periodo, sin alias histórico', () => {
+    expect(etiquetaDesdeSnapshot({ anio: 2025, numero_periodo: 7, frecuencia: 'mensual' })).toBe('2025-M07');
+    // `trimestre` ya no significa nada aquí: no hay número que etiquetar.
+    expect(etiquetaDesdeSnapshot({ anio: 2025, trimestre: 7, frecuencia: 'mensual' }))
+      .not.toBe('2025-M07');
   });
 
-  test('numero_periodo tiene prioridad si vinieran ambos', () => {
-    expect(etiquetaDesdeSnapshot({ anio: 2025, numero_periodo: 3, trimestre: 9, frecuencia: 'trimestral' }))
-      .toBe('2025-Q3');
+  test('config_periodo y evaluaciones producen la misma etiqueta: misma columna en ambas', () => {
+    const dePeriodo    = { anio: 2026, numero_periodo: 3, frecuencia: 'trimestral' }; // config_periodo
+    const deEvaluacion = { anio: 2026, numero_periodo: 3, frecuencia: 'trimestral' }; // evaluaciones
+    expect(etiquetaDesdeSnapshot(dePeriodo)).toBe(etiquetaDesdeSnapshot(deEvaluacion));
+    expect(etiquetaDesdeSnapshot(deEvaluacion)).toBe('2026-Q3');
   });
 
   describe('respaldo defensivo (el snapshot no trajo frecuencia)', () => {

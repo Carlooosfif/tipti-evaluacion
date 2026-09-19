@@ -531,7 +531,7 @@ async function generarEvaluaciones(usuario) {
 
         const { rows: evRows } = await client.query(
           `INSERT INTO evaluaciones
-             (periodo_id, anio, trimestre, cedula, nombre_colaborador, correo_colaborador,
+             (periodo_id, anio, numero_periodo, cedula, nombre_colaborador, correo_colaborador,
               cargo, area, nivel, formato_codigo,
               jefe_original, correo_evaluador_original, cedula_evaluador_original,
               jefe_actual, correo_evaluador_actual, cedula_evaluador_actual,
@@ -540,7 +540,7 @@ async function generarEvaluaciones(usuario) {
               puntaje_objetivos, puntaje_competencias, puntaje_final, es_muestra)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$24,$13,$14,$24,$15,$16,$17,$18,
                    'lista',$19,$20,$19,$20,$21,$22,$23,TRUE)
-           ON CONFLICT (anio, trimestre, cedula) DO NOTHING
+           ON CONFLICT (anio, numero_periodo, cedula) DO NOTHING
            RETURNING id`,
           [periodoId, anio, numero_periodo, c.cedula, c.nombre_completo, c.correo,
            c.cargo, c.area, c.nivel, c.formato_codigo,

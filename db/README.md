@@ -35,8 +35,9 @@ Con Docker Compose (Fase 7) esto se ejecuta automáticamente al inicializar el c
 
 2. **Ponderaciones versionadas y editables.** Editar un peso = cerrar `vigente_hasta`
    de la fila actual e insertar la nueva. Un `CONSTRAINT TRIGGER` diferido garantiza
-   que los pesos vigentes sumen 100% por lógica trimestral; una edición inválida se
-   rechaza a nivel de motor.
+   que los pesos vigentes sumen 100% en cada número de período del ciclo (ya no
+   "por trimestre": la matriz formato × período × sección lo generalizó a M
+   períodos); una edición inválida se rechaza a nivel de motor.
 
 3. **Snapshot por evaluación.** Cada evaluación copia los pesos y datos del colaborador
    al instanciarse. Cambiar la configuración jamás altera resultados históricos

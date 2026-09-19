@@ -99,7 +99,7 @@ export default function FormularioEvaluacion() {
         <h1 style={{ marginBottom: 2 }}>{ev.nombre_colaborador}</h1>
         <p style={{ color: 'var(--gris)', marginTop: 0 }}>
           {ev.cargo} · {ev.area} · {ev.formato_codigo} · Período{' '}
-          {etiquetaPeriodo(ev.anio, ev.trimestre, configEmpresa()?.frecuencia_evaluacion || 'trimestral')}{' '}
+          {etiquetaPeriodo(ev.anio, ev.numero_periodo, configEmpresa()?.frecuencia_evaluacion || 'trimestral')}{' '}
           <span className={`chip ${ev.estado}`}>{ev.estado.replace('_', ' ')}</span>
         </p>
 

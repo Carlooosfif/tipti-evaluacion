@@ -47,7 +47,7 @@ docker compose build backend frontend && docker compose --profile dev up -d
 docker compose --profile dev down -v && docker compose --profile dev up --build
 
 # Verificación obligatoria antes de cerrar cualquier tarea
-npm test          # backend  (46/46 al momento de escribir esto)
+npm test          # backend  (172/172 al momento de escribir esto)
 npm run build     # frontend
 ```
 
@@ -217,14 +217,13 @@ analíticos para decisiones humanas.
 
 ## Estado actual
 
-Sistema funcionalmente completo. Último commit: Fase 4 — asignación de
-evaluadores por el admin (pantalla `Asignaciones.jsx` con vista por colaborador
-y por evaluador, asignación masiva transaccional con omitidos por motivo, aviso
-de colaboradores sin evaluador al activar un período).
+Sistema funcionalmente completo. Último trabajo cerrado: el renombrado de
+`evaluaciones.trimestre` a `numero_periodo` (ver más abajo), inmediatamente
+después del cierre de los hallazgos de integridad H5-H11.
 
-Último trabajo cerrado: asignación de **formato** por el admin, unificada con
-la del evaluador en `Asignaciones.jsx` (selector individual y masiva para
-ambos), y aviso de exclusión separado por motivo al activar un período.
+Antes de eso: asignación de **formato** por el admin, unificada con la del
+evaluador en `Asignaciones.jsx` (selector individual y masiva para ambos), y
+aviso de exclusión separado por motivo al activar un período.
 
 Nota para no repetir un diagnóstico equivocado: `colaboradores.formato_codigo`
 **siempre tuvo integridad referencial** — es FK a `formatos(codigo)` desde el
@@ -255,9 +254,27 @@ hoy no está decidido ni documentado, y no distingue una corrección autorizada 
 una reescritura del pasado. **Conviene resolverlo antes de la defensa**, porque
 toca el patrón snapshot, que es el argumento central del proyecto.
 
-**Deuda de nomenclatura:** `evaluaciones.trimestre` conserva el nombre histórico
-y debería llamarse `numero_periodo`. Es cosmético (no arregla ningún bug) y
-obliga a su propio `-v`; va en su propio commit.
+**Deuda de nomenclatura: cerrada.** `evaluaciones.trimestre` pasó a llamarse
+`numero_periodo`, el mismo nombre que ya usaban `config_periodo` y
+`formato_periodo_secciones`. Un producto que soporta cadencias de anual a
+mensual no puede tener una columna que afirme que todo es un trimestre. El
+cambio alcanzó a la columna, su índice y su restricción única, a la analítica
+(que lee la base directamente), a tres claves de respuesta de la API y a sus
+consumidores en el frontend. **No se dejó alias de compatibilidad**: aceptar los
+dos nombres habría conservado el problema con otro rótulo. Se retiró también el
+alias que `etiquetaDesdeSnapshot()` mantenía para leer `trimestre`.
+
+Lo que **no** se tocó, porque es correcto: el valor de frecuencia `'trimestral'`
+y el prefijo `Q` de las etiquetas. Para una cadencia trimestral real, `2026-Q3`
+sigue siendo la etiqueta buena — el renombrado es de identificadores y no movió
+nada de lo que el usuario ve. Hay un test que fija `Q1..Q4` por si alguien toma
+el prefijo por parte de esta deuda.
+
+**Deuda menor destapada al renombrar:** el nombre del PDF que descarga
+`PanelEvaluador.jsx` y el respaldo del gráfico de `Dashboard.jsx` llevan la `Q`
+cableada (un ciclo mensual se bajaría como `2025Q7_Nombre.pdf`). Es el mismo
+defecto ya corregido en el XLSX. Va con la deuda de frecuencia del frontend, en
+un commit que sí puede cambiar lo visible.
 
 **Pendiente inmediato:** Fase 5 de empaquetado (asistente de primer arranque y
 documentación de despliegue).

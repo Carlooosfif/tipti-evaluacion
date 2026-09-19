@@ -48,7 +48,7 @@ def historico_evaluaciones():
     (calculado en Python con periodo.orden_cronologico, no aquí) es correcto
     incluso si la empresa cambió de frecuencia entre años."""
     hist = df("""
-        SELECT e.cedula, e.nivel, e.anio, e.trimestre,
+        SELECT e.cedula, e.nivel, e.anio, e.numero_periodo,
                p.periodos_por_anio, p.frecuencia,
                e.puntaje_final::float AS puntaje_final
           FROM evaluaciones e
@@ -57,7 +57,7 @@ def historico_evaluaciones():
          WHERE e.estado = 'lista' AND e.puntaje_final IS NOT NULL
            AND c.activo_app""")
     hist["orden_periodo"] = periodo.orden_cronologico(
-        hist["anio"], hist["trimestre"], hist["periodos_por_anio"])
+        hist["anio"], hist["numero_periodo"], hist["periodos_por_anio"])
     return hist.sort_values(["cedula", "orden_periodo"]).reset_index(drop=True)
 
 
@@ -80,7 +80,7 @@ def brechas_por_competencia():
             FROM evaluaciones e
             JOIN colaboradores c ON c.cedula = e.cedula
            WHERE e.estado='lista' AND e.usa_competencias AND c.activo_app
-           ORDER BY e.cedula, e.anio DESC, e.trimestre DESC),
+           ORDER BY e.cedula, e.anio DESC, e.numero_periodo DESC),
         prom AS (
           SELECT u.cedula, u.nivel, dc.competencia,
                  AVG(dc.puntaje)::float AS puntaje

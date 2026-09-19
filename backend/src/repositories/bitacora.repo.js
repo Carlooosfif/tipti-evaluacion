@@ -19,7 +19,7 @@ module.exports = {
     params.push(limit, offset);
     const { rows } = await db.query(
       `SELECT b.id, b.creado_en, b.usuario, b.accion, b.detalle, b.evaluacion_id,
-              e.nombre_colaborador, e.anio, e.trimestre
+              e.nombre_colaborador, e.anio, e.numero_periodo
          FROM bitacora b
          LEFT JOIN evaluaciones e ON e.id = b.evaluacion_id
          ${where}

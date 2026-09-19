@@ -112,7 +112,9 @@ export default function Dashboard() {
                 <h3 style={{ marginTop: 0 }}>Serie de desempeño</h3>
                 <ResponsiveContainer width="100%" height={170}>
                   <LineChart data={sel.serie.map((s) => ({
-                    periodo: s.etiqueta || `${s.anio}-Q${s.trimestre}`, puntaje: s.puntaje_final }))}>
+                    // Respaldo con 'Q' cableada (misma deuda que el nombre del PDF):
+                    // en la práctica no se usa, la analítica siempre manda `etiqueta`.
+                    periodo: s.etiqueta || `${s.anio}-Q${s.numero_periodo}`, puntaje: s.puntaje_final }))}>
                     <XAxis dataKey="periodo" fontSize={11} />
                     <YAxis domain={[1, 5]} fontSize={11} width={26} />
                     <Tooltip />

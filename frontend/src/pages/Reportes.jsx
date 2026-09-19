@@ -12,7 +12,7 @@ import { etiquetaPeriodo, periodosPorAnio } from '../periodos.js';
 // ============================================================================
 export default function Reportes() {
   const [anio, setAnio] = useState(2026);
-  const [trimestre, setTrimestre] = useState(2);
+  const [numeroPeriodo, setNumeroPeriodo] = useState(2);
   const [area, setArea] = useState('');
   const [evaluador, setEvaluador] = useState('');
   const [estado, setEstado] = useState('');
@@ -52,11 +52,11 @@ export default function Reportes() {
   };
 
   const descargarConsolidado = () => {
-    const qs = new URLSearchParams({ anio, trimestre });
+    const qs = new URLSearchParams({ anio, numero_periodo: numeroPeriodo });
     if (area) qs.set('area', area);
     if (evaluador) qs.set('evaluador', evaluador);
     if (estado) qs.set('estado', estado);
-    descargar(`/reportes/consolidado?${qs.toString()}`, `consolidado_${etiquetaPeriodo(anio, trimestre, frecuencia)}.xlsx`);
+    descargar(`/reportes/consolidado?${qs.toString()}`, `consolidado_${etiquetaPeriodo(anio, numeroPeriodo, frecuencia)}.xlsx`);
   };
 
   return (
@@ -72,7 +72,7 @@ export default function Reportes() {
           <div><label className="etiqueta">Año</label>
             <input type="number" value={anio} onChange={(e) => setAnio(e.target.value)} /></div>
           <div><label className="etiqueta">Número de período</label>
-            <select value={trimestre} onChange={(e) => setTrimestre(e.target.value)}>
+            <select value={numeroPeriodo} onChange={(e) => setNumeroPeriodo(e.target.value)}>
               {[...Array(totalPeriodos)].map((_, i) => i + 1).map((n) => (
                 <option key={n} value={n}>{etiquetaPeriodo(anio, n, frecuencia)}</option>
               ))}

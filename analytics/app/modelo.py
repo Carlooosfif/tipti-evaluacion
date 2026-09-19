@@ -119,7 +119,7 @@ def clasificar_todos():
     # formato "-Q" cableado.
     ultimo = hist.sort_values("orden_periodo").groupby("cedula").tail(1)
     hasta = ultimo.set_index("cedula").apply(
-        lambda r: periodo.etiqueta_periodo(r.anio, r.trimestre, r.frecuencia), axis=1)
+        lambda r: periodo.etiqueta_periodo(r.anio, r.numero_periodo, r.frecuencia), axis=1)
 
     # Detección de atención: combinación de Z-score y salida del clasificador
     n = {"atencion_prioritaria": 0, "monitoreo": 0, "sin_alerta": 0}

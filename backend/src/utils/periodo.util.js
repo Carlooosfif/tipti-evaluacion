@@ -1,7 +1,7 @@
 // ============================================================================
 // utils/periodo.util.js — Frecuencia de evaluación configurable (Fase 2)
 // ----------------------------------------------------------------------------
-// Generaliza "trimestre 1-4" a "período N de M": M (periodos_por_anio) sale
+// Generaliza el viejo "trimestre 1-4" a "período N de M": M (periodos_por_anio) sale
 // de la frecuencia elegida por la empresa (config_empresa.frecuencia_evaluacion,
 // exclusiva del superadministrador — ver empresa.service.js). Tipti usa
 // 'trimestral' (M=4): el mismo comportamiento de siempre, ahora por
@@ -61,9 +61,11 @@ function etiquetaPeriodo(anio, numeroPeriodo, frecuencia) {
 // nueva. Por eso `frecuencia` se lee de config_periodo (vía periodo_id), que
 // la snapshoteó al crearse, y NUNCA de config_empresa.
 //
-// Acepta indistintamente `numero_periodo` (config_periodo) o `trimestre`
-// (evaluaciones, que conserva el nombre histórico de la columna — ver
-// schema.sql), porque ambas guardan el mismo valor.
+// El snapshot puede venir de config_periodo o de evaluaciones: ambas nombran
+// la columna `numero_periodo` y guardan el mismo valor. Hasta el renombrado,
+// evaluaciones la llamaba `trimestre` y esta función aceptaba los dos nombres;
+// ese alias se retiró con la columna, porque un concepto con dos nombres
+// aceptados es el problema que el renombrado vino a cerrar.
 //
 // `frecuenciaRespaldo` solo entra si el snapshot no trae frecuencia, que en
 // la práctica significa que no se pudo resolver el período. Es un respaldo
@@ -75,9 +77,9 @@ function etiquetaPeriodo(anio, numeroPeriodo, frecuencia) {
 // default solo cubre `undefined`, y un null colado producía etiquetas basura
 // del tipo '2025-P3' (prefijo de frecuencia desconocida).
 function etiquetaDesdeSnapshot(snapshot, frecuenciaRespaldo) {
-  const { anio, numero_periodo, trimestre, frecuencia } = snapshot || {};
+  const { anio, numero_periodo, frecuencia } = snapshot || {};
   const efectiva = frecuencia || frecuenciaRespaldo || FRECUENCIA_DEFECTO;
-  return etiquetaPeriodo(anio, numero_periodo ?? trimestre, efectiva);
+  return etiquetaPeriodo(anio, numero_periodo, efectiva);
 }
 
 // Traduce las filas vigentes de formato_periodo_secciones (para UN número de

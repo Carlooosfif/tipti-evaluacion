@@ -20,7 +20,7 @@ Abrir **http://localhost:8080** e ingresar con los accesos rápidos de desarroll
 | Evaluador | `jose.herrera274@tipti.market` |
 | Lectura | cualquier correo de la base sintética |
 
-El perfil `dev` ejecuta el *seed* sintético (292 colaboradores, 4 trimestres
+El perfil `dev` ejecuta el *seed* sintético (292 colaboradores, 4 períodos
 cerrados, catálogos completos). Sin el perfil, el sistema arranca con la base
 vacía lista para datos reales.
 

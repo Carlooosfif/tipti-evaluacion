@@ -20,8 +20,8 @@ function puedeVer(user, ev) {
 module.exports = {
   listar: async (req, res, next) => {
     try {
-      const { anio, trimestre, estado, area, formato, evaluador, q } = req.query;
-      res.json(await repo.listarSegunRol(req.user, { anio, trimestre, estado, area, formato, evaluador, q }));
+      const { anio, numero_periodo, estado, area, formato, evaluador, q } = req.query;
+      res.json(await repo.listarSegunRol(req.user, { anio, numero_periodo, estado, area, formato, evaluador, q }));
     } catch (e) { next(e); }
   },
 

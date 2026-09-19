@@ -58,10 +58,10 @@ class TestOrdenCronologico:
         # DataFrame (vectorizado), no valor por valor.
         df = pd.DataFrame({
             "anio": [2025, 2025, 2026, 2026],
-            "trimestre": [3, 4, 1, 2],
+            "numero_periodo": [3, 4, 1, 2],
             "periodos_por_anio": [4, 4, 4, 4],
         })
-        orden = orden_cronologico(df["anio"], df["trimestre"], df["periodos_por_anio"])
+        orden = orden_cronologico(df["anio"], df["numero_periodo"], df["periodos_por_anio"])
         assert list(orden) == sorted(orden)
 
 

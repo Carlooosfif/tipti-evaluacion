@@ -338,16 +338,16 @@ CREATE UNIQUE INDEX ux_periodo_activo ON config_periodo ((TRUE)) WHERE estado = 
 --     los datos del colaborador y los PESOS se copian aquí (snapshot) porque
 --     una evaluación histórica debe conservar exactamente el contexto con el
 --     que fue calculada, aunque la base maestra o la configuración cambien.
---     `trimestre` conserva su nombre histórico por alcance acotado de la Fase
---     2 (generalización del ciclo): guarda el mismo valor que
---     config_periodo.numero_periodo al instanciarse (el período_id ya liga a
---     la fila completa, con su frecuencia); no se renombró aquí para no
---     tocar reportes/PDF/XLSX/analítica, que quedan fuera del alcance pedido.
+--     `numero_periodo` guarda el mismo valor que config_periodo.numero_periodo
+--     al instanciarse (el periodo_id ya liga a la fila completa, con su
+--     frecuencia). Se llamó `trimestre` hasta la Fase 2, cuando el ciclo dejó
+--     de ser trimestral fijo: un sistema que soporta cadencias de anual a
+--     mensual no puede tener una columna que afirme que todo es un trimestre.
 CREATE TABLE evaluaciones (
     id                        SERIAL PRIMARY KEY,
     periodo_id                INT NOT NULL REFERENCES config_periodo(id),
     anio                      INT NOT NULL,
-    trimestre                 INT NOT NULL, -- = numero_periodo del período al generarse (ver nota arriba)
+    numero_periodo            INT NOT NULL, -- = config_periodo.numero_periodo al generarse
     cedula                    VARCHAR(15) NOT NULL REFERENCES colaboradores(cedula),
     -- snapshot del colaborador al instanciar
     nombre_colaborador        VARCHAR(160) NOT NULL,
@@ -377,7 +377,8 @@ CREATE TABLE evaluaciones (
     jefe_actual               VARCHAR(160),
     correo_evaluador_actual   VARCHAR(160) NOT NULL,
     cedula_evaluador_actual   VARCHAR(15) NOT NULL REFERENCES colaboradores(cedula) ON DELETE RESTRICT,
-    -- snapshot de configuración del formato al instanciar (Q del período)
+    -- snapshot de configuración del formato al instanciar (según el número de
+    -- período: la matriz formato × período × sección, no una regla trimestral)
     usa_objetivos             BOOLEAN NOT NULL,
     usa_competencias          BOOLEAN NOT NULL,
     peso_objetivos            NUMERIC(5,2) NOT NULL,
@@ -399,13 +400,13 @@ CREATE TABLE evaluaciones (
     -- analítica) y no un período real activado por el admin — así nunca se
     -- confunde con datos reales en reportes/auditoría (ver PanelEvaluador.jsx).
     es_muestra                BOOLEAN NOT NULL DEFAULT FALSE,
-    UNIQUE (anio, trimestre, cedula),           -- RB-02: una evaluación por colaborador/trimestre
+    UNIQUE (anio, numero_periodo, cedula),      -- RB-02: una evaluación por colaborador y período
     CHECK (peso_objetivos + peso_competencias = 100)
 );
 -- El filtrado "mis evaluaciones" del evaluador va por CÉDULA (ver la nota de
 -- identidad vs contacto más arriba); este es el índice que lo sirve.
 CREATE INDEX ix_eval_evaluador ON evaluaciones (cedula_evaluador_actual, estado);
-CREATE INDEX ix_eval_cedula_periodo ON evaluaciones (cedula, anio, trimestre);
+CREATE INDEX ix_eval_cedula_periodo ON evaluaciones (cedula, anio, numero_periodo);
 
 -- 2.4 Detalles por sección
 -- Objetivos: fiel a la estructura real de Tipti. El evaluador ingresa

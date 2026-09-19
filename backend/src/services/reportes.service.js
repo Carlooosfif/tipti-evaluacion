@@ -123,8 +123,7 @@ module.exports = {
     const nombreSistema = empresaCfg?.nombre_sistema || 'Evaluación de Desempeño';
     const color = empresaCfg?.color_primario || NARANJA;
     const colorSuave = tonoSuave(color);
-    // evaluaciones.trimestre guarda el numero_periodo (ver schema.sql) y la
-    // frecuencia viene SNAPSHOTEADA del período (datosEvaluacion hace el JOIN),
+    // La frecuencia viene SNAPSHOTEADA del período (datosEvaluacion hace el JOIN),
     // no de la configuración vigente: así un PDF de un período viejo conserva
     // su nomenclatura original (Q3, M07, S1...) aunque la empresa haya cambiado
     // de cadencia — patrón snapshot, igual que los pesos de la evaluación.
@@ -272,8 +271,8 @@ module.exports = {
   },
 
   // Consolidado general del período: XLSX real, filtrable (RF-06 + RNF-05)
-  consolidadoXLSX: async ({ anio, trimestre, area, evaluador, estado }, res) => {
-    if (!anio || !trimestre) throw new AppError(400, 'anio y trimestre son obligatorios');
+  consolidadoXLSX: async ({ anio, numero_periodo, area, evaluador, estado }, res) => {
+    if (!anio || !numero_periodo) throw new AppError(400, 'anio y numero_periodo son obligatorios');
     const empresaCfg = await empresaRepo.obtener();
     const nombreEmpresa = empresaCfg?.nombre_empresa || 'Tipti S.A.';
     const nombreSistema = empresaCfg?.nombre_sistema || 'Evaluación de Desempeño';
@@ -284,19 +283,19 @@ module.exports = {
     // así que la resolución es igual de determinista.
     const { rows: periodoRows } = await db.query(
       `SELECT anio, numero_periodo, frecuencia FROM config_periodo
-        WHERE anio=$1 AND numero_periodo=$2`, [anio, trimestre]);
+        WHERE anio=$1 AND numero_periodo=$2`, [anio, numero_periodo]);
     const etiquetaPer = etiquetaDesdeSnapshot(
-      periodoRows[0] || { anio, trimestre },
+      periodoRows[0] || { anio, numero_periodo },
       empresaCfg?.frecuencia_evaluacion);
-    const cond = ['e.anio=$1', 'e.trimestre=$2', 'c.activo_app']; // excluye inactivos (RF-06)
-    const params = [anio, trimestre];
+    const cond = ['e.anio=$1', 'e.numero_periodo=$2', 'c.activo_app']; // excluye inactivos (RF-06)
+    const params = [anio, numero_periodo];
     if (area)      { params.push(area);      cond.push(`e.area = $${params.length}`); }
     // Filtro por CÉDULA del evaluador (ver schema.sql: identidad vs contacto).
     if (evaluador) { params.push(evaluador); cond.push(`e.cedula_evaluador_actual = $${params.length}`); }
     if (estado)    { params.push(estado);    cond.push(`e.estado = $${params.length}::estado_evaluacion`); }
 
     const { rows } = await db.query(
-      `SELECT e.anio, e.trimestre, e.nombre_colaborador, e.cedula, e.cargo, e.area,
+      `SELECT e.anio, e.numero_periodo, e.nombre_colaborador, e.cedula, e.cargo, e.area,
               e.nivel, e.formato_codigo, e.jefe_actual AS evaluador, e.estado,
               e.puntaje_objetivos, e.puntaje_competencias,
               e.puntaje_final, e.fecha_lista
