@@ -104,9 +104,15 @@ Actualiza solo las evaluaciones del período activo e inserta en
 ## Reglas de dominio
 
 - La **cédula** es el identificador único del colaborador.
-- Un colaborador es **evaluable** solo si tiene formato válido **Y** evaluador
-  asignado. Quien no cumpla ambas queda excluido de la generación de período,
-  con aviso explícito — nunca con un fallo silencioso.
+- Un colaborador es **evaluable** solo si tiene formato válido (asignado y
+  activo) **Y** evaluador asignado. La regla vive en una sola función pura,
+  `utils/evaluabilidad.util.js::motivoNoEvaluable()`, y se traduce a SQL en
+  `periodos.service.js::activar()`. Quien no cumpla queda excluido de la
+  generación de período con aviso explícito, separado por motivo (sin formato
+  / formato desactivado / sin evaluador) — nunca con un fallo silencioso.
+- Las **cuentas de sistema** (administrador, superadministrador) no son sujetos
+  de evaluación: no llevan formato y no cuentan en esos avisos. El criterio
+  está centralizado en `colaboradores.repo.js::SUJETO_EVALUACION`.
 - No puede existir más de una evaluación por colaborador en el mismo período.
 - Una evaluación marcada **"revisada y lista"** queda bloqueada para el
   evaluador; solo el administrador puede reabrirla, con justificación en
@@ -158,12 +164,23 @@ evaluadores por el admin (pantalla `Asignaciones.jsx` con vista por colaborador
 y por evaluador, asignación masiva transaccional con omitidos por motivo, aviso
 de colaboradores sin evaluador al activar un período).
 
-**Pendiente inmediato:** asignación de formato por el admin. Hoy
-`colaboradores.formato_codigo` viene heredado del diseño original del cliente,
-sin forma de que el admin lo asigne y sin integridad referencial. Debe
-convertirse en FK real a `formatos(codigo)`, NULLABLE y con `ON DELETE
-RESTRICT`, y unificarse con el evaluador en la pantalla de Asignaciones.
+Último trabajo cerrado: asignación de **formato** por el admin, unificada con
+la del evaluador en `Asignaciones.jsx` (selector individual y masiva para
+ambos), y aviso de exclusión separado por motivo al activar un período.
 
-**Después:** verificación completa por rol (superadmin, admin, evaluador,
-lectura) y Fase 5 de empaquetado (asistente de primer arranque y documentación
-de despliegue).
+Nota para no repetir un diagnóstico equivocado: `colaboradores.formato_codigo`
+**siempre tuvo integridad referencial** — es FK a `formatos(codigo)` desde el
+primer commit (`87c4492`). Lo que faltaba era el camino de producto para
+asignarlo, y que la pantalla de Asignaciones dejara de esconder (con un
+`formato_codigo IS NOT NULL`) justo a quien había que arreglar. Es NULLABLE a
+propósito y no lleva `ON DELETE` explícito: el default `NO ACTION` ya impide
+borrar un formato en uso.
+
+**Deuda conocida:** `reportes.service.js` etiqueta el período del PDF y del
+XLSX con la frecuencia *vigente* de la empresa en vez de la *snapshoteada* del
+período (líneas ~120 y ~270). Contradice el patrón snapshot; conviene cerrarlo
+antes de la defensa.
+
+**Pendiente inmediato:** verificación completa por rol (superadmin, admin,
+evaluador, lectura) y Fase 5 de empaquetado (asistente de primer arranque y
+documentación de despliegue).

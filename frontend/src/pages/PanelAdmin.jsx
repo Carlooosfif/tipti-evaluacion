@@ -15,6 +15,30 @@ import { FRECUENCIAS, etiquetaPeriodo, periodosPorAnio } from '../periodos.js';
 // superadministrador conserva SOLO identidad visual (nombre, color, dominio,
 // logo) en Configuración de marca.
 // ============================================================================
+// Resumen de quién quedó FUERA de la generación al activar un período, por
+// motivo. Los tres van separados porque se arreglan en pantallas distintas:
+// formato y evaluador en "Asignaciones", formato desactivado en "Formatos"
+// (reactivándolo) — ver periodos.service.js::activar.
+function resumenNoEvaluables(r) {
+  const n = r.no_evaluables;
+  if (!n || !n.total) return '';
+  const partes = [];
+  if (n.sin_formato?.total) {
+    partes.push(`${n.sin_formato.total} sin formato asignado`);
+  }
+  if (n.formato_inactivo?.total) {
+    partes.push(`${n.formato_inactivo.total} con formato desactivado`);
+  }
+  if (n.sin_evaluador?.total) {
+    partes.push(`${n.sin_evaluador.total} sin evaluador asignado`);
+  }
+  if (!partes.length) return '';
+  const donde = n.formato_inactivo?.total
+    ? ' (asígnalos en "Asignaciones"; el formato desactivado se reactiva más abajo, en Formatos)'
+    : ' (asígnalos en "Asignaciones")';
+  return ` · quedaron SIN evaluar: ${partes.join(', ')}${donde}`;
+}
+
 export default function PanelAdmin() {
   const [periodos, setPeriodos] = useState([]);
   const [formatos, setFormatos] = useState([]);
@@ -132,9 +156,7 @@ export default function PanelAdmin() {
                 {p.estado === 'configuracion' && <button className="boton" onClick={() => accion(
                   () => api(`/periodos/${p.id}/activar`, { method: 'POST' }),
                   (r) => `Período ${r.periodo} activado: ${r.generadas} evaluaciones generadas` +
-                    (r.sin_evaluador?.total
-                      ? ` · ${r.sin_evaluador.total} colaborador${r.sin_evaluador.total === 1 ? '' : 'es'} quedaron SIN evaluar por falta de evaluador (asígnalos en "Asignaciones")`
-                      : ''))}>Activar</button>}
+                    resumenNoEvaluables(r))}>Activar</button>}
                 {p.estado === 'activo' && <>
                   <button className="boton secundario" onClick={() => accion(
                     () => api(`/periodos/${p.id}/recordatorio`, { method: 'POST' }),

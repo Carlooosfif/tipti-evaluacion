@@ -260,6 +260,17 @@ CREATE TABLE colaboradores (
     ciudad           VARCHAR(60),
     jefe_reporte     VARCHAR(160),
     correo_evaluador VARCHAR(160),
+    -- FK real a formatos(codigo), NULLABLE a propósito: NULL = "todavía sin
+    -- formato", un estado LEGÍTIMO y transitorio (colaborador recién
+    -- sincronizado desde la fuente corporativa, o cuenta de sistema que no se
+    -- evalúa), no un error. El admin lo asigna desde la pantalla de
+    -- Asignaciones, junto con el evaluador: los colaboradores son solo data y
+    -- no tienen perfil editable propio.
+    -- Sin ON DELETE: el default NO ACTION ya impide borrar un formato que
+    -- alguien tenga asignado, que es exactamente la garantía buscada.
+    -- EVALUABLE = este campo NO NULL + su formato activo + correo_evaluador
+    -- NO NULL (ver utils/evaluabilidad.util.js): quien no cumpla las tres
+    -- queda fuera de la generación de período CON AVISO, nunca en silencio.
     formato_codigo   VARCHAR(10) REFERENCES formatos(codigo),
     rol              rol_acceso,              -- NULL = colaborador evaluado, NO usuario
     fecha_ingreso    DATE,

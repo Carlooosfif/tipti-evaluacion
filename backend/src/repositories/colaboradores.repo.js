@@ -3,7 +3,25 @@
 // ============================================================================
 const db = require('../config/db');
 
+// SUJETO DE EVALUACIÓN: colaborador al que el sistema puede llegar a
+// evaluar. Excluye las cuentas de SISTEMA (administrador/superadministrador),
+// que gestionan el ciclo pero no se evalúan a sí mismas — mismo criterio y
+// misma razón que listarUsuarios() más arriba.
+//
+// Importa que esté centralizado: la pantalla de asignaciones antes se apoyaba
+// en `formato_codigo IS NOT NULL` para filtrarlas de refilón (el seed las crea
+// sin formato). Al dejar de filtrar por formato —justamente para poder
+// asignarlo— ese efecto colateral desaparece, y sin este predicado el admin y
+// el superadmin sumarían para siempre al contador de "sin formato": un aviso
+// imposible de apagar.
+// Requiere que `colaboradores` esté aliasada como `c` en la consulta.
+const SUJETO_EVALUACION = `c.activo_app
+  AND c.rol IS DISTINCT FROM 'administrador'::rol_acceso
+  AND c.rol IS DISTINCT FROM 'superadministrador'::rol_acceso`;
+
 module.exports = {
+  SUJETO_EVALUACION,
+
   porCorreo: async (correo) => {
     const { rows } = await db.query(
       `SELECT cedula, nombre_completo, correo, cargo, area, nivel,
@@ -106,27 +124,56 @@ module.exports = {
     return rows[0];
   },
 
-  // --- Asignación de evaluadores (Fase 4) ----------------------------------
-  // "Evaluable" = tiene formato asignado (es sujeto de evaluación) y está
-  // activo — el MISMO criterio que periodos.service.js usa para generar
-  // evaluaciones (RF-01). correo_evaluador puede venir NULL: ese es justo el
-  // caso que esta pantalla existe para resolver.
-  listarEvaluables: async ({ area, formato, estado, limit = 1000, offset = 0 } = {}) => {
-    const cond = ['activo_app = TRUE', 'formato_codigo IS NOT NULL'];
+  // --- Asignación de formato y evaluador (Fase 4) --------------------------
+  // ASIGNABLES, no "evaluables": la lista incluye a propósito a quienes
+  // TODAVÍA no son evaluables (sin formato, con formato desactivado o sin
+  // evaluador), porque esta pantalla existe precisamente para resolver esas
+  // carencias. La versión anterior filtraba `formato_codigo IS NOT NULL` y
+  // por tanto escondía a quien había que arreglar: no había forma de
+  // asignarle formato a nadie desde ninguna parte del sistema.
+  //
+  // El LEFT JOIN trae el estado del formato: la UI (y el aviso al activar un
+  // período) necesitan distinguir "no tiene formato" de "tiene uno que está
+  // desactivado" — se arreglan en pantallas distintas.
+  listarAsignables: async ({ area, formato, estado, limit = 1000, offset = 0 } = {}) => {
+    const cond = [SUJETO_EVALUACION];
     const params = [];
-    if (area)    { params.push(area);    cond.push(`area = $${params.length}`); }
-    if (formato) { params.push(formato); cond.push(`formato_codigo = $${params.length}`); }
-    if (estado === 'sin') cond.push('correo_evaluador IS NULL');
-    if (estado === 'con') cond.push('correo_evaluador IS NOT NULL');
+    if (area)    { params.push(area);    cond.push(`c.area = $${params.length}`); }
+    if (formato) { params.push(formato); cond.push(`c.formato_codigo = $${params.length}`); }
+    // Filtros LITERALES, no por precedencia: "sin evaluador" devuelve a todo
+    // el que no tiene evaluador, tenga formato o no. La precedencia de
+    // evaluabilidad.util.js se usa para CONTAR (avisos), donde el objetivo es
+    // no contar dos veces a la misma persona y decir qué arreglar primero;
+    // aquí el objetivo es encontrar a todos los que le faltan por X.
+    // 'con'/'sin' se conservan como alias del par de evaluador (los usaba la
+    // pantalla antes de incorporar el formato).
+    if (estado === 'sin' || estado === 'sin_evaluador') cond.push('c.correo_evaluador IS NULL');
+    if (estado === 'con' || estado === 'con_evaluador') cond.push('c.correo_evaluador IS NOT NULL');
+    if (estado === 'sin_formato')      cond.push('c.formato_codigo IS NULL');
+    if (estado === 'formato_inactivo') cond.push('c.formato_codigo IS NOT NULL AND f.activo IS NOT TRUE');
     params.push(limit, offset);
     const { rows } = await db.query(
-      `SELECT cedula, nombre_completo, correo, cargo, area, nivel, formato_codigo,
-              rol, jefe_reporte, correo_evaluador
-         FROM colaboradores
+      `SELECT c.cedula, c.nombre_completo, c.correo, c.cargo, c.area, c.nivel,
+              c.formato_codigo, c.rol, c.jefe_reporte, c.correo_evaluador,
+              f.nombre AS formato_nombre, f.activo AS formato_activo
+         FROM colaboradores c
+         LEFT JOIN formatos f ON f.codigo = c.formato_codigo
         WHERE ${cond.join(' AND ')}
-        ORDER BY nombre_completo
+        ORDER BY c.nombre_completo
         LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
     return rows;
+  },
+
+  // Asignación puntual de formato. Va con `client` porque siempre corre
+  // dentro de la transacción del service (patrón db.tx del proyecto); NULL
+  // quita el formato. La FK a formatos(codigo) es la última línea de defensa
+  // —el service valida antes, para dar un mensaje en español en vez de un
+  // error de integridad.
+  asignarFormato: async (client, cedula, formatoCodigo) => {
+    const { rows } = await client.query(
+      `UPDATE colaboradores SET formato_codigo = $2 WHERE cedula = $1 RETURNING *`,
+      [cedula, formatoCodigo || null]);
+    return rows[0];
   },
 
   // Usuarios que pueden ser evaluadores: rol 'evaluador' o admin/superadmin

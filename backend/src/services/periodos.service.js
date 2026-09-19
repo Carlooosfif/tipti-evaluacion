@@ -13,11 +13,16 @@
 //     config.repo.js::seccionesVigentes y periodo.util.js::configDesdeSecciones).
 //   * Pre-instanciación: se crean las filas de competencias desde el catálogo,
 //     con puntaje NULL: el evaluador solo califica, no construye la estructura.
+//   * Exclusión explícita: quien NO es evaluable (sin formato, con formato
+//     desactivado o sin evaluador — ver utils/evaluabilidad.util.js) queda
+//     fuera de la generación y se reporta por motivo, en tres avisos
+//     separados. Nunca un fallo silencioso.
 // ============================================================================
 const db = require('../config/db');
 const { AppError } = require('../middleware/error');
 const configRepo = require('../repositories/config.repo');
 const empresaRepo = require('../repositories/empresa.repo');
+const { SUJETO_EVALUACION } = require('../repositories/colaboradores.repo');
 const { periodosPorAnio, etiquetaPeriodo, configDesdeSecciones } = require('../utils/periodo.util');
 
 module.exports = {
@@ -119,21 +124,33 @@ module.exports = {
         insertadas += rowCount;
       }
 
-      // Informe de exclusión (Fase 4): quién quedó SIN generar evaluación
-      // por falta de evaluador asignado — no un fallo silencioso. Acotado a
-      // los formatos ACTIVOS (los mismos que participaron en la generación
-      // de arriba): si el formato de alguien está inactivo, ya estaba
-      // excluido por eso, no tiene sentido mezclarlo con el aviso de
-      // "sin evaluador" (sería engañoso: asignarle uno no cambiaría nada).
-      const codigosActivos = Object.keys(configPorFormato);
-      const { rows: sinEvaluador } = codigosActivos.length
-        ? await client.query(
-            `SELECT cedula, nombre_completo, area, formato_codigo
-               FROM colaboradores
-              WHERE activo_app AND correo_evaluador IS NULL
-                AND formato_codigo = ANY($1::varchar[])
-              ORDER BY area, nombre_completo`, [codigosActivos])
-        : { rows: [] };
+      // Informe de exclusión: quién quedó SIN generar evaluación y POR QUÉ —
+      // nunca un fallo silencioso. Los tres motivos van SEPARADOS porque se
+      // arreglan en sitios distintos: asignar formato y asignar evaluador se
+      // hacen en Asignaciones, pero un formato desactivado se reactiva en
+      // Formatos (asignarle un evaluador a esa persona no cambiaría nada).
+      // Antes este aviso solo contaba "sin evaluador" y excluía a propósito a
+      // los de formato inactivo, que desaparecían sin dejar rastro.
+      // La clasificación es la de utils/evaluabilidad.util.js, traducida a SQL
+      // con la MISMA precedencia (sin formato > formato inactivo > sin evaluador).
+      const { rows: noEvaluables } = await client.query(
+        `SELECT c.cedula, c.nombre_completo, c.area, c.formato_codigo,
+                CASE WHEN c.formato_codigo IS NULL THEN 'sin_formato'
+                     WHEN f.activo IS NOT TRUE     THEN 'formato_inactivo'
+                     ELSE 'sin_evaluador' END AS motivo
+           FROM colaboradores c
+           LEFT JOIN formatos f ON f.codigo = c.formato_codigo
+          WHERE ${SUJETO_EVALUACION}
+            AND (c.formato_codigo IS NULL OR f.activo IS NOT TRUE OR c.correo_evaluador IS NULL)
+          ORDER BY c.area, c.nombre_completo`);
+
+      const porMotivo = (motivo) => {
+        const colaboradores = noEvaluables.filter((c) => c.motivo === motivo);
+        return { total: colaboradores.length, colaboradores };
+      };
+      const sinFormato = porMotivo('sin_formato');
+      const formatoInactivo = porMotivo('formato_inactivo');
+      const sinEvaluador = porMotivo('sin_evaluador');
 
       // Pre-instanciar detalle de competencias para las evaluaciones que las
       // usan. El administrador puede habilitar esta sección en CUALQUIER
@@ -155,7 +172,9 @@ module.exports = {
         `INSERT INTO bitacora (usuario, accion, detalle)
          VALUES ($1,'activar_periodo',$2)`,
         [usuario, JSON.stringify({ periodo: etiqueta, evaluaciones_generadas: insertadas,
-                                    sin_evaluador: sinEvaluador.length })]);
+                                    sin_formato: sinFormato.total,
+                                    formato_inactivo: formatoInactivo.total,
+                                    sin_evaluador: sinEvaluador.total })]);
       // Notificación de lanzamiento a evaluadores: se registra el evento;
       // el envío SMTP real se integra en la Fase 4.
       await client.query(
@@ -165,7 +184,15 @@ module.exports = {
 
       return {
         periodo: etiqueta, generadas: insertadas,
-        sin_evaluador: { total: sinEvaluador.length, colaboradores: sinEvaluador },
+        no_evaluables: {
+          total: noEvaluables.length,
+          sin_formato: sinFormato,
+          formato_inactivo: formatoInactivo,
+          sin_evaluador: sinEvaluador,
+        },
+        // Se conserva en la raíz por compatibilidad con consumidores previos
+        // de la respuesta de activar (ver PanelAdmin.jsx).
+        sin_evaluador: sinEvaluador,
       };
     });
   },

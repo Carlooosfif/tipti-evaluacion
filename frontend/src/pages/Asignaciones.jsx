@@ -2,39 +2,96 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
 
 // ============================================================================
-// Asignaciones.jsx (Fase 4) — "Quién evalúa a quién", gestionado por el
-// administrador. Antes esta relación SOLO llegaba heredada de la base
-// maestra corporativa (correo_evaluador vía sincronización, RF-03); esta
-// pantalla la vuelve editable directamente, con el mismo respaldo de
-// propagación/auditoría (ver backend/src/services/asignaciones.service.js).
+// Asignaciones.jsx (Fase 4) — Las DOS mitades de la EVALUABILIDAD: qué formato
+// le toca a cada colaborador y quién lo evalúa. Antes ambas llegaban heredadas
+// de la base maestra corporativa (formato_codigo y correo_evaluador vía
+// sincronización, RF-03); esta pantalla las vuelve editables, con el mismo
+// respaldo de auditoría (ver backend/src/services/asignaciones.service.js).
+//
+// Los colaboradores son SOLO DATA: no tienen perfil editable, así que este es
+// el único sitio donde puede vivir la asignación de formato.
+//
+// Diferencia importante entre las dos columnas, visible para el usuario:
+// reasignar EVALUADOR propaga al período activo; cambiar FORMATO no toca las
+// evaluaciones ya generadas (conservan su formato y sus pesos snapshot) y
+// aplica desde el próximo período.
+//
 // Dos vistas de los MISMOS datos (una sola carga, agrupado en cliente para
 // "por evaluador" — no hay endpoint separado, evita datos desincronizados).
 // ============================================================================
+// La CARENCIA que impide evaluar a un colaborador, con la misma precedencia
+// que backend/src/utils/evaluabilidad.util.js: se señala lo que hay que
+// resolver primero (asignarle evaluador a alguien sin formato no lo vuelve
+// evaluable). null = evaluable.
+function carencia(c) {
+  if (!c.formato_codigo) return 'sin_formato';
+  if (!c.formato_activo) return 'formato_inactivo';
+  if (!c.correo_evaluador) return 'sin_evaluador';
+  return null;
+}
+
+// Celda de formato, compartida por las dos vistas: muestra el código y, si
+// está desactivado, lo dice — esa carencia se arregla en Formatos
+// (reactivándolo), no aquí.
+function CeldaFormato({ c }) {
+  if (!c.formato_codigo) return <span className="chip atencion_prioritaria">sin formato</span>;
+  if (!c.formato_activo) {
+    return <>{c.formato_codigo}<div style={{ fontSize: 12, color: 'var(--gris)' }}>desactivado</div></>;
+  }
+  return <>{c.formato_codigo}</>;
+}
+
 export default function Asignaciones() {
   const [colaboradores, setColaboradores] = useState([]);
   const [evaluadores, setEvaluadores] = useState([]);
-  const [sinEvaluador, setSinEvaluador] = useState([]);
+  const [formatos, setFormatos] = useState([]);
   const [vista, setVista] = useState('colaborador');
   const [filtros, setFiltros] = useState({ area: '', formato: '', estado: '' });
   const [seleccionados, setSeleccionados] = useState(new Set());
   const [evaluadorMasivo, setEvaluadorMasivo] = useState('');
+  const [formatoMasivo, setFormatoMasivo] = useState('');
   const [msj, setMsj] = useState(null);
   const [cargando, setCargando] = useState(true);
 
+  // Los contadores del banner se derivan de la MISMA lista que se muestra, en
+  // vez de pedir /asignaciones/sin-formato y /asignaciones/sin-evaluador por
+  // separado: una sola fuente, imposible que el aviso y la tabla discrepen.
   const cargar = () => Promise.all([
     api('/asignaciones').then(setColaboradores),
     api('/asignaciones/evaluadores').then(setEvaluadores),
-    api('/asignaciones/sin-evaluador').then(setSinEvaluador),
+    api('/formatos').then(setFormatos),
   ]);
   useEffect(() => { cargar().finally(() => setCargando(false)); }, []);
 
-  const areas = useMemo(() => [...new Set(colaboradores.map((c) => c.area).filter(Boolean))].sort(), [colaboradores]);
-  const formatos = useMemo(() => [...new Set(colaboradores.map((c) => c.formato_codigo).filter(Boolean))].sort(), [colaboradores]);
+  const areas = useMemo(
+    () => [...new Set(colaboradores.map((c) => c.area).filter(Boolean))].sort(), [colaboradores]);
+  // Los formatos salen del catálogo real, no de los datos visibles: así un
+  // formato al que todavía no se asignó nadie también se puede elegir.
+  const formatosActivos = useMemo(() => formatos.filter((f) => f.activo), [formatos]);
 
+  const conteos = useMemo(() => ({
+    sin_formato: colaboradores.filter((c) => carencia(c) === 'sin_formato').length,
+    formato_inactivo: colaboradores.filter((c) => carencia(c) === 'formato_inactivo').length,
+    sin_evaluador: colaboradores.filter((c) => carencia(c) === 'sin_evaluador').length,
+  }), [colaboradores]);
+
+  // Los FILTROS son literales (sin evaluador = no tiene evaluador, tenga o no
+  // formato), a diferencia de los CONTEOS del banner, que usan precedencia
+  // para no contar dos veces a la misma persona. Es deliberado: filtrando, el
+  // admin busca a todos los que le faltan por X; en el aviso quiere saber
+  // cuántas personas hay y qué arreglar primero. Misma semántica literal que
+  // colaboradores.repo.js::listarAsignables.
   const visibles = colaboradores
     .filter((c) => !filtros.area || c.area === filtros.area)
     .filter((c) => !filtros.formato || c.formato_codigo === filtros.formato)
-    .filter((c) => !filtros.estado || (filtros.estado === 'sin' ? !c.correo_evaluador : !!c.correo_evaluador));
+    .filter((c) => {
+      if (!filtros.estado) return true;
+      if (filtros.estado === 'con') return !!c.correo_evaluador;
+      if (filtros.estado === 'sin_evaluador') return !c.correo_evaluador;
+      if (filtros.estado === 'sin_formato') return !c.formato_codigo;
+      if (filtros.estado === 'formato_inactivo') return !!c.formato_codigo && !c.formato_activo;
+      return true;
+    });
 
   const toggleSeleccion = (cedula) => setSeleccionados((prev) => {
     const next = new Set(prev);
@@ -53,6 +110,21 @@ export default function Asignaciones() {
     } catch (e) { setMsj({ tipo: 'error', texto: e.message }); }
   };
 
+  const asignarFormatoUno = async (cedula, formato_codigo) => {
+    setMsj(null);
+    try {
+      const r = await api(`/asignaciones/${cedula}/formato`, {
+        method: 'PATCH', body: { formato_codigo: formato_codigo || null } });
+      // La advertencia acompaña a una operación que SÍ tuvo éxito (el formato
+      // se asignó), así que va como 'ok': no es un error, es el matiz de que
+      // no toca el período en curso.
+      setMsj({ tipo: 'ok',
+        texto: (formato_codigo ? `Formato ${r.formato_codigo} asignado.` : 'Formato quitado.') +
+          (r.advertencia ? ` ${r.advertencia}` : '') });
+      await cargar();
+    } catch (e) { setMsj({ tipo: 'error', texto: e.message }); }
+  };
+
   const asignarMasivo = async () => {
     if (!evaluadorMasivo || !seleccionados.size) return;
     setMsj(null);
@@ -60,9 +132,26 @@ export default function Asignaciones() {
       const r = await api('/asignaciones/masiva', { method: 'POST',
         body: { cedulas: [...seleccionados], correo_evaluador: evaluadorMasivo } });
       setMsj({ tipo: 'ok', texto: `${r.asignados} colaboradores asignados a ${r.evaluador}` +
-        (r.omitidos.length ? ` (${r.omitidos.length} omitidos: ${r.omitidos.map((o) => o.motivo).join(', ')})` : '') });
+        (r.omitidos.length ? ` (${r.omitidos.length} omitidos: ${resumirOmitidos(r.omitidos)})` : '') });
       limpiarSeleccion();
       setEvaluadorMasivo('');
+      await cargar();
+    } catch (e) { setMsj({ tipo: 'error', texto: e.message }); }
+  };
+
+  const asignarFormatoMasivo = async () => {
+    if (!formatoMasivo || !seleccionados.size) return;
+    setMsj(null);
+    try {
+      const r = await api('/asignaciones/formato-masiva', { method: 'POST',
+        body: { cedulas: [...seleccionados], formato_codigo: formatoMasivo } });
+      setMsj({ tipo: 'ok', texto: `Formato ${r.formato} asignado a ${r.asignados} colaboradores` +
+        (r.omitidos.length ? ` (${r.omitidos.length} omitidos: ${resumirOmitidos(r.omitidos)})` : '') +
+        (r.con_evaluacion_en_curso
+          ? ` · ${r.con_evaluacion_en_curso} tienen evaluación en el período activo: conservan su formato actual hasta el próximo período`
+          : '') });
+      limpiarSeleccion();
+      setFormatoMasivo('');
       await cargar();
     } catch (e) { setMsj({ tipo: 'error', texto: e.message }); }
   };
@@ -88,17 +177,27 @@ export default function Asignaciones() {
 
   return (
     <>
-      <h1>Asignación de evaluadores</h1>
+      <h1>Asignaciones</h1>
       <p style={{ color: 'var(--gris)', marginTop: -8 }}>
-        Quién evalúa a quién. Un evaluador por colaborador. Reasignar propaga
-        solo al período activo — las evaluaciones ya cerradas conservan su evaluador histórico.
+        Qué formato le toca a cada colaborador y quién lo evalúa. Un colaborador
+        solo genera evaluación si tiene <strong>formato válido y evaluador asignado</strong>.
+        Reasignar evaluador propaga al período activo; cambiar el formato no altera
+        las evaluaciones ya generadas y aplica desde el próximo período.
       </p>
       {msj && <div className={`aviso ${msj.tipo}`} role="status">{msj.texto}</div>}
 
-      {sinEvaluador.length > 0 && (
+      {(conteos.sin_evaluador > 0 || conteos.sin_formato > 0 || conteos.formato_inactivo > 0) && (
         <div className="aviso error">
-          <strong>{sinEvaluador.length} colaborador{sinEvaluador.length === 1 ? '' : 'es'} sin evaluador asignado.</strong>
-          {' '}No se generarán evaluaciones para ell{sinEvaluador.length === 1 ? 'o' : 'os'} hasta que se les asigne uno.
+          <strong>Hay colaboradores que no generarán evaluación:</strong>{' '}
+          {[
+            conteos.sin_formato && `${conteos.sin_formato} sin formato`,
+            conteos.formato_inactivo && `${conteos.formato_inactivo} con formato desactivado`,
+            conteos.sin_evaluador && `${conteos.sin_evaluador} sin evaluador`,
+          ].filter(Boolean).join(' · ')}
+          {conteos.formato_inactivo > 0 && (
+            <div style={{ fontSize: 13, marginTop: 4 }}>
+              El formato desactivado se reactiva en Formatos; asignarles evaluador no los vuelve evaluables.
+            </div>)}
         </div>
       )}
 
@@ -118,12 +217,17 @@ export default function Asignaciones() {
             </select>
             <select value={filtros.formato} onChange={(e) => setFiltros({ ...filtros, formato: e.target.value })} aria-label="Filtrar por formato">
               <option value="">Todos los formatos</option>
-              {formatos.map((f) => <option key={f} value={f}>{f}</option>)}
+              {formatos.map((f) => (
+                <option key={f.codigo} value={f.codigo}>
+                  {f.codigo}{f.activo ? '' : ' (desactivado)'}
+                </option>))}
             </select>
             <select value={filtros.estado} onChange={(e) => setFiltros({ ...filtros, estado: e.target.value })} aria-label="Filtrar por estado de asignación">
-              <option value="">Con y sin evaluador</option>
+              <option value="">Todos</option>
               <option value="con">Con evaluador</option>
-              <option value="sin">Sin evaluador</option>
+              <option value="sin_evaluador">Sin evaluador</option>
+              <option value="sin_formato">Sin formato</option>
+              <option value="formato_inactivo">Con formato desactivado</option>
             </select>
             <span style={{ color: 'var(--gris)', fontSize: 13 }}>· {visibles.length} colaboradores</span>
           </div>
@@ -135,19 +239,32 @@ export default function Asignaciones() {
             <button className="boton secundario" style={{ padding: '4px 10px', fontSize: 12 }}
               onClick={limpiarSeleccion}>Limpiar selección</button>
             <span style={{ fontSize: 13, color: 'var(--gris)' }}>{seleccionados.size} seleccionados</span>
+
+            <span style={{ width: '100%', height: 0 }} />
+
+            <select value={formatoMasivo} onChange={(e) => setFormatoMasivo(e.target.value)}
+              aria-label="Formato para la asignación masiva">
+              <option value="">Elegir formato…</option>
+              {formatosActivos.map((f) => (
+                <option key={f.codigo} value={f.codigo}>{f.codigo} — {f.nombre}</option>))}
+            </select>
+            <button className="boton" disabled={!seleccionados.size || !formatoMasivo}
+              onClick={asignarFormatoMasivo}>Asignar formato a {seleccionados.size || 0}</button>
+
             <select value={evaluadorMasivo} onChange={(e) => setEvaluadorMasivo(e.target.value)}
               aria-label="Evaluador para la asignación masiva">
               <option value="">Elegir evaluador…</option>
               {evaluadores.map((ev) => <option key={ev.correo} value={ev.correo}>{ev.nombre_completo}</option>)}
             </select>
             <button className="boton" disabled={!seleccionados.size || !evaluadorMasivo}
-              onClick={asignarMasivo}>Asignar a {seleccionados.size || 0} colaboradores</button>
+              onClick={asignarMasivo}>Asignar evaluador a {seleccionados.size || 0}</button>
           </div>
 
           <div className="tarjeta" style={{ padding: 0 }}>
             <table>
               <thead><tr>
-                <th></th><th>Colaborador</th><th>Área</th><th>Formato</th><th>Evaluador actual</th><th>Reasignar</th>
+                <th></th><th>Colaborador</th><th>Área</th><th>Formato</th><th>Asignar formato</th>
+                <th>Evaluador actual</th><th>Reasignar</th>
               </tr></thead>
               <tbody>{visibles.map((c) => (
                 <tr key={c.cedula}>
@@ -159,7 +276,21 @@ export default function Asignaciones() {
                   <td><strong>{c.nombre_completo}</strong>
                     <div style={{ fontSize: 12, color: 'var(--gris)' }}>{c.correo}</div></td>
                   <td>{c.area}</td>
-                  <td>{c.formato_codigo}</td>
+                  <td><CeldaFormato c={c} /></td>
+                  <td>
+                    <select style={{ width: 170 }} value={c.formato_codigo || ''}
+                      aria-label={`Formato de ${c.nombre_completo}`}
+                      onChange={(e) => asignarFormatoUno(c.cedula, e.target.value)}>
+                      <option value="">— sin formato —</option>
+                      {formatosActivos.map((f) => (
+                        <option key={f.codigo} value={f.codigo}>{f.codigo}</option>))}
+                      {/* El formato actual, si está desactivado, no está en la
+                          lista de activos: se añade para no perder el valor
+                          seleccionado (elegirlo de nuevo lo rechaza el backend). */}
+                      {c.formato_codigo && !c.formato_activo && (
+                        <option value={c.formato_codigo}>{c.formato_codigo} (desactivado)</option>)}
+                    </select>
+                  </td>
                   <td>{c.correo_evaluador
                     ? <>{c.jefe_reporte}<div style={{ fontSize: 12, color: 'var(--gris)' }}>{c.correo_evaluador}</div></>
                     : <span className="chip atencion_prioritaria">sin evaluador</span>}</td>
@@ -190,7 +321,8 @@ export default function Asignaciones() {
                 <thead><tr><th>Colaborador</th><th>Área</th><th>Formato</th><th></th></tr></thead>
                 <tbody>{ev.colaboradores.map((c) => (
                   <tr key={c.cedula}>
-                    <td>{c.nombre_completo}</td><td>{c.area}</td><td>{c.formato_codigo}</td>
+                    <td>{c.nombre_completo}</td><td>{c.area}</td>
+                    <td><CeldaFormato c={c} /></td>
                     <td>
                       <button className="boton peligro" style={{ padding: '4px 10px', fontSize: 12 }}
                         onClick={() => asignarUno(c.cedula, '')}>Quitar</button>
@@ -217,4 +349,14 @@ export default function Asignaciones() {
       )}
     </>
   );
+}
+
+// Agrupa los omitidos por motivo para no repetir el mismo texto N veces
+// ("3 inactivo, 2 ya tenía ese formato" en vez de la lista completa).
+function resumirOmitidos(omitidos) {
+  const porMotivo = omitidos.reduce((acc, o) => {
+    acc[o.motivo] = (acc[o.motivo] || 0) + 1;
+    return acc;
+  }, {});
+  return Object.entries(porMotivo).map(([motivo, n]) => `${n} ${motivo}`).join(', ');
 }

@@ -32,4 +32,30 @@ module.exports = {
       res.json(r);
     } catch (e) { next(e); }
   },
+
+  // --- Formato (misma pantalla que el evaluador) ---------------------------
+  sinFormato: async (_req, res, next) => {
+    try { res.json(await svc.sinFormato()); }
+    catch (e) { next(e); }
+  },
+
+  formatoInactivo: async (_req, res, next) => {
+    try { res.json(await svc.formatoInactivo()); }
+    catch (e) { next(e); }
+  },
+
+  asignarFormatoIndividual: async (req, res, next) => {
+    try {
+      const r = await svc.asignarFormatoIndividual(
+        req.params.cedula, req.body.formato_codigo, req.user.correo);
+      res.json(r);
+    } catch (e) { next(e); }
+  },
+
+  asignarFormatoMasivo: async (req, res, next) => {
+    try {
+      const r = await svc.asignarFormatoMasivo(req.body.cedulas, req.body.formato_codigo, req.user.correo);
+      res.json(r);
+    } catch (e) { next(e); }
+  },
 };

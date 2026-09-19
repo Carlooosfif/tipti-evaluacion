@@ -48,15 +48,20 @@ router.put('/config-empresa/frecuencia', ...soloAdmin, empresa.actualizarFrecuen
 // --- Base maestra: solo administrador (RB-13) ---
 router.get('/colaboradores', ...soloAdmin, colaboradores.listar);
 
-// --- Asignación de evaluadores (Fase 4): quién evalúa a quién, gestionado
-// por el administrador — ya no depende de la base maestra corporativa.
-// Reutiliza la propagación de reasignaciones existente (RF-03), ver
-// asignaciones.service.js. ---
+// --- Asignaciones (Fase 4): las DOS mitades de la evaluabilidad — qué
+// formato le toca a cada colaborador y quién lo evalúa — gestionadas por el
+// administrador, ya sin depender de la base maestra corporativa. El evaluador
+// reutiliza la propagación de reasignaciones existente (RF-03); el formato
+// NO propaga a evaluaciones ya instanciadas (ver asignaciones.service.js). ---
 router.get('/asignaciones', ...soloAdmin, asignaciones.listar);
 router.get('/asignaciones/evaluadores', ...soloAdmin, asignaciones.evaluadoresValidos);
 router.get('/asignaciones/sin-evaluador', ...soloAdmin, asignaciones.sinEvaluador);
+router.get('/asignaciones/sin-formato', ...soloAdmin, asignaciones.sinFormato);
+router.get('/asignaciones/formato-inactivo', ...soloAdmin, asignaciones.formatoInactivo);
 router.patch('/asignaciones/:cedula', ...soloAdmin, asignaciones.asignarIndividual);
+router.patch('/asignaciones/:cedula/formato', ...soloAdmin, asignaciones.asignarFormatoIndividual);
 router.post('/asignaciones/masiva', ...soloAdmin, asignaciones.asignarMasivo);
+router.post('/asignaciones/formato-masiva', ...soloAdmin, asignaciones.asignarFormatoMasivo);
 
 // --- Períodos (RF-05): gestión exclusiva del administrador ---
 router.get('/periodos', ...evaluadorOAdmin, periodos.listar);
