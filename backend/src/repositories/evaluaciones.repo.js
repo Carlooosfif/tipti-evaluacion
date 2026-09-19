@@ -16,7 +16,16 @@ const CAMPOS = `
   e.puntaje_final, e.fecha_lista, e.es_muestra,
   -- H8: la marca de corrección posterior al cierre viaja con la evaluación,
   -- para que la interfaz pueda mostrarla sin consultar la bitácora.
-  e.cerrada_en, e.puntaje_al_cierre, e.corregida_tras_cierre, e.correcciones`;
+  e.cerrada_en, e.puntaje_al_cierre, e.corregida_tras_cierre, e.correcciones,
+  -- Frecuencia SNAPSHOTEADA del período que generó esta evaluación. Sin ella,
+  -- el frontend etiquetaba los períodos históricos con la frecuencia VIGENTE de
+  -- la empresa — el mismo error ya corregido en reportes.service.js, pero del
+  -- lado del cliente. Es el patrón snapshot: describir el pasado se hace con el
+  -- snapshot, no con la configuración de hoy.
+  p.frecuencia`;
+
+// periodo_id es NOT NULL con FK, así que este JOIN siempre resuelve.
+const DESDE = `FROM evaluaciones e JOIN config_periodo p ON p.id = e.periodo_id`;
 
 module.exports = {
   // Listado con visibilidad según rol (RF-04):
@@ -48,7 +57,7 @@ module.exports = {
 
     const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
     const { rows } = await db.query(
-      `SELECT ${CAMPOS} FROM evaluaciones e ${where}
+      `SELECT ${CAMPOS} ${DESDE} ${where}
         ORDER BY e.anio DESC, e.numero_periodo DESC, e.nombre_colaborador`, params);
     return rows;
   },
@@ -63,7 +72,7 @@ module.exports = {
       `SELECT ${CAMPOS}, e.correo_evaluador_original, e.cedula_evaluador_original, e.observaciones,
               e.ultima_correccion_en, e.ultima_correccion_por, e.ultima_correccion_motivo,
               f.etiqueta_objetivos, f.etiqueta_competencias
-         FROM evaluaciones e
+         ${DESDE}
          JOIN formatos f ON f.codigo = e.formato_codigo
         WHERE e.id = $1`, [id]);
     return rows[0] || null;

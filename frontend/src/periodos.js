@@ -30,3 +30,23 @@ export function etiquetaPeriodo(anio, numeroPeriodo, frecuencia) {
   const numero = frecuencia === 'mensual' ? String(numeroPeriodo).padStart(2, '0') : String(numeroPeriodo);
   return `${anio}-${prefijo}${numero}`;
 }
+
+// Espejo de periodo.util.js::etiquetaDesdeSnapshot — el patrón snapshot
+// aplicado a la NOMENCLATURA, ahora también del lado del cliente.
+//
+// Para DESCRIBIR ALGO DEL PASADO (una evaluación, una entrada de bitácora) la
+// frecuencia tiene que salir del propio registro, que la snapshoteó, y no de
+// `configEmpresa().frecuencia_evaluacion`, que es la vigente HOY. Si la empresa
+// pasó de mensual a trimestral, el período 7 de 2025 tiene que seguir
+// llamándose '2025-M07': '2025-Q7' no solo es incorrecto, es un número
+// imposible bajo la cadencia nueva.
+//
+// La frecuencia de respaldo solo entra si el registro no la trae. Se encadena
+// con `||` y no con un parámetro por defecto, por el mismo motivo que en el
+// backend: un respaldo que llega explícitamente como null/undefined (p. ej.
+// `configEmpresa()?.frecuencia_evaluacion` cuando aún no cargó) debe caer en el
+// defecto igualmente, o sale una etiqueta basura del tipo '2025-P3'.
+export function etiquetaDesdeSnapshot(registro, frecuenciaRespaldo) {
+  const { anio, numero_periodo, frecuencia } = registro || {};
+  return etiquetaPeriodo(anio, numero_periodo, frecuencia || frecuenciaRespaldo || 'trimestral');
+}

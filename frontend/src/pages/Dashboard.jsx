@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
          ReferenceLine } from 'recharts';
 import { api, sesion } from '../api.js';
+import { etiquetaDesdeSnapshot } from '../periodos.js';
 
 // ============================================================================
 // Dashboard analítico (RF-08): tendencias por colaborador con filtro de
@@ -112,9 +113,12 @@ export default function Dashboard() {
                 <h3 style={{ marginTop: 0 }}>Serie de desempeño</h3>
                 <ResponsiveContainer width="100%" height={170}>
                   <LineChart data={sel.serie.map((s) => ({
-                    // Respaldo con 'Q' cableada (misma deuda que el nombre del PDF):
-                    // en la práctica no se usa, la analítica siempre manda `etiqueta`.
-                    periodo: s.etiqueta || `${s.anio}-Q${s.numero_periodo}`, puntaje: s.puntaje_final }))}>
+                    // La analítica ya manda `etiqueta` calculada con la frecuencia
+                    // snapshoteada del período. El respaldo la recalcula a partir
+                    // de la misma frecuencia que viene en la fila; antes tenía la
+                    // 'Q' cableada y habría mentido en cualquier cadencia no
+                    // trimestral.
+                    periodo: s.etiqueta || etiquetaDesdeSnapshot(s), puntaje: s.puntaje_final }))}>
                     <XAxis dataKey="periodo" fontSize={11} />
                     <YAxis domain={[1, 5]} fontSize={11} width={26} />
                     <Tooltip />

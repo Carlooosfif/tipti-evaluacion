@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, sesion } from '../api.js';
-import { configEmpresa } from '../empresa.js';
-import { etiquetaPeriodo } from '../periodos.js';
+import { etiquetaDesdeSnapshot } from '../periodos.js';
 
 // Color por rango — mismos umbrales semánticos que el resto de la app
 // (verde alto / ámbar medio / rojo bajo). Puramente visual.
@@ -24,18 +23,18 @@ export default function PanelEvaluador() {
   const [descargando, setDescargando] = useState(null);
   const nav = useNavigate();
   const u = sesion.usuario();
-  // La frecuencia vigente de la empresa da la etiqueta legible (Q3, M07,
-  // S1...) incluso para ciclos no trimestrales. DEUDA CONOCIDA: debería ser la
-  // frecuencia SNAPSHOTEADA de cada período, como ya hace el backend; la API de
-  // evaluaciones todavía no la expone (ver CLAUDE.md).
-  const frecuencia = configEmpresa()?.frecuencia_evaluacion || 'trimestral';
 
   useEffect(() => { api('/evaluaciones').then((d) => { setTodas(d); setFilas(d); }); }, []);
 
-  // Valor interno "anio|numero_periodo" (no depende de la frecuencia, a
-  // diferencia de la etiqueta legible que sí se muestra al usuario).
-  const periodos = useMemo(() => [...new Set(todas.map((e) => `${e.anio}|${e.numero_periodo}`))]
-    .sort().reverse(), [todas]);
+  // Valor interno "anio|numero_periodo" + la etiqueta que le corresponde según
+  // la frecuencia SNAPSHOTEADA de ese período, que ahora entrega la API. Antes
+  // todas las filas se etiquetaban con la frecuencia vigente de la empresa, así
+  // que un cambio de cadencia renombraba el pasado entero.
+  const periodos = useMemo(() => {
+    const mapa = new Map();
+    todas.forEach((e) => mapa.set(`${e.anio}|${e.numero_periodo}`, etiquetaDesdeSnapshot(e)));
+    return [...mapa.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  }, [todas]);
   const areas = useMemo(() => [...new Set(todas.map((e) => e.area).filter(Boolean))].sort(), [todas]);
   const formatos = useMemo(() => [...new Set(todas.map((e) => e.formato_codigo).filter(Boolean))].sort(), [todas]);
   // El filtro va por CÉDULA del evaluador, no por su correo: el correo es un
@@ -102,10 +101,9 @@ export default function PanelEvaluador() {
         <select style={{ width: 130 }} value={filtros.periodo} aria-label="Filtrar por período"
           onChange={(e) => aplicarFiltros({ ...filtros, periodo: e.target.value })}>
           <option value="">Todo período</option>
-          {periodos.map((p) => {
-            const [anio, np] = p.split('|');
-            return <option key={p} value={p}>{etiquetaPeriodo(anio, np, frecuencia)}</option>;
-          })}
+          {periodos.map(([valor, etiqueta]) => (
+            <option key={valor} value={valor}>{etiqueta}</option>
+          ))}
         </select>
         <select style={{ width: 170 }} value={filtros.area} aria-label="Filtrar por área"
           onChange={(e) => aplicarFiltros({ ...filtros, area: e.target.value })}>
@@ -143,7 +141,7 @@ export default function PanelEvaluador() {
           <tbody>
             {visibles.map((e) => (
               <tr key={e.id} className="clicable" onClick={() => nav(`/evaluaciones/${e.id}`)}>
-                <td>{etiquetaPeriodo(e.anio, e.numero_periodo, frecuencia)}</td>
+                <td>{etiquetaDesdeSnapshot(e)}</td>
                 <td><strong>{e.nombre_colaborador}</strong></td>
                 <td>{e.cargo} · {e.area}</td>
                 <td>{e.formato_codigo}</td>
@@ -160,14 +158,14 @@ export default function PanelEvaluador() {
                   )}</td>
                 {(u.rol === 'administrador' || u.rol === 'superadministrador') && (
                   <td>
-                    {/* DEUDA: la 'Q' del nombre del archivo está cableada, así que
-                        un ciclo mensual se descarga como 2025Q7_Nombre.pdf — el
-                        mismo defecto ya corregido en el XLSX. No se arregla aquí a
-                        propósito: este commit es un renombrado de identificadores y
-                        no puede mover nada visible, y el nombre del archivo lo es. */}
+                    {/* El nombre del archivo usa la etiqueta real del período.
+                        Antes llevaba la 'Q' cableada, así que un ciclo mensual se
+                        descargaba como 2025Q7_Nombre.pdf — mismo defecto que ya
+                        se había corregido en el XLSX y en el PDF del backend. */}
                     <button className="boton secundario" style={{ padding: '4px 10px', fontSize: 12 }}
                       disabled={descargando === e.id}
-                      onClick={(ev) => descargarPdf(ev, e.id, `${e.anio}Q${e.numero_periodo}_${e.nombre_colaborador.replace(/\s+/g, '_')}`)}>
+                      onClick={(ev) => descargarPdf(ev, e.id,
+                        `${etiquetaDesdeSnapshot(e)}_${e.nombre_colaborador.replace(/\s+/g, '_')}`)}>
                       {descargando === e.id ? '…' : 'PDF'}
                     </button>
                   </td>

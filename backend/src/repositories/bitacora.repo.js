@@ -19,9 +19,16 @@ module.exports = {
     params.push(limit, offset);
     const { rows } = await db.query(
       `SELECT b.id, b.creado_en, b.usuario, b.accion, b.detalle, b.evaluacion_id,
-              e.nombre_colaborador, e.anio, e.numero_periodo
+              e.nombre_colaborador, e.anio, e.numero_periodo,
+              -- Frecuencia SNAPSHOTEADA del período, para que la auditoría
+              -- etiquete cada entrada con la nomenclatura que ese período tenía
+              -- y no con la vigente hoy. LEFT JOIN como el de evaluaciones: hay
+              -- entradas de bitácora sin evaluación asociada (cerrar_periodo,
+              -- sincronizar, asignar_evaluador...).
+              p.frecuencia
          FROM bitacora b
          LEFT JOIN evaluaciones e ON e.id = b.evaluacion_id
+         LEFT JOIN config_periodo p ON p.id = e.periodo_id
          ${where}
         ORDER BY b.creado_en DESC
         LIMIT $${params.length - 1} OFFSET $${params.length}`, params);

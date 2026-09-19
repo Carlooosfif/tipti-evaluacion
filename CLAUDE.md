@@ -249,11 +249,18 @@ asignarlo, y que la pantalla de Asignaciones dejara de esconder (con un
 propósito y no lleva `ON DELETE` explícito: el default `NO ACTION` ya impide
 borrar un formato en uso.
 
-**Deuda conocida en el frontend:** `Auditoria.jsx` y `FormularioEvaluacion.jsx`
-etiquetan períodos históricos con `configEmpresa().frecuencia_evaluacion` (la
-vigente). Es el mismo error que ya se corrigió en `reportes.service.js`, pero
-del lado del cliente: la API no les entrega hoy la frecuencia del período. Se
-cierra exponiendo `frecuencia` en las respuestas de bitácora y de evaluación.
+**Deuda de frontend: cerrada.** El patrón snapshot aplicado a la nomenclatura
+ya alcanza también al cliente. `evaluaciones` y `bitacora` exponen la
+`frecuencia` snapshoteada del período (un `JOIN` a `config_periodo` en cada
+repositorio), y el espejo `frontend/src/periodos.js` gana
+`etiquetaDesdeSnapshot()`, gemelo del de `periodo.util.js`. Ninguna pantalla
+etiqueta ya el pasado con `configEmpresa().frecuencia_evaluacion`, y se
+quitaron las dos `Q` cableadas que quedaban (nombre del PDF en
+`PanelEvaluador.jsx`, respaldo del gráfico en `Dashboard.jsx`).
+
+**Regla práctica al escribir una pantalla nueva:** si muestra algo que ya
+ocurrió, la frecuencia sale del registro; `configEmpresa()` solo sirve para
+construir selectores de períodos *futuros*, como el de Reportes.
 
 Verificación completa por rol: **hecha**, contra la API real. El RBAC pasó
 entero (aislamiento del evaluador sin fugas, 21 endpoints de escritura cerrados
@@ -301,11 +308,13 @@ sigue siendo la etiqueta buena — el renombrado es de identificadores y no movi
 nada de lo que el usuario ve. Hay un test que fija `Q1..Q4` por si alguien toma
 el prefijo por parte de esta deuda.
 
-**Deuda menor destapada al renombrar:** el nombre del PDF que descarga
-`PanelEvaluador.jsx` y el respaldo del gráfico de `Dashboard.jsx` llevan la `Q`
-cableada (un ciclo mensual se bajaría como `2025Q7_Nombre.pdf`). Es el mismo
-defecto ya corregido en el XLSX. Va con la deuda de frecuencia del frontend, en
-un commit que sí puede cambiar lo visible.
+**Cuidado al levantar el entorno de desarrollo:** `db/seed/seed.py` empieza con
+un `DELETE FROM` de **todas** las tablas (y desactiva temporalmente el trigger
+append-only de la bitácora para poder vaciarla). El servicio `seed` corre en
+cada `docker compose --profile dev up -d`, así que **cualquier `up -d` con el
+perfil `dev` borra los datos de muestra**, no solo el `--build`. Para recargar
+solo un servicio sin perder el estado: `docker compose up -d backend` (sin
+`--profile dev`). En producción no aplica: sin el perfil, `seed` no se levanta.
 
 **Pendiente inmediato:** Fase 5 de empaquetado (asistente de primer arranque y
 documentación de despliegue).

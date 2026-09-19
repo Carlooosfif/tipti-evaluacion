@@ -194,9 +194,31 @@ tr.clicable:hover { background: var(--naranja-suave); cursor: pointer; }
              gap: 10px; margin-bottom: 10px; }
 .etiqueta { font-size: 12px; font-weight: 700; color: var(--gris); display: block;
             margin-bottom: 3px; }
-.aviso { padding: 10px 14px; border-radius: 9px; font-size: 14px; margin: 10px 0; }
-.aviso.error { background: var(--rojo-suave); color: var(--rojo); }
-.aviso.ok    { background: var(--verde-suave); color: var(--verde); }
+.aviso { padding: 10px 14px; border-radius: 9px; font-size: 14px; margin: 10px 0;
+         /* Neutro por defecto: un .aviso sin modificador se seguía viendo como
+            texto suelto, sin nada que lo distinguiera del resto de la tarjeta. */
+         background: var(--fondo); border: 1px solid var(--linea); }
+.aviso.error { background: var(--rojo-suave); color: var(--rojo); border-color: transparent; }
+.aviso.ok    { background: var(--verde-suave); color: var(--verde); border-color: transparent; }
+
+/* Sugerencias de búsqueda (Reportes: colaborador por nombre o cédula). Flotan
+   sobre el contenido siguiente para no empujar el formulario al escribir. */
+.sugerencias {
+  position: absolute; z-index: 20; left: 0; right: 0; margin: 4px 0 0; padding: 4px;
+  list-style: none; background: var(--blanco); border: 1px solid var(--linea);
+  border-radius: 9px; box-shadow: 0 8px 20px rgba(0, 0, 0, .10);
+  max-height: 290px; overflow-y: auto;
+}
+.sugerencias li { margin: 0; }
+.sugerencias button {
+  display: block; width: 100%; text-align: left; border: 0; background: none;
+  padding: 7px 10px; border-radius: 6px; cursor: pointer; font: inherit;
+}
+.sugerencias button:hover, .sugerencias button:focus-visible {
+  background: var(--naranja-suave); outline: none;
+}
+.sugerencias button strong { display: block; font-size: 13.5px; }
+.sugerencias button span { display: block; font-size: 12px; color: var(--gris); }
 .grid-2 { display: grid; grid-template-columns: 1fr 340px; gap: 18px; align-items: start; }
 @media (max-width: 860px) { .grid-2 { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .barra > div { transition: none; } }

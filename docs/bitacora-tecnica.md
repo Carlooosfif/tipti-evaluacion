@@ -268,3 +268,68 @@ todos internos y desplegarse juntos. Obliga a reconstruir con -v.
   por diseño.
 - Regresión por rol: 42/42 · flujo end-to-end completo en verde.
 
+## 2026-09-19 — H8: corrección de evaluaciones tras el cierre del período
+**Commit:** <hash>  **Sección del documento:** 7.1 (diseño), 7.5 (implicaciones éticas), 7.3 (pruebas)
+
+### Problema
+Ni reabrir ni guardarParcial miraban el estado del período: una evaluación de un
+período cerrado se reabría y se reescribía sin dejar constancia. No era un bug,
+era una decisión de diseño nunca tomada, sobre el argumento central del proyecto.
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Postura | Permitir la corrección, pero auditada y marcada | Los reclamos formales llegan tarde; prohibir dejaría sin salida un caso legítimo |
+| Disparador de la marca | Sello sobre la evaluación al cerrar (cerrada_en, puntaje_al_cierre), no lectura del estado del período al editar | periodo.estado es mutable por el propio corrector; un predicado de integridad no puede apoyarse en algo que el sujeto de la restricción puede cambiar |
+| Re-cierre | El sello no se reescribe (cerrada_en IS NULL como condición) | Sin eso, volver a cerrar sobrescribiría puntaje_al_cierre con el valor corregido: la forma de hacer desaparecer la prueba |
+| Qué se sella | Solo las que estaban en estado lista | Una evaluación sin terminar nunca produjo un resultado oficial; completarla después es completarla, no reescribir el pasado. Marcarla sería una acusación falsa contra el evaluador |
+| Visibilidad | Aviso en la cabecera del PDF, antes de cualquier puntaje, con puntaje al cierre, actual, fecha, autor y motivo | Quien tenga una copia firmada del original debe verlo de un vistazo. El color de advertencia no se deriva del color de marca: es una advertencia, no decoración |
+| Integridad | Tres CHECK en base, verificados con UPDATE directos en psql | Estados inválidos estructuralmente imposibles |
+| Analítica | El punto entra en el histórico y viaja marcado; no se añade como feature del modelo | Excluirlo distorsionaría la tendencia en silencio; cambiar el vector de entrada del clasificador es otra decisión |
+
+### Alternativas descartadas
+- **Prohibir la corrección (postura A)**: contradice la decisión tomada en H5,
+  donde se rechazó el mismo razonamiento para el cierre de período. El sistema
+  diría dos cosas incompatibles sin criterio que las una. El principio del
+  proyecto no es "lo cerrado es inmutable" sino "la irreversibilidad no es
+  integridad; la trazabilidad sí".
+- **Permitir sin distinción (lo vigente)**: el PDF es un documento firmable. Si
+  se imprime, se firma y luego se corrige, el PDF nuevo es indistinguible del
+  firmado. No es una laguna de auditoría, es un documento que miente.
+- **Definir la corrección por el estado actual del período**: evadible por el
+  segundo camino que H5 abrió — reabrir el período, editar por la vía normal,
+  volver a cerrar. Quedaría como la vía limpia para reescribir el pasado sin
+  marca, a un clic.
+
+### Contrapartidas asumidas
+Siete columnas nuevas y tres CHECK en evaluaciones; obliga a reconstruir con -v.
+No se agrupó nada más: las deudas pendientes se cierran con cambios de consulta
+y de render, no de tabla.
+
+### Hallazgos no buscados
+- **El generador de datos de muestra no sellaba nada**: creaba períodos cerrados
+  con INSERT directo sin pasar por cerrar(), dejando 1168 evaluaciones históricas
+  reescribibles sin marca. Habría invalidado cualquier demostración del
+  mecanismo. Corregido: 1168/1168 selladas.
+- **La flecha → salía como ! en el PDF**: Helvetica se codifica en WinAnsi y no
+  tiene ese glifo. Apareció porque la verificación extrae el texto real del PDF
+  en lugar de comprobar solo que se generó sin error.
+- **El re-sellado como vía de borrado de la prueba**, descrito arriba.
+
+### Nota de método
+El test central verifica una propiedad arquitectónica, no un resultado:
+`expect(sqlDe(client)).not.toMatch(/config_periodo/)` comprueba que el servicio
+no consulta el estado del período. Si alguien lo "arregla" leyéndolo, el test
+falla aunque el comportamiento observable siga siendo correcto, porque habría
+reintroducido la evadibilidad.
+
+### Verificación
+- npm test: 189/189 en 11 suites (eran 172) · npm run build: OK · pytest: 33/33
+- 15/15 comprobaciones end-to-end contra la API real, incluida la evasión por
+  reapertura de período y el intento de re-sellado.
+- Regresión sobre estado limpio: RBAC 42/42, etiquetas 11/11, integridad
+  H5-H11 11/11.
+- Los tres CHECK verificados con UPDATE directos en psql.
+
+### Resumen completo
+[pegar aquí el reporte tal cual]

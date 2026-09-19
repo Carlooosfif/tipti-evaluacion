@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { api, sesion } from '../api.js';
-import { configEmpresa } from '../empresa.js';
-import { etiquetaPeriodo } from '../periodos.js';
+import { etiquetaDesdeSnapshot } from '../periodos.js';
 
 // ============================================================================
 // Formulario de evaluación (RF-02)
@@ -99,7 +98,8 @@ export default function FormularioEvaluacion() {
         <h1 style={{ marginBottom: 2 }}>{ev.nombre_colaborador}</h1>
         <p style={{ color: 'var(--gris)', marginTop: 0 }}>
           {ev.cargo} · {ev.area} · {ev.formato_codigo} · Período{' '}
-          {etiquetaPeriodo(ev.anio, ev.numero_periodo, configEmpresa()?.frecuencia_evaluacion || 'trimestral')}{' '}
+          {/* Frecuencia snapshoteada de la evaluación, no la vigente. */}
+          {etiquetaDesdeSnapshot(ev)}{' '}
           <span className={`chip ${ev.estado}`}>{ev.estado.replace('_', ' ')}</span>
         </p>
 
