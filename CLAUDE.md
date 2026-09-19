@@ -1,0 +1,169 @@
+# Sistema de Evaluación de Desempeño
+
+Producto web configurable para la gestión de ciclos de evaluación de desempeño.
+Nació como solución a medida para Tipti S.A. (e-grocery ecuatoriano, ~292
+colaboradores) y fue generalizado a producto multiempresa: Tipti es el primer
+cliente configurado, no el límite del sistema.
+
+Es además el proyecto Capstone de Ingeniería de Software (UDLA), por lo que las
+decisiones de diseño deben ser explicables y defendibles ante un tribunal.
+
+---
+
+## Stack
+
+| Capa | Tecnología |
+|---|---|
+| Frontend | React (Vite), SPA |
+| Backend | Node.js / Express |
+| Microservicio analítico | Python / FastAPI + scikit-learn |
+| Base de datos | PostgreSQL |
+| Infraestructura | Docker Compose |
+| CI/CD | GitHub Actions (`.github/`) |
+| Autenticación | JWT + modelo Google OAuth 2.0 |
+| Exportación | exceljs (Excel), generación de PDF firmable |
+
+## Estructura
+
+```
+backend/src/{controllers,services,repositories,routes}
+frontend/src/{pages,components}
+analytics/            microservicio Python
+db/schema.sql         esquema
+db/seed/seed.py       datos iniciales
+docker-compose.yml
+```
+
+## Comandos
+
+```powershell
+# Levantar (sin cambios de esquema)
+docker compose --profile dev up -d
+
+# Reconstruir tras cambiar código de un servicio
+docker compose build backend frontend && docker compose --profile dev up -d
+
+# Reconstruir tras cambiar schema.sql o seed.py  (BORRA la base)
+docker compose --profile dev down -v && docker compose --profile dev up --build
+
+# Verificación obligatoria antes de cerrar cualquier tarea
+npm test          # backend  (46/46 al momento de escribir esto)
+npm run build     # frontend
+```
+
+**Regla:** si tocas `db/schema.sql` o `db/seed/seed.py`, avísalo explícitamente
+en el resumen final, porque obliga a reconstruir con `-v`.
+
+---
+
+## Decisiones de arquitectura (bloqueadas — no revertir sin discutirlo)
+
+**Motor de cálculo dirigido por metadatos.** La estructura de los formatos, las
+ponderaciones y las escalas viven en tablas de configuración, nunca en código.
+Agregar un formato nuevo es configuración, no un despliegue. Esto es un
+requerimiento no funcional del documento (RNF-04, mantenibilidad).
+
+**Patrón snapshot, aplicado de forma consistente.** Las evaluaciones
+snapshotean sus ponderaciones; los períodos snapshotean su frecuencia
+(`periodos_por_anio`); las exportaciones PDF/Excel snapshotean la marca de la
+empresa. Un cambio de configuración nunca debe alterar retroactivamente un
+resultado histórico.
+
+**Auditoría append-only forzada por la base de datos.** Tabla de bitácora con
+triggers que impiden UPDATE y DELETE. La integridad no depende de que el código
+se porte bien.
+
+**Separación de privilegios en PostgreSQL:** `app_rw` para el backend,
+`analytics_ro` para el microservicio analítico (solo lectura).
+
+**Estados inválidos estructuralmente imposibles.** Es la filosofía transversal
+del proyecto, y se expresa en varios lugares:
+- `colaboradores.rol` es NULLABLE: NULL significa "es solo data, no es usuario
+  del sistema". Distingue registros de colaborador de usuarios reales.
+- `evaluaciones.correo_evaluador_actual` es NOT NULL: no puede existir una
+  evaluación instanciada sin evaluador.
+- FK con `ON DELETE RESTRICT` para las asignaciones: no se puede apuntar a algo
+  inexistente ni borrar algo en uso.
+
+**Superadmin es un superset estricto de admin.** No se mantiene un rol paralelo:
+todo endpoint protegido con `soloAdmin` queda automáticamente disponible para
+superadministrador. Superadmin gestiona marca e identidad; admin gestiona la
+operación (ciclo, formatos, usuarios, asignaciones).
+
+**Una instalación por empresa**, no multi-tenancy. Decisión consciente por
+simplicidad y por alcance de Capstone.
+
+**DRY en la reasignación de evaluador.** La propagación vive en una única
+función, `evaluacionesRepo.propagarReasignacion()`, usada tanto por la
+sincronización automática (RF-03) como por la asignación manual del admin.
+Actualiza solo las evaluaciones del período activo e inserta en
+`historial_reasignacion`. No duplicar esta lógica en ningún camino nuevo.
+
+---
+
+## Reglas de dominio
+
+- La **cédula** es el identificador único del colaborador.
+- Un colaborador es **evaluable** solo si tiene formato válido **Y** evaluador
+  asignado. Quien no cumpla ambas queda excluido de la generación de período,
+  con aviso explícito — nunca con un fallo silencioso.
+- No puede existir más de una evaluación por colaborador en el mismo período.
+- Una evaluación marcada **"revisada y lista"** queda bloqueada para el
+  evaluador; solo el administrador puede reabrirla, con justificación en
+  bitácora.
+- Las evaluaciones **históricas conservan el evaluador que tenían al cerrarse**.
+  Una reasignación solo afecta al período activo.
+- El evaluador **solo ve sus propias asignaciones**. El filtrado se aplica en el
+  backend, nunca únicamente en la interfaz.
+- Nadie puede ser su propio evaluador.
+- La sección de "comportamientos" fue eliminada y consolidada en competencias,
+  tras validarlo con el cliente.
+
+## Componente analítico
+
+Clasificador Random Forest con corrección human-in-the-loop y weak labeling
+inicial. Features estadísticas: tau y p-value de Mann-Kendall, pendiente de
+regresión lineal, Z-score, varianza y declive acumulado.
+
+La analítica es **adaptativa a la frecuencia del ciclo**: el orden temporal usa
+`anio + (numero_periodo - 1) / periodos_por_anio`, tomando `periodos_por_anio`
+snapshoteado de cada período (soporta frecuencias mixtas entre años). Los
+mínimos de períodos varían por cadencia. Existe un test de no-regresión que
+compara el orden nuevo contra la fórmula trimestral vieja: **no debe romperse**.
+
+El módulo nunca decide sobre el desempeño de nadie; solo provee insumos
+analíticos para decisiones humanas.
+
+---
+
+## Convenciones de trabajo
+
+- **Leer antes de escribir.** Antes de modificar, revisar los archivos
+  relacionados y reutilizar el patrón que ya existe. El proyecto tiene
+  consistencia interna y hay que preservarla.
+- **Trabajar la tarea completa de una vez**, con un resumen al final: qué se
+  cambió, qué endpoints se crearon, qué decisiones se tomaron y por qué, si
+  pasaron tests y build, y si hace falta reconstruir con `-v`.
+- **Avisar en vez de obedecer ciegamente.** Si una instrucción tiene una
+  consecuencia no evidente (por ejemplo, cambiar un umbral que excluiría
+  registros que hoy sí se procesan), decirlo antes de aplicarla.
+- **Commitear al cerrar cada tarea verificada.** Mensajes descriptivos, sin
+  tildes en el mensaje de commit.
+- Interfaz y mensajes al usuario **en español**.
+
+## Estado actual
+
+Sistema funcionalmente completo. Último commit: Fase 4 — asignación de
+evaluadores por el admin (pantalla `Asignaciones.jsx` con vista por colaborador
+y por evaluador, asignación masiva transaccional con omitidos por motivo, aviso
+de colaboradores sin evaluador al activar un período).
+
+**Pendiente inmediato:** asignación de formato por el admin. Hoy
+`colaboradores.formato_codigo` viene heredado del diseño original del cliente,
+sin forma de que el admin lo asigne y sin integridad referencial. Debe
+convertirse en FK real a `formatos(codigo)`, NULLABLE y con `ON DELETE
+RESTRICT`, y unificarse con el evaluador en la pantalla de Asignaciones.
+
+**Después:** verificación completa por rol (superadmin, admin, evaluador,
+lectura) y Fase 5 de empaquetado (asistente de primer arranque y documentación
+de despliegue).
