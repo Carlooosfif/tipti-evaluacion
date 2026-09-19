@@ -92,6 +92,21 @@ del proyecto, y se expresa en varios lugares:
 - FK con `ON DELETE RESTRICT` para las asignaciones: no se puede apuntar a algo
   inexistente ni borrar algo en uso.
 
+**El token aporta identidad; la base aporta permisos.** `requireAuth` lee el rol
+y `activo_app` de la base en cada petición (caché de 15 s, invalidada al
+instante desde gestión de usuarios y sincronización) y sobrescriben lo que
+venga en el JWT. Antes el rol se leía del token: desactivar una cuenta la
+dejaba operando y escribiendo hasta 8 horas. `sesion.service.js` documenta la
+ventana real y de qué NO protege (cambios hechos directamente en psql).
+
+**El arranque falla antes que arrancar inseguro.** En producción, el proceso no
+levanta si `AUTH_MODE` no es `google`, si falta un secreto, si mide menos de 32
+caracteres o si conserva un valor de `.env.example` — con un mensaje que dice
+qué variable y por qué. El login simulado no existe fuera de desarrollo: la
+ruta ni se monta. Ver `config/validar.js`. El compose de desarrollo declara
+`NODE_ENV: development` explícitamente, porque la imagen trae `production`
+cableado en su Dockerfile (seguro por defecto).
+
 **Superadmin es un superset estricto de admin.** No se mantiene un rol paralelo:
 todo endpoint protegido con `soloAdmin` queda automáticamente disponible para
 superadministrador. Superadmin gestiona marca e identidad; admin gestiona la
@@ -197,6 +212,25 @@ vigente). Es el mismo error que ya se corrigió en `reportes.service.js`, pero
 del lado del cliente: la API no les entrega hoy la frecuencia del período. Se
 cierra exponiendo `frecuencia` en las respuestas de bitácora y de evaluación.
 
-**Pendiente inmediato:** verificación completa por rol (superadmin, admin,
-evaluador, lectura) y Fase 5 de empaquetado (asistente de primer arranque y
+Verificación completa por rol: **hecha**, contra la API real. El RBAC pasó
+entero (aislamiento del evaluador sin fugas, 21 endpoints de escritura cerrados
+a `lectura`, superset de superadmin confirmado) y destapó que el problema no
+estaba en la lógica de permisos sino en la **frontera**. Los críticos (H1-H4,
+H12) están cerrados; quedan abiertos, por orden de importancia:
+
+- **H5** — cerrar un período es irreversible y no avisa de las evaluaciones
+  pendientes (se cerró uno con 292 sin terminar y no se pudo reactivar).
+- **H6** — cambiar el correo de un usuario le quita el acceso a sus
+  evaluaciones asignadas (50 perdidas en la prueba): `correo_evaluador_actual`
+  sigue apuntando al anterior.
+- **H7** — la pantalla de Usuarios reasigna evaluador **sin** pasar por
+  `propagarReasignacion()` ni dejar `historial_reasignacion`, lo que contradice
+  la decisión DRY de más arriba.
+- **H8** — una evaluación de un período cerrado se puede reabrir y reescribir.
+  Hay que decidirlo explícitamente, no dejarlo indefinido.
+- **H9/H10** — reglas distintas sobre quién puede ser evaluador entre Usuarios
+  y Asignaciones; y el dominio de correo al crear usuarios sale de una variable
+  de entorno en vez de `config_empresa.dominio_correo` (rompe multiempresa).
+
+**Pendiente inmediato:** Fase 5 de empaquetado (asistente de primer arranque y
 documentación de despliegue).

@@ -4,6 +4,7 @@
 const { Router } = require('express');
 const { requireAuth } = require('../middleware/auth');
 const { requireRole } = require('../middleware/rbac');
+const { NODE_ENV, esProduccion, AUTH_MODE } = require('../config/env');
 
 const auth = require('../controllers/auth.controller');
 const colaboradores = require('../controllers/colaboradores.controller');
@@ -31,9 +32,22 @@ const adminOLectura = [requireAuth, requireRole('administrador', 'superadministr
 const soloSuperAdmin = [requireAuth, requireRole('superadministrador')];
 
 // --- Autenticación ---
-router.post('/auth/dev-login', auth.devLogin);
+// H1: el login simulado NO EXISTE en producción — la ruta ni siquiera se
+// monta, así que responde 404. Se prefiere a un 403: una puerta cerrada sigue
+// siendo una puerta, y su sola presencia anuncia que el modo existe. El
+// arranque además aborta si alguien despliega con AUTH_MODE≠google (ver
+// config/validar.js), de modo que esta condición es la segunda línea, no la
+// primera.
+if (!esProduccion && AUTH_MODE === 'dev') {
+  router.post('/auth/dev-login', auth.devLogin);
+}
 router.post('/auth/google', auth.googleLogin);
 router.get('/auth/me', requireAuth, auth.me);
+
+// H2: el diagnóstico que antes publicaba /api/health sin token. Saber en qué
+// modo de autenticación corre el sistema es información de administración.
+router.get('/health/detalle', ...soloAdmin, (_req, res) =>
+  res.json({ ok: true, servicio: 'backend', env: NODE_ENV, auth: AUTH_MODE }));
 
 // --- Configuración de empresa: GET es PÚBLICO (sin requireAuth) porque el
 // login la necesita antes de autenticar — solo expone marca (nombre/color/

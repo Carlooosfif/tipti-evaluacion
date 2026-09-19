@@ -49,11 +49,22 @@ services:
   backend:
     build: ./backend
     environment:
+      # NODE_ENV=development EXPLÍCITO: la imagen trae NODE_ENV=production
+      # cableado en su Dockerfile (seguro por defecto — quien la ejecute sin
+      # este compose obtiene las exigencias estrictas de config/validar.js:
+      # OAuth obligatorio, secretos propios, CORS declarado). Este compose es
+      # el de DESARROLLO, así que lo declara y por eso aquí siguen valiendo los
+      # valores *_dev de abajo y el login simulado.
+      #
+      # Para desplegar de verdad: NO uses este archivo tal cual. Quita esta
+      # línea, define los secretos reales (ver .env.example) y AUTH_MODE=google.
+      NODE_ENV: development
       DATABASE_URL: postgresql://app_rw:${APP_RW_PASSWORD:-app_rw_dev}@db:5432/tipti_eval
       ANALYTICS_URL: http://analytics:8000
       SERVICE_TOKEN: ${SERVICE_TOKEN:-dev-service-token}
       JWT_SECRET: ${JWT_SECRET:-dev-secret-cambiar-en-produccion}
       AUTH_MODE: ${AUTH_MODE:-dev}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
       FUENTE_CORPORATIVA_PATH: /fuente/fuente_corporativa.json
     volumes:
       - ./db/fuente:/fuente:ro   # fuente corporativa simulada (RF-03, dev)

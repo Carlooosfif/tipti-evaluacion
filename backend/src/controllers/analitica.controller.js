@@ -6,10 +6,14 @@
 // registra en bitácora las operaciones sensibles (entrenar, corregir).
 // ============================================================================
 const db = require('../config/db');
-const { ANALYTICS_URL } = require('../config/env');
+const { ANALYTICS_URL, SERVICE_TOKEN } = require('../config/env');
 const { AppError } = require('../middleware/error');
 
-const TOKEN = process.env.SERVICE_TOKEN || 'dev-service-token';
+// H3: antes se leía aquí con su propio valor por defecto
+// (`process.env.SERVICE_TOKEN || 'dev-service-token'`), fuera de config/env.js
+// y por tanto fuera del alcance de la validación de arranque. Ahora es un
+// secreto más: en producción, sin él el backend no levanta.
+const TOKEN = SERVICE_TOKEN;
 
 async function llamar(metodo, ruta, body) {
   let resp;

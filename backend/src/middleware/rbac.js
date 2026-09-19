@@ -5,6 +5,10 @@
 // IMPORTANTE: este middleware autoriza el ACCESO al endpoint; el filtrado de
 // FILAS (qué evaluaciones ve cada evaluador) se aplica en los repositorios
 // con cláusulas WHERE por correo autenticado — nunca en el frontend (RNF-01).
+//
+// `req.user.rol` llega ya resuelto CONTRA LA BASE por requireAuth (H4), no
+// leído del token: por eso degradar un rol surte efecto en la petición
+// siguiente en vez de esperar a que expire la sesión.
 // ============================================================================
 const { AppError } = require('./error');
 

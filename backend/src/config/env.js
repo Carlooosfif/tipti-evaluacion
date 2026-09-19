@@ -4,22 +4,50 @@
 // Toda variable de entorno se lee UNA sola vez aquí. El resto del código
 // importa este módulo; así los valores por defecto de desarrollo quedan
 // documentados en un único lugar y Docker Compose los sobreescribe.
+//
+// SEGURIDAD (H1/H3): los valores por defecto de abajo son EXCLUSIVAMENTE para
+// desarrollo. En producción, validarConfiguracion() los rechaza y el proceso
+// aborta antes de escuchar en el puerto — ver validar.js, que explica por qué
+// se prefiere un arranque fallido a uno abierto.
 // ============================================================================
 require('dotenv').config();
+const { validarConfiguracion, explicarErrores } = require('./validar');
+
+const NODE_ENV = process.env.NODE_ENV || 'development';
+const esProduccion = NODE_ENV === 'production';
+
+// La validación corre AL IMPORTAR el módulo: cualquier ruta de arranque que
+// toque la configuración (incluido un require suelto) falla igual de pronto.
+const errores = validarConfiguracion(process.env);
+if (errores.length) {
+  console.error(explicarErrores(errores));
+  throw new Error(`Configuración insegura: ${errores.map((e) => e.variable).join(', ')}`);
+}
+
+// En producción nunca se llega aquí con el valor de desarrollo (lo impide la
+// validación de arriba); el `||` solo cubre el arranque local.
+const soloDesarrollo = (valor, porDefecto) => valor || (esProduccion ? undefined : porDefecto);
 
 module.exports = {
   PORT: parseInt(process.env.PORT || '4000', 10),
-  NODE_ENV: process.env.NODE_ENV || 'development',
+  NODE_ENV,
+  esProduccion,
 
   // Conexión como app_rw: el backend NUNCA usa el superusuario.
-  DATABASE_URL:
-    process.env.DATABASE_URL ||
-    'postgresql://app_rw:app_rw_dev@127.0.0.1:5432/tipti_eval',
+  DATABASE_URL: soloDesarrollo(process.env.DATABASE_URL,
+    'postgresql://app_rw:app_rw_dev@127.0.0.1:5432/tipti_eval'),
 
   // JWT de sesión propia (el token de Google solo se usa para autenticar;
-  // la sesión del sistema es un JWT firmado por el backend).
-  JWT_SECRET: process.env.JWT_SECRET || 'dev-secret-cambiar-en-produccion',
+  // la sesión del sistema es un JWT firmado por el backend). SIN valor por
+  // defecto en producción: un secreto de firma conocido equivale a no tener
+  // autenticación.
+  JWT_SECRET: soloDesarrollo(process.env.JWT_SECRET, 'dev-secret-solo-para-desarrollo-local'),
   JWT_EXPIRES: process.env.JWT_EXPIRES || '8h',
+
+  // Token de servicio backend -> microservicio analítico. Antes vivía suelto
+  // en analitica.controller.js con su propio valor por defecto; ahora se lee
+  // aquí como el resto, para que la validación de arranque lo alcance.
+  SERVICE_TOKEN: soloDesarrollo(process.env.SERVICE_TOKEN, 'dev-service-token'),
 
   // Autenticación: en desarrollo se habilita el login simulado por rol.
   // En producción AUTH_MODE=google exige OAuth 2.0 contra el dominio de
@@ -29,6 +57,19 @@ module.exports = {
   AUTH_MODE: process.env.AUTH_MODE || 'dev',
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || '',
   GOOGLE_ALLOWED_DOMAIN: process.env.GOOGLE_ALLOWED_DOMAIN || 'tipti.market',
+
+  // H12 — CORS por lista blanca. En producción es obligatoria (la validación
+  // aborta si falta); en desarrollo, vacío = reflejar cualquier origen.
+  CORS_ORIGINS: (process.env.CORS_ORIGINS || '')
+    .split(',').map((o) => o.trim()).filter(Boolean),
+
+  // H12 — límite de intentos de autenticación por IP.
+  LOGIN_MAX_INTENTOS: parseInt(process.env.LOGIN_MAX_INTENTOS || '10', 10),
+  LOGIN_VENTANA_MINUTOS: parseInt(process.env.LOGIN_VENTANA_MINUTOS || '15', 10),
+
+  // H4 — vigencia de la caché de autorización, en segundos. Ver
+  // services/sesion.service.js, que documenta qué protege y qué no.
+  SESION_CACHE_SEGUNDOS: parseInt(process.env.SESION_CACHE_SEGUNDOS || '15', 10),
 
   // URL del microservicio analítico (Fase 5)
   ANALYTICS_URL: process.env.ANALYTICS_URL || 'http://127.0.0.1:8000',

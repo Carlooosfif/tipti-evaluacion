@@ -21,6 +21,7 @@ const db = require('../config/db');
 const { AppError } = require('../middleware/error');
 const { GOOGLE_ALLOWED_DOMAIN } = require('../config/env');
 const repo = require('../repositories/colaboradores.repo');
+const sesion = require('./sesion.service');
 
 const ROLES_GESTIONABLES = ['evaluador', 'lectura'];
 const ROLES_PROTEGIDOS = ['administrador', 'superadministrador'];
@@ -145,6 +146,12 @@ module.exports = {
 
     try {
       const actualizado = await repo.actualizar(cedula, cambios);
+      // H4: tira la caché de autorización de esta cuenta. Cubre los TRES
+      // campos que deciden acceso, no solo el rol: `activo_app` (más abajo),
+      // `rol`, y también `correo` — el correo identifica al evaluador en el
+      // filtrado de filas, así que una sesión viva debe dejar de usar el
+      // anterior de inmediato. Sin esto, el cambio tardaría hasta el TTL.
+      sesion.invalidar(cedula);
       await bitacora(admin, 'editar_usuario', { cedula, cambios });
       return actualizado;
     } catch (e) {
@@ -161,6 +168,9 @@ module.exports = {
       throw new AppError(403, 'Esta cuenta no se gestiona desde esta pantalla');
     }
     const actualizado = await repo.cambiarEstado(cedula, activo);
+    // H4: desactivar debe dejar INÚTIL el token ya emitido en la siguiente
+    // petición, no cuando caduque la caché ni cuando expire el JWT.
+    sesion.invalidar(cedula);
     await bitacora(admin, activo ? 'activar_usuario' : 'desactivar_usuario',
       { cedula, correo: actual.correo });
     return actualizado;

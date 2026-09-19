@@ -39,6 +39,7 @@ const db = require('../config/db');
 const { AppError } = require('../middleware/error');
 const correo = require('./correo.service');
 const evaluacionesRepo = require('../repositories/evaluaciones.repo');
+const sesion = require('./sesion.service');
 const { combinarFuenteConLocal, normalizarParaAlta } = require('../utils/sincronizacion.util');
 
 function leerFuente() {
@@ -102,6 +103,7 @@ module.exports = {
           await client.query(
             `UPDATE colaboradores SET activo_app=FALSE, sincronizado_en=now()
               WHERE cedula=$1`, [f.cedula]);
+          sesion.invalidar(f.cedula);   // H4: corta la sesión viva de quien causa baja
           resumen.bajas += 1;
           eventos.push({ tipo: 'baja', cedula: f.cedula });
           continue;
@@ -124,6 +126,8 @@ module.exports = {
           [f.cedula, valores.nombre_completo, valores.correo, valores.cargo, valores.area,
            valores.nivel, valores.region, valores.ciudad, valores.jefe_reporte,
            valores.correo_evaluador, valores.formato_codigo, valores.rol]);
+        // H4: la fuente puede cambiar `rol` y `correo`, que deciden acceso.
+        sesion.invalidar(f.cedula);
         resumen.modificados += 1;
         if (conservados.length) resumen.campos_conservados += conservados.length;
 
@@ -163,6 +167,7 @@ module.exports = {
           await client.query(
             `UPDATE colaboradores SET activo_app=FALSE, sincronizado_en=now()
               WHERE cedula=$1`, [r.cedula]);
+          sesion.invalidar(r.cedula);   // H4
           resumen.bajas += 1;
           eventos.push({ tipo: 'baja_implicita', cedula: r.cedula });
         }

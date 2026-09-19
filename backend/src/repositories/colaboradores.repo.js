@@ -30,6 +30,21 @@ module.exports = {
     return rows[0] || null;
   },
 
+  // Estado de autorización VIVO de una cuenta (H4). Lo consulta el middleware
+  // de autenticación en cada petición, a través de sesion.service.js.
+  //
+  // Busca por CEDULA y no por correo por dos razones: es la CLAVE PRIMARIA
+  // (lookup por índice primario, que es lo que permite hacer esto en cada
+  // petición sin coste apreciable), y el correo puede cambiar — un token
+  // emitido antes del cambio traería el anterior y no encontraría la fila.
+  // Selecciona solo lo que decide permisos, nada más.
+  estadoAutorizacion: async (cedula) => {
+    const { rows } = await db.query(
+      `SELECT cedula, correo, nombre_completo, rol, activo_app
+         FROM colaboradores WHERE cedula = $1`, [cedula]);
+    return rows[0] || null;
+  },
+
   // Fila completa (incluye rol/origen/activo_app): la usa la gestión de
   // usuarios para decidir permisos (nunca tocar a un 'administrador').
   porCedula: async (cedula) => {

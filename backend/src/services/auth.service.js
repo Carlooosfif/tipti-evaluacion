@@ -18,7 +18,8 @@
 // En ambos casos el ROL sale de la base de datos, jamás del cliente.
 // ============================================================================
 const jwt = require('jsonwebtoken');
-const { JWT_SECRET, JWT_EXPIRES, AUTH_MODE, GOOGLE_ALLOWED_DOMAIN } = require('../config/env');
+const { JWT_SECRET, JWT_EXPIRES, AUTH_MODE, GOOGLE_ALLOWED_DOMAIN,
+        esProduccion } = require('../config/env');
 const { AppError } = require('../middleware/error');
 const colaboradoresRepo = require('../repositories/colaboradores.repo');
 const empresaRepo = require('../repositories/empresa.repo');
@@ -36,7 +37,10 @@ function emitirSesion(colab) {
 
 module.exports = {
   devLogin: async (correo) => {
-    if (AUTH_MODE !== 'dev') {
+    // Defensa en profundidad: en producción esta ruta ni se monta (404, ver
+    // routes/index.js) y el arranque aborta si AUTH_MODE≠google (validar.js).
+    // Esta comprobación cubre el caso de invocar el service directamente.
+    if (AUTH_MODE !== 'dev' || esProduccion) {
       throw new AppError(403, 'Login simulado deshabilitado: use OAuth 2.0');
     }
     if (!correo) throw new AppError(400, 'Debe indicar un correo');
