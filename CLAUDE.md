@@ -69,6 +69,13 @@ snapshotean sus ponderaciones; los períodos snapshotean su frecuencia
 empresa. Un cambio de configuración nunca debe alterar retroactivamente un
 resultado histórico.
 
+El patrón alcanza también a la **nomenclatura**: un período se etiqueta con la
+frecuencia que él snapshoteó, leída de `config_periodo` vía `periodo_id`, nunca
+con la vigente en `config_empresa`. La regla vive en
+`periodo.util.js::etiquetaDesdeSnapshot()`. Regla práctica al escribir código
+nuevo: **describir el pasado se hace con el snapshot; decidir sobre el presente
+o crear algo nuevo, con la configuración vigente.**
+
 **Auditoría append-only forzada por la base de datos.** Tabla de bitácora con
 triggers que impiden UPDATE y DELETE. La integridad no depende de que el código
 se porte bien.
@@ -184,10 +191,11 @@ asignarlo, y que la pantalla de Asignaciones dejara de esconder (con un
 propósito y no lleva `ON DELETE` explícito: el default `NO ACTION` ya impide
 borrar un formato en uso.
 
-**Deuda conocida:** `reportes.service.js` etiqueta el período del PDF y del
-XLSX con la frecuencia *vigente* de la empresa en vez de la *snapshoteada* del
-período (líneas ~120 y ~270). Contradice el patrón snapshot; conviene cerrarlo
-antes de la defensa.
+**Deuda conocida en el frontend:** `Auditoria.jsx` y `FormularioEvaluacion.jsx`
+etiquetan períodos históricos con `configEmpresa().frecuencia_evaluacion` (la
+vigente). Es el mismo error que ya se corrigió en `reportes.service.js`, pero
+del lado del cliente: la API no les entrega hoy la frecuencia del período. Se
+cierra exponiendo `frecuencia` en las respuestas de bitácora y de evaluación.
 
 **Pendiente inmediato:** verificación completa por rol (superadmin, admin,
 evaluador, lectura) y Fase 5 de empaquetado (asistente de primer arranque y

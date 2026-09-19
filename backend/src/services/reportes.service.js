@@ -15,7 +15,7 @@ const db = require('../config/db');
 const { AppError } = require('../middleware/error');
 const configRepo = require('../repositories/config.repo');
 const empresaRepo = require('../repositories/empresa.repo');
-const { etiquetaPeriodo } = require('../utils/periodo.util');
+const { etiquetaDesdeSnapshot } = require('../utils/periodo.util');
 
 // Valores de respaldo si config_empresa llegara vacía (no debería pasar tras
 // el seed) — Fase 1 de generalización: el color y el nombre reales salen de
@@ -35,7 +35,16 @@ function tonoSuave(hex, factor = 0.88) {
 }
 
 async function datosEvaluacion(id) {
-  const { rows } = await db.query('SELECT * FROM evaluaciones WHERE id=$1', [id]);
+  // La frecuencia sale de config_periodo (SNAPSHOT del período), no de la
+  // configuración vigente de la empresa: el reporte de un período viejo debe
+  // conservar su propia nomenclatura aunque la empresa haya cambiado de
+  // cadencia después. periodo_id es NOT NULL con FK, así que el JOIN siempre
+  // resuelve.
+  const { rows } = await db.query(
+    `SELECT e.*, p.frecuencia, p.periodos_por_anio
+       FROM evaluaciones e
+       JOIN config_periodo p ON p.id = e.periodo_id
+      WHERE e.id=$1`, [id]);
   if (!rows.length) throw new AppError(404, 'Evaluación no encontrada');
   const ev = rows[0];
   const [o, c, escala_referencia] = await Promise.all([
@@ -114,10 +123,12 @@ module.exports = {
     const nombreSistema = empresaCfg?.nombre_sistema || 'Evaluación de Desempeño';
     const color = empresaCfg?.color_primario || NARANJA;
     const colorSuave = tonoSuave(color);
-    // evaluaciones.trimestre guarda el numero_periodo (ver schema.sql); la
-    // frecuencia vigente de la empresa da el formato correcto de etiqueta
-    // (Q3, M07, S1...) incluso para ciclos no trimestrales.
-    const etiquetaPer = etiquetaPeriodo(ev.anio, ev.trimestre, empresaCfg?.frecuencia_evaluacion || 'trimestral');
+    // evaluaciones.trimestre guarda el numero_periodo (ver schema.sql) y la
+    // frecuencia viene SNAPSHOTEADA del período (datosEvaluacion hace el JOIN),
+    // no de la configuración vigente: así un PDF de un período viejo conserva
+    // su nomenclatura original (Q3, M07, S1...) aunque la empresa haya cambiado
+    // de cadencia — patrón snapshot, igual que los pesos de la evaluación.
+    const etiquetaPer = etiquetaDesdeSnapshot(ev);
 
     const doc = new PDFDocument({ size: 'A4', margin: 46 });
     res.setHeader('Content-Type', 'application/pdf');
@@ -267,7 +278,16 @@ module.exports = {
     const nombreEmpresa = empresaCfg?.nombre_empresa || 'Tipti S.A.';
     const nombreSistema = empresaCfg?.nombre_sistema || 'Evaluación de Desempeño';
     const colorArgb = `FF${(empresaCfg?.color_primario || NARANJA).replace('#', '').toUpperCase()}`;
-    const etiquetaPer = etiquetaPeriodo(anio, trimestre, empresaCfg?.frecuencia_evaluacion || 'trimestral');
+    // Frecuencia SNAPSHOTEADA del período, no la vigente de la empresa (mismo
+    // motivo que en el PDF). Aquí el período llega por (anio, numero_periodo)
+    // en vez de por id, pero config_periodo tiene UNIQUE (anio, numero_periodo),
+    // así que la resolución es igual de determinista.
+    const { rows: periodoRows } = await db.query(
+      `SELECT anio, numero_periodo, frecuencia FROM config_periodo
+        WHERE anio=$1 AND numero_periodo=$2`, [anio, trimestre]);
+    const etiquetaPer = etiquetaDesdeSnapshot(
+      periodoRows[0] || { anio, trimestre },
+      empresaCfg?.frecuencia_evaluacion);
     const cond = ['e.anio=$1', 'e.trimestre=$2', 'c.activo_app']; // excluye inactivos (RF-06)
     const params = [anio, trimestre];
     if (area)      { params.push(area);      cond.push(`e.area = $${params.length}`); }
@@ -327,7 +347,11 @@ module.exports = {
 
     for (const r of rows) {
       const row = ws.addRow({
-        periodo: `${r.anio}-Q${r.trimestre}`,
+        // Reutiliza la etiqueta ya resuelta desde el snapshot: el consolidado
+        // es de UN solo período (filtra por anio + numero_periodo), así que
+        // todas las filas comparten la misma. Antes esto tenía el prefijo
+        // '-Q' CABLEADO, que etiquetaba un ciclo mensual como '2025-Q7'.
+        periodo: etiquetaPer,
         colaborador: r.nombre_colaborador,
         cedula: r.cedula,
         cargo: r.cargo,

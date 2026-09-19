@@ -18,6 +18,12 @@ const PERIODOS_POR_ANIO = {
 };
 const FRECUENCIAS = Object.keys(PERIODOS_POR_ANIO);
 
+// Respaldo defensivo cuando no hay frecuencia disponible: es la de Tipti y la
+// del DEFAULT de config_empresa en el esquema. Nunca debe usarse como sustituto
+// de leer la frecuencia real (vigente al crear un período, snapshoteada al
+// describirlo después).
+const FRECUENCIA_DEFECTO = 'trimestral';
+
 // Prefijo de la etiqueta legible por frecuencia (ver etiquetaPeriodo).
 const PREFIJO_ETIQUETA = {
   semestral: 'S',
@@ -45,6 +51,35 @@ function etiquetaPeriodo(anio, numeroPeriodo, frecuencia) {
   return `${anio}-${prefijo}${numero}`;
 }
 
+// Etiqueta de un período a partir de SU PROPIO SNAPSHOT — el patrón snapshot
+// aplicado a la nomenclatura.
+//
+// Un reporte histórico debe nombrarse con la cadencia bajo la que ese período
+// NACIÓ, no con la vigente hoy. Si la empresa pasó de mensual a trimestral,
+// el período 7 de 2025 tiene que seguir llamándose '2025-M07': llamarlo
+// '2025-Q7' no solo es incorrecto, es un número imposible bajo la cadencia
+// nueva. Por eso `frecuencia` se lee de config_periodo (vía periodo_id), que
+// la snapshoteó al crearse, y NUNCA de config_empresa.
+//
+// Acepta indistintamente `numero_periodo` (config_periodo) o `trimestre`
+// (evaluaciones, que conserva el nombre histórico de la columna — ver
+// schema.sql), porque ambas guardan el mismo valor.
+//
+// `frecuenciaRespaldo` solo entra si el snapshot no trae frecuencia, que en
+// la práctica significa que no se pudo resolver el período. Es un respaldo
+// defensivo, no una vía normal.
+// El encadenamiento con `||` en vez del default de parámetro es deliberado: un
+// respaldo que llega explícitamente como null/undefined (p. ej.
+// `empresaCfg?.frecuencia_evaluacion` cuando no hay config) debe caer igualmente
+// en FRECUENCIA_DEFECTO. Con `frecuenciaRespaldo = FRECUENCIA_DEFECTO` el
+// default solo cubre `undefined`, y un null colado producía etiquetas basura
+// del tipo '2025-P3' (prefijo de frecuencia desconocida).
+function etiquetaDesdeSnapshot(snapshot, frecuenciaRespaldo) {
+  const { anio, numero_periodo, trimestre, frecuencia } = snapshot || {};
+  const efectiva = frecuencia || frecuenciaRespaldo || FRECUENCIA_DEFECTO;
+  return etiquetaPeriodo(anio, numero_periodo ?? trimestre, efectiva);
+}
+
 // Traduce las filas vigentes de formato_periodo_secciones (para UN número de
 // período) al objeto de pesos {objetivos, competencias} que usa la
 // generación masiva (periodos.service.js::activar) y el snapshot de la
@@ -60,4 +95,6 @@ function configDesdeSecciones(secciones) {
   return cfg;
 }
 
-module.exports = { FRECUENCIAS, PERIODOS_POR_ANIO, periodosPorAnio, etiquetaPeriodo, configDesdeSecciones };
+module.exports = { FRECUENCIAS, PERIODOS_POR_ANIO, FRECUENCIA_DEFECTO,
+                   periodosPorAnio, etiquetaPeriodo, etiquetaDesdeSnapshot,
+                   configDesdeSecciones };

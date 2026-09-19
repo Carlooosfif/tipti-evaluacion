@@ -6,8 +6,9 @@
 // trimestre, se obtienen EXACTAMENTE los mismos pesos que la regla vieja
 // producía (RB-01: preservar el comportamiento de Tipti).
 // ============================================================================
-const { FRECUENCIAS, PERIODOS_POR_ANIO, periodosPorAnio,
-        etiquetaPeriodo, configDesdeSecciones } = require('../src/utils/periodo.util');
+const { FRECUENCIAS, PERIODOS_POR_ANIO, FRECUENCIA_DEFECTO, periodosPorAnio,
+        etiquetaPeriodo, etiquetaDesdeSnapshot,
+        configDesdeSecciones } = require('../src/utils/periodo.util');
 
 describe('periodosPorAnio', () => {
   test.each([
@@ -46,6 +47,77 @@ describe('etiquetaPeriodo', () => {
   });
   test('anual: solo el año, sin subdivisión', () => {
     expect(etiquetaPeriodo(2026, 1, 'anual')).toBe('2026');
+  });
+  test('frecuencia desconocida: prefijo genérico P, nunca una etiqueta rota', () => {
+    // Respaldo defensivo (frecuencia_evaluacion es un ENUM en base, así que
+    // esto no debería llegar): mejor '2026-P3' que un `undefined` en el PDF.
+    expect(etiquetaPeriodo(2026, 3, 'quincenal')).toBe('2026-P3');
+  });
+});
+
+// ----------------------------------------------------------------------------
+// Patrón snapshot aplicado a la NOMENCLATURA del período (RF-06). El reporte
+// de un período histórico debe llamarse como se llamaba cuando nació, no como
+// se llamaría bajo la cadencia vigente hoy. Antes, reportes.service.js leía
+// empresaCfg.frecuencia_evaluacion y reetiquetaba el pasado a cada cambio de
+// frecuencia; estos tests fijan la regla correcta.
+// ----------------------------------------------------------------------------
+describe('etiquetaDesdeSnapshot — la frecuencia del período manda sobre la vigente', () => {
+  test('período MENSUAL conserva su etiqueta aunque la empresa ya sea trimestral', () => {
+    const periodoViejo = { anio: 2025, numero_periodo: 7, frecuencia: 'mensual' };
+    // 'trimestral' es la frecuencia vigente que se pasa como respaldo: NO debe
+    // usarse, porque el snapshot trae la suya. Con la vigente saldría
+    // '2025-Q7', que además es un número imposible en un ciclo trimestral.
+    expect(etiquetaDesdeSnapshot(periodoViejo, 'trimestral')).toBe('2025-M07');
+  });
+
+  test('período TRIMESTRAL conserva la suya aunque la empresa ya sea mensual', () => {
+    const periodoViejo = { anio: 2024, numero_periodo: 3, frecuencia: 'trimestral' };
+    expect(etiquetaDesdeSnapshot(periodoViejo, 'mensual')).toBe('2024-Q3');
+  });
+
+  test('período ANUAL conserva la suya aunque la empresa ya sea semestral', () => {
+    expect(etiquetaDesdeSnapshot({ anio: 2023, numero_periodo: 1, frecuencia: 'anual' }, 'semestral'))
+      .toBe('2023');
+  });
+
+  test.each(['semestral', 'cuatrimestral', 'bimensual'])(
+    'la frecuencia snapshoteada (%s) gana a la vigente en todos los casos', (frecuencia) => {
+      const conSnapshot = etiquetaDesdeSnapshot({ anio: 2025, numero_periodo: 2, frecuencia }, 'mensual');
+      expect(conSnapshot).toBe(etiquetaPeriodo(2025, 2, frecuencia));
+      expect(conSnapshot).not.toBe(etiquetaPeriodo(2025, 2, 'mensual'));
+    });
+
+  test('acepta `trimestre` (nombre de la columna en evaluaciones) igual que numero_periodo', () => {
+    // evaluaciones.trimestre conserva el nombre histórico pero guarda el
+    // numero_periodo del período que la generó (ver schema.sql).
+    expect(etiquetaDesdeSnapshot({ anio: 2025, trimestre: 7, frecuencia: 'mensual' })).toBe('2025-M07');
+  });
+
+  test('numero_periodo tiene prioridad si vinieran ambos', () => {
+    expect(etiquetaDesdeSnapshot({ anio: 2025, numero_periodo: 3, trimestre: 9, frecuencia: 'trimestral' }))
+      .toBe('2025-Q3');
+  });
+
+  describe('respaldo defensivo (el snapshot no trajo frecuencia)', () => {
+    test('usa la frecuencia de respaldo que se le pase', () => {
+      expect(etiquetaDesdeSnapshot({ anio: 2025, numero_periodo: 7 }, 'mensual')).toBe('2025-M07');
+    });
+
+    test('sin respaldo explícito cae en FRECUENCIA_DEFECTO', () => {
+      expect(etiquetaDesdeSnapshot({ anio: 2025, numero_periodo: 3 }))
+        .toBe(etiquetaPeriodo(2025, 3, FRECUENCIA_DEFECTO));
+    });
+
+    test('un respaldo vacío no anula el default', () => {
+      expect(etiquetaDesdeSnapshot({ anio: 2025, numero_periodo: 3 }, null))
+        .toBe(etiquetaPeriodo(2025, 3, FRECUENCIA_DEFECTO));
+    });
+
+    test('snapshot ausente no lanza', () => {
+      expect(() => etiquetaDesdeSnapshot(null)).not.toThrow();
+      expect(() => etiquetaDesdeSnapshot(undefined)).not.toThrow();
+    });
   });
 });
 
