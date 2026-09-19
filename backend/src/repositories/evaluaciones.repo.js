@@ -72,4 +72,31 @@ module.exports = {
     ]);
     return { objetivos: obj.rows, competencias: comp.rows };
   },
+
+  // Propaga una reasignación de evaluador a las evaluaciones del PERÍODO
+  // ACTIVO de un colaborador (RB-05/RB-06: las históricas/cerradas conservan
+  // su evaluador intacto) y deja una fila en historial_reasignacion por cada
+  // evaluación afectada. Único punto de esta lógica en todo el backend —
+  // reutilizado tanto por la sincronización con la fuente corporativa
+  // (RF-03, sincronizacion.service.js) como por la asignación manual del
+  // administrador (Fase 4, asignaciones.service.js). `client` participa de
+  // la transacción del llamador (patrón db.tx ya usado en todo el proyecto).
+  propagarReasignacion: async (client, { cedula, correoAnterior, correoNuevo, jefeNuevo, usuario, motivo }) => {
+    if ((correoAnterior || null) === (correoNuevo || null)) return [];
+    const { rows: afectadas } = await client.query(
+      `UPDATE evaluaciones e
+          SET correo_evaluador_actual=$2, jefe_actual=$3
+         FROM config_periodo p
+        WHERE p.id = e.periodo_id AND p.estado='activo' AND e.cedula=$1
+        RETURNING e.id`,
+      [cedula, correoNuevo, jefeNuevo]);
+    for (const ev of afectadas) {
+      await client.query(
+        `INSERT INTO historial_reasignacion
+           (evaluacion_id, evaluador_anterior, evaluador_nuevo, motivo, usuario_admin)
+         VALUES ($1,$2,$3,$4,$5)`,
+        [ev.id, correoAnterior, correoNuevo, motivo, usuario]);
+    }
+    return afectadas;
+  },
 };

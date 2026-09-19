@@ -7,6 +7,7 @@ import Inicio from './pages/Inicio.jsx';
 import PanelEvaluador from './pages/PanelEvaluador.jsx';
 import FormularioEvaluacion from './pages/FormularioEvaluacion.jsx';
 import Colaboradores from './pages/Colaboradores.jsx';
+import Asignaciones from './pages/Asignaciones.jsx';
 import Usuarios from './pages/Usuarios.jsx';
 import PanelAdmin from './pages/PanelAdmin.jsx';
 import Dashboard from './pages/Dashboard.jsx';
@@ -31,6 +32,7 @@ const NAV = [
   { to: '/inicio', label: 'Inicio', roles: ['administrador', 'superadministrador'] },
   { to: '/evaluaciones', label: 'Evaluaciones', roles: ['administrador', 'superadministrador', 'evaluador', 'lectura'] },
   { to: '/colaboradores', label: 'Colaboradores', roles: ['administrador', 'superadministrador'] },
+  { to: '/asignaciones', label: 'Asignaciones', roles: ['administrador', 'superadministrador'] },
   { to: '/usuarios', label: 'Usuarios', roles: ['administrador', 'superadministrador'] },
   { to: '/admin', label: 'Períodos', roles: ['administrador', 'superadministrador'] },
   { to: '/analitica', label: 'Analítica', roles: ['administrador', 'superadministrador', 'lectura'] },
@@ -93,6 +95,7 @@ export default function App() {
             <Route path="/evaluaciones" element={<Protegida><PanelEvaluador /></Protegida>} />
             <Route path="/evaluaciones/:id" element={<Protegida><FormularioEvaluacion /></Protegida>} />
             <Route path="/colaboradores" element={<Protegida roles={['administrador', 'superadministrador']}><Colaboradores /></Protegida>} />
+            <Route path="/asignaciones" element={<Protegida roles={['administrador', 'superadministrador']}><Asignaciones /></Protegida>} />
             <Route path="/usuarios" element={<Protegida roles={['administrador', 'superadministrador']}><Usuarios /></Protegida>} />
             <Route path="/admin" element={<Protegida roles={['administrador', 'superadministrador']}><PanelAdmin /></Protegida>} />
             <Route path="/analitica" element={<Protegida roles={['administrador', 'superadministrador', 'lectura']}><Dashboard /></Protegida>} />

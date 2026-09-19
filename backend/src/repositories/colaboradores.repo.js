@@ -105,4 +105,39 @@ module.exports = {
       [cedula, activo]);
     return rows[0];
   },
+
+  // --- Asignación de evaluadores (Fase 4) ----------------------------------
+  // "Evaluable" = tiene formato asignado (es sujeto de evaluación) y está
+  // activo — el MISMO criterio que periodos.service.js usa para generar
+  // evaluaciones (RF-01). correo_evaluador puede venir NULL: ese es justo el
+  // caso que esta pantalla existe para resolver.
+  listarEvaluables: async ({ area, formato, estado, limit = 1000, offset = 0 } = {}) => {
+    const cond = ['activo_app = TRUE', 'formato_codigo IS NOT NULL'];
+    const params = [];
+    if (area)    { params.push(area);    cond.push(`area = $${params.length}`); }
+    if (formato) { params.push(formato); cond.push(`formato_codigo = $${params.length}`); }
+    if (estado === 'sin') cond.push('correo_evaluador IS NULL');
+    if (estado === 'con') cond.push('correo_evaluador IS NOT NULL');
+    params.push(limit, offset);
+    const { rows } = await db.query(
+      `SELECT cedula, nombre_completo, correo, cargo, area, nivel, formato_codigo,
+              rol, jefe_reporte, correo_evaluador
+         FROM colaboradores
+        WHERE ${cond.join(' AND ')}
+        ORDER BY nombre_completo
+        LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
+    return rows;
+  },
+
+  // Usuarios que pueden ser evaluadores: rol 'evaluador' o admin/superadmin
+  // (regla de esta pantalla — un evaluador válido siempre es una cuenta real
+  // con acceso al sistema, nunca un colaborador evaluado sin rol).
+  listarEvaluadoresValidos: async () => {
+    const { rows } = await db.query(
+      `SELECT cedula, nombre_completo, correo, area, rol
+         FROM colaboradores
+        WHERE activo_app AND rol IN ('evaluador','administrador','superadministrador')
+        ORDER BY nombre_completo`);
+    return rows;
+  },
 };

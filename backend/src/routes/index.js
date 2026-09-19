@@ -18,6 +18,7 @@ const bitacora = require('../controllers/bitacora.controller');
 const usuarios = require('../controllers/usuarios.controller');
 const empresa = require('../controllers/empresa.controller');
 const datosMuestra = require('../controllers/datosMuestra.controller');
+const asignaciones = require('../controllers/asignaciones.controller');
 
 const router = Router();
 // 'superadministrador' tiene TODO el alcance de 'administrador' (por eso
@@ -46,6 +47,16 @@ router.put('/config-empresa/frecuencia', ...soloAdmin, empresa.actualizarFrecuen
 
 // --- Base maestra: solo administrador (RB-13) ---
 router.get('/colaboradores', ...soloAdmin, colaboradores.listar);
+
+// --- Asignación de evaluadores (Fase 4): quién evalúa a quién, gestionado
+// por el administrador — ya no depende de la base maestra corporativa.
+// Reutiliza la propagación de reasignaciones existente (RF-03), ver
+// asignaciones.service.js. ---
+router.get('/asignaciones', ...soloAdmin, asignaciones.listar);
+router.get('/asignaciones/evaluadores', ...soloAdmin, asignaciones.evaluadoresValidos);
+router.get('/asignaciones/sin-evaluador', ...soloAdmin, asignaciones.sinEvaluador);
+router.patch('/asignaciones/:cedula', ...soloAdmin, asignaciones.asignarIndividual);
+router.post('/asignaciones/masiva', ...soloAdmin, asignaciones.asignarMasivo);
 
 // --- Períodos (RF-05): gestión exclusiva del administrador ---
 router.get('/periodos', ...evaluadorOAdmin, periodos.listar);

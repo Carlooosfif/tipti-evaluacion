@@ -131,7 +131,10 @@ export default function PanelAdmin() {
               <td style={{ display: 'flex', gap: 6 }}>
                 {p.estado === 'configuracion' && <button className="boton" onClick={() => accion(
                   () => api(`/periodos/${p.id}/activar`, { method: 'POST' }),
-                  (r) => `Período ${r.periodo} activado: ${r.generadas} evaluaciones generadas`)}>Activar</button>}
+                  (r) => `Período ${r.periodo} activado: ${r.generadas} evaluaciones generadas` +
+                    (r.sin_evaluador?.total
+                      ? ` · ${r.sin_evaluador.total} colaborador${r.sin_evaluador.total === 1 ? '' : 'es'} quedaron SIN evaluar por falta de evaluador (asígnalos en "Asignaciones")`
+                      : ''))}>Activar</button>}
                 {p.estado === 'activo' && <>
                   <button className="boton secundario" onClick={() => accion(
                     () => api(`/periodos/${p.id}/recordatorio`, { method: 'POST' }),

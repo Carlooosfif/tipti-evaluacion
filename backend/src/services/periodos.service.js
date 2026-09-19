@@ -119,6 +119,22 @@ module.exports = {
         insertadas += rowCount;
       }
 
+      // Informe de exclusión (Fase 4): quién quedó SIN generar evaluación
+      // por falta de evaluador asignado — no un fallo silencioso. Acotado a
+      // los formatos ACTIVOS (los mismos que participaron en la generación
+      // de arriba): si el formato de alguien está inactivo, ya estaba
+      // excluido por eso, no tiene sentido mezclarlo con el aviso de
+      // "sin evaluador" (sería engañoso: asignarle uno no cambiaría nada).
+      const codigosActivos = Object.keys(configPorFormato);
+      const { rows: sinEvaluador } = codigosActivos.length
+        ? await client.query(
+            `SELECT cedula, nombre_completo, area, formato_codigo
+               FROM colaboradores
+              WHERE activo_app AND correo_evaluador IS NULL
+                AND formato_codigo = ANY($1::varchar[])
+              ORDER BY area, nombre_completo`, [codigosActivos])
+        : { rows: [] };
+
       // Pre-instanciar detalle de competencias para las evaluaciones que las
       // usan. El administrador puede habilitar esta sección en CUALQUIER
       // lógica trimestral desde el editor de ponderaciones (ya no está fijo
@@ -138,7 +154,8 @@ module.exports = {
       await client.query(
         `INSERT INTO bitacora (usuario, accion, detalle)
          VALUES ($1,'activar_periodo',$2)`,
-        [usuario, JSON.stringify({ periodo: etiqueta, evaluaciones_generadas: insertadas })]);
+        [usuario, JSON.stringify({ periodo: etiqueta, evaluaciones_generadas: insertadas,
+                                    sin_evaluador: sinEvaluador.length })]);
       // Notificación de lanzamiento a evaluadores: se registra el evento;
       // el envío SMTP real se integra en la Fase 4.
       await client.query(
@@ -146,7 +163,10 @@ module.exports = {
          VALUES ('sistema','notificar_lanzamiento',$1)`,
         [JSON.stringify({ periodo_id: id, mensaje: periodo.mensaje_lanzamiento })]);
 
-      return { periodo: etiqueta, generadas: insertadas };
+      return {
+        periodo: etiqueta, generadas: insertadas,
+        sin_evaluador: { total: sinEvaluador.length, colaboradores: sinEvaluador },
+      };
     });
   },
 

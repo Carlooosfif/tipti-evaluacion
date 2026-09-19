@@ -29,6 +29,7 @@ const fs = require('fs');
 const db = require('../config/db');
 const { AppError } = require('../middleware/error');
 const correo = require('./correo.service');
+const evaluacionesRepo = require('../repositories/evaluaciones.repo');
 
 const CAMPOS_COMPARADOS = ['nombre_completo', 'correo', 'cargo', 'area', 'nivel',
   'region', 'ciudad', 'jefe_reporte', 'correo_evaluador', 'formato_codigo', 'rol'];
@@ -108,21 +109,12 @@ module.exports = {
         resumen.modificados += 1;
 
         if (cambios.includes('correo_evaluador')) {
-          // Propagación SOLO a evaluaciones del período activo
-          const { rows: afectadas } = await client.query(
-            `UPDATE evaluaciones e
-                SET correo_evaluador_actual=$2, jefe_actual=$3
-               FROM config_periodo p
-              WHERE p.id = e.periodo_id AND p.estado='activo' AND e.cedula=$1
-              RETURNING e.id, e.correo_evaluador_original`,
-            [f.cedula, f.correo_evaluador, f.jefe_reporte]);
-          for (const ev of afectadas) {
-            await client.query(
-              `INSERT INTO historial_reasignacion
-                 (evaluacion_id, evaluador_anterior, evaluador_nuevo, motivo, usuario_admin)
-               VALUES ($1,$2,$3,'Sincronización con base maestra corporativa',$4)`,
-              [ev.id, r.correo_evaluador, f.correo_evaluador, usuario]);
-          }
+          // Propagación SOLO a evaluaciones del período activo (lógica
+          // compartida con la asignación manual del admin, Fase 4 — ver
+          // evaluaciones.repo.js::propagarReasignacion).
+          const afectadas = await evaluacionesRepo.propagarReasignacion(client, {
+            cedula: f.cedula, correoAnterior: r.correo_evaluador, correoNuevo: f.correo_evaluador,
+            jefeNuevo: f.jefe_reporte, usuario, motivo: 'Sincronización con base maestra corporativa' });
           resumen.reasignaciones += 1;
           resumen.evaluaciones_actualizadas += afectadas.length;
           eventos.push({ tipo: 'reasignacion', cedula: f.cedula,
