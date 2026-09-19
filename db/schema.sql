@@ -266,12 +266,13 @@ CREATE TABLE colaboradores (
     -- evalúa), no un error. El admin lo asigna desde la pantalla de
     -- Asignaciones, junto con el evaluador: los colaboradores son solo data y
     -- no tienen perfil editable propio.
-    -- Sin ON DELETE: el default NO ACTION ya impide borrar un formato que
-    -- alguien tenga asignado, que es exactamente la garantía buscada.
+    -- ON DELETE RESTRICT explícito: el default NO ACTION ya bloqueaba igual,
+    -- pero dejarlo escrito documenta la intención en el propio esquema en vez
+    -- de depender de conocer el default de PostgreSQL.
     -- EVALUABLE = este campo NO NULL + su formato activo + correo_evaluador
     -- NO NULL (ver utils/evaluabilidad.util.js): quien no cumpla las tres
     -- queda fuera de la generación de período CON AVISO, nunca en silencio.
-    formato_codigo   VARCHAR(10) REFERENCES formatos(codigo),
+    formato_codigo   VARCHAR(10) REFERENCES formatos(codigo) ON DELETE RESTRICT,
     rol              rol_acceso,              -- NULL = colaborador evaluado, NO usuario
     fecha_ingreso    DATE,
     activo_app       BOOLEAN NOT NULL DEFAULT TRUE,
@@ -283,6 +284,12 @@ CREATE TABLE colaboradores (
     sincronizado_en  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX ix_colab_evaluador ON colaboradores (correo_evaluador);
+-- Unicidad de correo SIN distinguir mayúsculas. La restricción UNIQUE de la
+-- columna es sensible a mayúsculas, así que 'Ana@x.com' y 'ana@x.com' podían
+-- coexistir como dos cuentas distintas aunque el login las trate como una sola
+-- (todas las búsquedas comparan con lower()). Este índice funcional lo impide
+-- y además es el que esas búsquedas pueden usar.
+CREATE UNIQUE INDEX ux_colab_correo_lower ON colaboradores (lower(correo));
 
 -- Cédulas sintéticas para usuarios creados A MANO desde la gestión de
 -- usuarios (nunca tienen cédula real todavía). Prefijo 'M' + secuencia:
@@ -349,11 +356,27 @@ CREATE TABLE evaluaciones (
     area                      VARCHAR(80),
     nivel                     VARCHAR(60),
     formato_codigo            VARCHAR(10) NOT NULL REFERENCES formatos(codigo),
-    -- evaluador original (histórico intangible) y actual (reasignable, RF-03)
+    -- Evaluador original (histórico intangible) y actual (reasignable, RF-03).
+    --
+    -- IDENTIDAD vs CONTACTO: la CÉDULA identifica a la persona; nombre y correo
+    -- son el SNAPSHOT de contacto del momento de la asignación. Antes el
+    -- evaluador se identificaba por correo y el filtrado del evaluador
+    -- ("¿qué evaluaciones son mías?") comparaba ese correo: al cambiarlo desde
+    -- la gestión de usuarios, la persona perdía el acceso a TODAS sus
+    -- asignaciones y estas quedaban apuntando a un correo inexistente. La
+    -- cédula es el identificador único del colaborador (regla de dominio del
+    -- proyecto) y es lo único estable: el correo cambia, la persona no.
+    --
+    -- Por eso el correo aquí YA NO se reescribe nunca por un cambio de correo;
+    -- solo cambia cuando cambia la PERSONA (una reasignación real, que mueve
+    -- cédula y correo a la vez). El PDF, el consolidado y la bitácora siguen
+    -- mostrando el correo al que se asignó, que es lo correcto.
     jefe_original             VARCHAR(160),
     correo_evaluador_original VARCHAR(160) NOT NULL,
+    cedula_evaluador_original VARCHAR(15) NOT NULL REFERENCES colaboradores(cedula) ON DELETE RESTRICT,
     jefe_actual               VARCHAR(160),
     correo_evaluador_actual   VARCHAR(160) NOT NULL,
+    cedula_evaluador_actual   VARCHAR(15) NOT NULL REFERENCES colaboradores(cedula) ON DELETE RESTRICT,
     -- snapshot de configuración del formato al instanciar (Q del período)
     usa_objetivos             BOOLEAN NOT NULL,
     usa_competencias          BOOLEAN NOT NULL,
@@ -379,7 +402,9 @@ CREATE TABLE evaluaciones (
     UNIQUE (anio, trimestre, cedula),           -- RB-02: una evaluación por colaborador/trimestre
     CHECK (peso_objetivos + peso_competencias = 100)
 );
-CREATE INDEX ix_eval_evaluador ON evaluaciones (correo_evaluador_actual, estado);
+-- El filtrado "mis evaluaciones" del evaluador va por CÉDULA (ver la nota de
+-- identidad vs contacto más arriba); este es el índice que lo sirve.
+CREATE INDEX ix_eval_evaluador ON evaluaciones (cedula_evaluador_actual, estado);
 CREATE INDEX ix_eval_cedula_periodo ON evaluaciones (cedula, anio, trimestre);
 
 -- 2.4 Detalles por sección
@@ -446,11 +471,16 @@ CREATE TRIGGER trg_bitacora_no_update BEFORE UPDATE ON bitacora
 CREATE TRIGGER trg_bitacora_no_delete BEFORE DELETE ON bitacora
     FOR EACH ROW EXECUTE FUNCTION fn_bitacora_inmutable();
 
+-- Mismo criterio que evaluaciones: la CÉDULA identifica a cada evaluador y los
+-- correos se conservan como dato histórico de contacto (quién era y con qué
+-- correo figuraba en ese momento).
 CREATE TABLE historial_reasignacion (
     id                 SERIAL PRIMARY KEY,
     evaluacion_id      INT NOT NULL REFERENCES evaluaciones(id),
     evaluador_anterior VARCHAR(160) NOT NULL,
     evaluador_nuevo    VARCHAR(160) NOT NULL,
+    cedula_anterior    VARCHAR(15) NOT NULL,
+    cedula_nueva       VARCHAR(15) NOT NULL,
     motivo             TEXT,
     usuario_admin      VARCHAR(160) NOT NULL,
     fecha_cambio       TIMESTAMPTZ NOT NULL DEFAULT now()

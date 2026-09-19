@@ -37,9 +37,17 @@ export default function PanelEvaluador() {
     .sort().reverse(), [todas]);
   const areas = useMemo(() => [...new Set(todas.map((e) => e.area).filter(Boolean))].sort(), [todas]);
   const formatos = useMemo(() => [...new Set(todas.map((e) => e.formato_codigo).filter(Boolean))].sort(), [todas]);
+  // El filtro va por CÉDULA del evaluador, no por su correo: el correo es un
+  // snapshot que puede quedar desfasado si esa persona lo cambió (ver
+  // schema.sql, identidad vs contacto). El nombre mostrado sale del snapshot,
+  // que es justo lo que se quiere ver en una evaluación histórica.
   const evaluadores = useMemo(() => {
     const mapa = new Map();
-    todas.forEach((e) => { if (e.correo_evaluador_actual) mapa.set(e.correo_evaluador_actual, e.jefe_actual || e.correo_evaluador_actual); });
+    todas.forEach((e) => {
+      if (e.cedula_evaluador_actual) {
+        mapa.set(e.cedula_evaluador_actual, e.jefe_actual || e.correo_evaluador_actual);
+      }
+    });
     return [...mapa.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [todas]);
 
@@ -119,7 +127,7 @@ export default function PanelEvaluador() {
           <select style={{ width: 190 }} value={filtros.evaluador} aria-label="Filtrar por evaluador"
             onChange={(e) => aplicarFiltros({ ...filtros, evaluador: e.target.value })}>
             <option value="">Todo evaluador</option>
-            {evaluadores.map(([correo, nombre]) => <option key={correo} value={correo}>{nombre}</option>)}
+            {evaluadores.map(([cedula, nombre]) => <option key={cedula} value={cedula}>{nombre}</option>)}
           </select>
         )}
       </div>

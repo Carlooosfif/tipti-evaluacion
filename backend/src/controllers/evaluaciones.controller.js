@@ -7,9 +7,12 @@ const { AppError } = require('../middleware/error');
 // 'lectura' es un observador de solo consulta con visibilidad TOTAL (como el
 // administrador, pero sin poder editar nada) — no un colaborador evaluado
 // viendo su propia evaluación; ese modelo mezclaba ambos conceptos.
+// Se compara por CÉDULA, no por correo: es la identidad estable del evaluador
+// (ver schema.sql, nota de identidad vs contacto). `user.cedula` viene del
+// estado vivo de la cuenta que resuelve requireAuth contra la base.
 function puedeVer(user, ev) {
   if (user.rol === 'evaluador') {
-    return ev.correo_evaluador_actual.toLowerCase() === user.correo.toLowerCase();
+    return ev.cedula_evaluador_actual === user.cedula;
   }
   return true; // administrador y lectura: ven todas
 }

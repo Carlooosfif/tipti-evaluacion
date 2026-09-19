@@ -413,11 +413,17 @@ async function generarEvaluaciones(usuario) {
   const totalPeriodos = periodosPorAnio(frecuencia);
   const candidatos = periodosHistoricos(totalPeriodos, totalPeriodos);
 
+  // `cedula_evaluador` se resuelve aquí con un JOIN al propio colaborador que
+  // hace de evaluador: evaluaciones identifica al evaluador por cédula, no por
+  // correo (ver schema.sql). El INNER JOIN además descarta a quien tenga un
+  // correo_evaluador que no corresponde a ningún colaborador real.
   const { rows: colaboradores } = await db.query(
-    `SELECT cedula, nombre_completo, correo, cargo, area, nivel, formato_codigo,
-            jefe_reporte, correo_evaluador
-       FROM colaboradores
-      WHERE activo_app AND formato_codigo IS NOT NULL AND correo_evaluador IS NOT NULL`);
+    `SELECT c.cedula, c.nombre_completo, c.correo, c.cargo, c.area, c.nivel,
+            c.formato_codigo, c.jefe_reporte, c.correo_evaluador,
+            ev.cedula AS cedula_evaluador
+       FROM colaboradores c
+       JOIN colaboradores ev ON lower(ev.correo) = lower(c.correo_evaluador)
+      WHERE c.activo_app AND c.formato_codigo IS NOT NULL AND c.correo_evaluador IS NOT NULL`);
   if (!colaboradores.length) {
     return { periodos_creados: 0, evaluaciones_generadas: 0,
       mensaje: 'No hay colaboradores elegibles (con formato y evaluador asignado): no se generó nada.' };
@@ -527,11 +533,12 @@ async function generarEvaluaciones(usuario) {
           `INSERT INTO evaluaciones
              (periodo_id, anio, trimestre, cedula, nombre_colaborador, correo_colaborador,
               cargo, area, nivel, formato_codigo,
-              jefe_original, correo_evaluador_original, jefe_actual, correo_evaluador_actual,
+              jefe_original, correo_evaluador_original, cedula_evaluador_original,
+              jefe_actual, correo_evaluador_actual, cedula_evaluador_actual,
               usa_objetivos, usa_competencias, peso_objetivos, peso_competencias,
               estado, fecha_ultima_edicion, editada_por, fecha_lista, marcada_lista_por,
               puntaje_objetivos, puntaje_competencias, puntaje_final, es_muestra)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$24,$13,$14,$24,$15,$16,$17,$18,
                    'lista',$19,$20,$19,$20,$21,$22,$23,TRUE)
            ON CONFLICT (anio, trimestre, cedula) DO NOTHING
            RETURNING id`,
@@ -539,7 +546,7 @@ async function generarEvaluaciones(usuario) {
            c.cargo, c.area, c.nivel, c.formato_codigo,
            c.jefe_reporte, c.correo_evaluador, c.jefe_reporte, c.correo_evaluador,
            pObj > 0, pComp > 0, pObj, pComp,
-           fCierre, c.correo_evaluador, sObj, sComp, final]);
+           fCierre, c.correo_evaluador, sObj, sComp, final, c.cedula_evaluador]);
         if (!evRows.length) continue;
         const evId = evRows[0].id;
         evaluacionesGeneradas += 1;

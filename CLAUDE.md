@@ -121,6 +121,28 @@ sincronización automática (RF-03) como por la asignación manual del admin.
 Actualiza solo las evaluaciones del período activo e inserta en
 `historial_reasignacion`. No duplicar esta lógica en ningún camino nuevo.
 
+Para que ningún camino pueda *omitirla*, el núcleo de la operación vive en
+`asignaciones.service::aplicarEvaluador(client, …)` (y `aplicarFormato`), que
+recibe el `client` de la transacción del llamador. La gestión de usuarios lo
+invoca en vez de escribir `correo_evaluador` por su cuenta, que es lo que hacía
+antes: el mismo cambio propagaba o no según la pantalla desde la que se hiciera.
+
+**Identidad vs contacto: el evaluador se identifica por CÉDULA.**
+`evaluaciones` y `historial_reasignacion` guardan `cedula_evaluador_*`, y todo
+el filtrado y la autorización van por ahí. El nombre y el correo son snapshot
+de contacto y **no se reescriben nunca** por un cambio de correo: solo cambian
+cuando cambia la persona. Antes la identidad era el correo, así que cambiarlo
+desde la gestión de usuarios le quitaba a esa persona el acceso a todas sus
+asignaciones. Consecuencia práctica: para *decir a quién se asignó* se usa el
+snapshot (PDF, consolidado, bitácora); para *escribirle* (recordatorios) se
+resuelve su correo vigente en `colaboradores`.
+
+**Quién puede evaluar se deriva del RBAC, no de una lista aparte.**
+`asignaciones.service::ROLES_QUE_PUEDEN_EVALUAR` = los roles del grupo
+`evaluadorOAdmin` del enrutador, que son exactamente los que pueden editar una
+evaluación. Había una segunda lista en la gestión de usuarios que exigía rol
+`evaluador` estricto y contradecía al enrutador.
+
 ---
 
 ## Reglas de dominio
@@ -147,6 +169,12 @@ Actualiza solo las evaluaciones del período activo e inserta en
 - Una evaluación marcada **"revisada y lista"** queda bloqueada para el
   evaluador; solo el administrador puede reabrirla, con justificación en
   bitácora.
+- **Cerrar un período exige confirmación explícita.** Si quedan evaluaciones sin
+  terminar, la primera llamada responde 409 con el desglose; solo se cierra con
+  `confirmar: true`. Un período cerrado se puede **reabrir** (solo admin, motivo
+  obligatorio, y siempre que no haya otro activo): mismo criterio que la
+  reapertura de una evaluación, porque un cierre accidental no puede ser una
+  trampa sin salida.
 - Las evaluaciones **históricas conservan el evaluador que tenían al cerrarse**.
   Una reasignación solo afecta al período activo.
 - El evaluador **solo ve sus propias asignaciones**. El filtrado se aplica en el
@@ -215,22 +243,21 @@ cierra exponiendo `frecuencia` en las respuestas de bitácora y de evaluación.
 Verificación completa por rol: **hecha**, contra la API real. El RBAC pasó
 entero (aislamiento del evaluador sin fugas, 21 endpoints de escritura cerrados
 a `lectura`, superset de superadmin confirmado) y destapó que el problema no
-estaba en la lógica de permisos sino en la **frontera**. Los críticos (H1-H4,
-H12) están cerrados; quedan abiertos, por orden de importancia:
+estaba en la lógica de permisos sino en la **frontera** y en la **integridad**.
+Cerrados: H1-H4 y H12 (seguridad de frontera) y H5, H6, H7, H9, H10, H11
+(integridad), estos últimos con una raíz común — dos caminos para la misma
+operación y solo uno cumplía las reglas.
 
-- **H5** — cerrar un período es irreversible y no avisa de las evaluaciones
-  pendientes (se cerró uno con 292 sin terminar y no se pudo reactivar).
-- **H6** — cambiar el correo de un usuario le quita el acceso a sus
-  evaluaciones asignadas (50 perdidas en la prueba): `correo_evaluador_actual`
-  sigue apuntando al anterior.
-- **H7** — la pantalla de Usuarios reasigna evaluador **sin** pasar por
-  `propagarReasignacion()` ni dejar `historial_reasignacion`, lo que contradice
-  la decisión DRY de más arriba.
-- **H8** — una evaluación de un período cerrado se puede reabrir y reescribir.
-  Hay que decidirlo explícitamente, no dejarlo indefinido.
-- **H9/H10** — reglas distintas sobre quién puede ser evaluador entre Usuarios
-  y Asignaciones; y el dominio de correo al crear usuarios sale de una variable
-  de entorno en vez de `config_empresa.dominio_correo` (rompe multiempresa).
+**Queda abierto un hallazgo de diseño, H8:** una evaluación de un período
+cerrado se puede reabrir y reescribir (`reabrir` y `guardarParcial` no miran el
+estado del período). Puede ser deseable —corregir un error detectado tarde— pero
+hoy no está decidido ni documentado, y no distingue una corrección autorizada de
+una reescritura del pasado. **Conviene resolverlo antes de la defensa**, porque
+toca el patrón snapshot, que es el argumento central del proyecto.
+
+**Deuda de nomenclatura:** `evaluaciones.trimestre` conserva el nombre histórico
+y debería llamarse `numero_periodo`. Es cosmético (no arregla ningún bug) y
+obliga a su propio `-v`; va en su propio commit.
 
 **Pendiente inmediato:** Fase 5 de empaquetado (asistente de primer arranque y
 documentación de despliegue).

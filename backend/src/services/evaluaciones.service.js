@@ -25,8 +25,8 @@ async function cargarEvaluacion(client, id, forUpdate = false) {
 
 function exigirAutoridad(user, ev) {
   const esAdmin = user.rol === 'administrador' || user.rol === 'superadministrador';
-  const esSuEvaluador =
-    ev.correo_evaluador_actual.toLowerCase() === user.correo.toLowerCase();
+  // Por CÉDULA: identidad estable del evaluador (ver schema.sql).
+  const esSuEvaluador = ev.cedula_evaluador_actual === user.cedula;
   if (!esAdmin && !esSuEvaluador) {
     throw new AppError(403, 'No es el evaluador asignado a esta evaluación');
   }

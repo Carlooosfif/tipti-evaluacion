@@ -81,7 +81,11 @@ router.post('/asignaciones/formato-masiva', ...soloAdmin, asignaciones.asignarFo
 router.get('/periodos', ...evaluadorOAdmin, periodos.listar);
 router.post('/periodos', ...soloAdmin, periodos.crear);
 router.post('/periodos/:id/activar', ...soloAdmin, periodos.activar);
+// Cerrar exige { confirmar: true } si quedan evaluaciones sin terminar; sin
+// ese campo responde 409 con el desglose. Reabrir exige motivo y que no haya
+// otro período activo (ver periodos.service.js).
 router.post('/periodos/:id/cerrar', ...soloAdmin, periodos.cerrar);
+router.post('/periodos/:id/reabrir', ...soloAdmin, periodos.reabrir);
 
 // --- Formatos (Fase 3: CRUD del administrador — Tipti ya no viene
 // precargado, ver "Generar datos de muestra"). Ponderaciones y competencias

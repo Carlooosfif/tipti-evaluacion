@@ -108,14 +108,22 @@ module.exports = {
           `INSERT INTO evaluaciones
              (periodo_id, anio, trimestre, cedula, nombre_colaborador, correo_colaborador,
               cargo, area, nivel, formato_codigo,
-              jefe_original, correo_evaluador_original, jefe_actual, correo_evaluador_actual,
+              jefe_original, correo_evaluador_original, cedula_evaluador_original,
+              jefe_actual, correo_evaluador_actual, cedula_evaluador_actual,
               usa_objetivos, usa_competencias,
               peso_objetivos, peso_competencias)
            SELECT $1, $2, $3, c.cedula, c.nombre_completo, c.correo,
                   c.cargo, c.area, c.nivel, c.formato_codigo,
-                  c.jefe_reporte, c.correo_evaluador, c.jefe_reporte, c.correo_evaluador,
+                  c.jefe_reporte, c.correo_evaluador, ev.cedula,
+                  c.jefe_reporte, c.correo_evaluador, ev.cedula,
                   $4::numeric > 0, $5::numeric > 0, $4, $5
              FROM colaboradores c
+             -- El evaluador se resuelve a su CÉDULA aquí: es lo que queda
+             -- grabado como identidad. El JOIN es además la garantía de que el
+             -- evaluador asignado existe de verdad como colaborador; si no
+             -- existiera, esa fila simplemente no genera evaluación (y aparece
+             -- en el aviso de no evaluables como "sin evaluador").
+             JOIN colaboradores ev ON lower(ev.correo) = lower(c.correo_evaluador)
             WHERE c.activo_app AND c.formato_codigo = $6
               AND c.correo_evaluador IS NOT NULL
            ON CONFLICT (anio, trimestre, cedula) DO NOTHING`,
@@ -197,14 +205,86 @@ module.exports = {
     });
   },
 
-  cerrar: async (id, usuario) => {
-    const { rows } = await db.query(
-      `UPDATE config_periodo SET estado='cerrado', cerrado_en=now()
-        WHERE id=$1 AND estado='activo' RETURNING anio, numero_periodo, frecuencia`, [id]);
-    if (!rows.length) throw new AppError(409, 'Solo se puede cerrar un período activo');
-    await db.query(`INSERT INTO bitacora (usuario, accion, detalle)
-                    VALUES ($1,'cerrar_periodo',$2)`,
-      [usuario, JSON.stringify(rows[0])]);
-    return rows[0];
+  // Cerrar es la acción de MAYOR impacto del ciclo: congela el período para
+  // todos. Antes no validaba ni informaba nada — se cerró un período con 292
+  // evaluaciones sin terminar y devolvió 200 sin decir palabra. Ahora exige
+  // confirmación EXPLÍCITA y dice antes qué se va a perder.
+  cerrar: async (id, usuario, { confirmar = false } = {}) => {
+    return db.tx(async (client) => {
+      const { rows: pRows } = await client.query(
+        `SELECT * FROM config_periodo WHERE id=$1 FOR UPDATE`, [id]);
+      const periodo = pRows[0];
+      if (!periodo) throw new AppError(404, 'Período no encontrado');
+      if (periodo.estado !== 'activo') {
+        throw new AppError(409, 'Solo se puede cerrar un período activo');
+      }
+
+      const { rows: conteo } = await client.query(
+        `SELECT estado, COUNT(*)::int AS total FROM evaluaciones
+          WHERE periodo_id=$1 GROUP BY estado`, [id]);
+      const por = Object.fromEntries(conteo.map((c) => [c.estado, c.total]));
+      const sinTerminar = (por.en_progreso || 0) + (por.reabierta || 0);
+      const etiqueta = etiquetaPeriodo(periodo.anio, periodo.numero_periodo, periodo.frecuencia);
+
+      if (sinTerminar && !confirmar) {
+        throw new AppError(409,
+          `El período ${etiqueta} tiene ${sinTerminar} evaluación(es) sin terminar. ` +
+          `Al cerrarlo quedarán congeladas en ese estado y no se podrán completar ` +
+          `mientras siga cerrado. Confirma explícitamente si quieres cerrarlo igual.`,
+          { requiere_confirmacion: true, etiqueta, sin_terminar: sinTerminar,
+            en_progreso: por.en_progreso || 0, reabiertas: por.reabierta || 0,
+            listas: por.lista || 0 });
+      }
+
+      await client.query(
+        `UPDATE config_periodo SET estado='cerrado', cerrado_en=now() WHERE id=$1`, [id]);
+      await client.query(`INSERT INTO bitacora (usuario, accion, detalle)
+                          VALUES ($1,'cerrar_periodo',$2)`,
+        [usuario, JSON.stringify({ periodo: etiqueta, anio: periodo.anio,
+          numero_periodo: periodo.numero_periodo, frecuencia: periodo.frecuencia,
+          listas: por.lista || 0, sin_terminar: sinTerminar, confirmado: !!confirmar })]);
+      return { anio: periodo.anio, numero_periodo: periodo.numero_periodo,
+               frecuencia: periodo.frecuencia, etiqueta,
+               listas: por.lista || 0, sin_terminar: sinTerminar };
+    });
+  },
+
+  // Reapertura de un período CERRADO (RF-05). Existe por el mismo motivo que la
+  // reapertura de una evaluación: el error humano es real y el cierre no puede
+  // ser una trampa sin salida. Mismas garantías que aquella: exclusiva del
+  // administrador (vía RBAC), MOTIVO obligatorio, y bitácora con quién, cuándo
+  // y por qué. La restricción de un solo período activo la impone la base
+  // (índice ux_periodo_activo); se comprueba antes para dar un mensaje claro
+  // en vez de un error de unicidad.
+  reabrir: async (id, motivo, usuario) => {
+    if (!motivo || !motivo.trim()) {
+      throw new AppError(400, 'El motivo de reapertura del período es obligatorio');
+    }
+    return db.tx(async (client) => {
+      const { rows: pRows } = await client.query(
+        `SELECT * FROM config_periodo WHERE id=$1 FOR UPDATE`, [id]);
+      const periodo = pRows[0];
+      if (!periodo) throw new AppError(404, 'Período no encontrado');
+      if (periodo.estado !== 'cerrado') {
+        throw new AppError(409, `Solo se reabren períodos cerrados (este está '${periodo.estado}')`);
+      }
+      const { rows: activo } = await client.query(
+        `SELECT anio, numero_periodo, frecuencia FROM config_periodo WHERE estado='activo'`);
+      if (activo.length) {
+        const otra = etiquetaPeriodo(activo[0].anio, activo[0].numero_periodo, activo[0].frecuencia);
+        throw new AppError(409,
+          `No se puede reabrir: el período ${otra} está activo y solo puede haber uno a la vez. ` +
+          `Ciérralo primero.`);
+      }
+
+      await client.query(
+        `UPDATE config_periodo SET estado='activo', cerrado_en=NULL WHERE id=$1`, [id]);
+      const etiqueta = etiquetaPeriodo(periodo.anio, periodo.numero_periodo, periodo.frecuencia);
+      await client.query(`INSERT INTO bitacora (usuario, accion, detalle)
+                          VALUES ($1,'reabrir_periodo',$2)`,
+        [usuario, JSON.stringify({ periodo: etiqueta, motivo: motivo.trim(),
+          cerrado_en_previo: periodo.cerrado_en })]);
+      return { id, estado: 'activo', etiqueta };
+    });
   },
 };

@@ -67,6 +67,40 @@ export default function PanelAdmin() {
     catch (e) { setMsj({ tipo: 'error', texto: e.data?.detalle ? `${e.message}: ${JSON.stringify(e.data.detalle)}` : e.message }); }
   };
 
+  // Cerrar un período congela el ciclo para todos. El backend responde 409 con
+  // el desglose si quedan evaluaciones sin terminar; aquí se traduce en una
+  // confirmación explícita que dice CUÁNTAS son antes de insistir.
+  const cerrarPeriodo = async (p) => {
+    setMsj(null);
+    try {
+      const r = await api(`/periodos/${p.id}/cerrar`, { method: 'POST', body: {} });
+      setMsj({ tipo: 'ok', texto: `Período ${r.etiqueta} cerrado (${r.listas} evaluaciones listas)` });
+      await cargar();
+    } catch (e) {
+      const d = e.data?.detalle;
+      if (!d?.requiere_confirmacion) return setMsj({ tipo: 'error', texto: e.message });
+      const ok = window.confirm(
+        `El período ${d.etiqueta} tiene ${d.sin_terminar} evaluación(es) sin terminar ` +
+        `(${d.en_progreso} en progreso, ${d.reabiertas} reabiertas) y ${d.listas} listas.\n\n` +
+        `Al cerrarlo quedarán congeladas y nadie podrá completarlas mientras siga cerrado.\n\n` +
+        `¿Cerrar el período de todas formas?`);
+      if (!ok) return setMsj({ tipo: 'ok', texto: 'Cierre cancelado: el período sigue activo.' });
+      await accion(
+        () => api(`/periodos/${p.id}/cerrar`, { method: 'POST', body: { confirmar: true } }),
+        (r) => `Período ${r.etiqueta} cerrado con ${r.sin_terminar} evaluaciones sin terminar`);
+    }
+  };
+
+  const reabrirPeriodo = async (p) => {
+    const motivo = window.prompt(
+      `Reabrir el período ${p.etiqueta}.\n\nEl motivo queda registrado en la bitácora ` +
+      `junto con tu usuario y la fecha. ¿Por qué se reabre?`);
+    if (motivo === null) return;
+    await accion(
+      () => api(`/periodos/${p.id}/reabrir`, { method: 'POST', body: { motivo } }),
+      (r) => `Período ${r.etiqueta} reabierto y activo de nuevo`);
+  };
+
   const guardarFrecuencia = async () => {
     setGuardandoFrecuencia(true);
     setMsj(null);
@@ -161,10 +195,12 @@ export default function PanelAdmin() {
                   <button className="boton secundario" onClick={() => accion(
                     () => api(`/periodos/${p.id}/recordatorio`, { method: 'POST' }),
                     (r) => `Recordatorio enviado a ${r.evaluadores_notificados} evaluadores (${r.total_pendientes} pendientes)`)}>Enviar recordatorio</button>
-                  <button className="boton peligro" onClick={() => accion(
-                    () => api(`/periodos/${p.id}/cerrar`, { method: 'POST' }),
-                    () => 'Período cerrado')}>Cerrar</button>
+                  <button className="boton peligro"
+                    onClick={() => cerrarPeriodo(p)}>Cerrar</button>
                 </>}
+                {p.estado === 'cerrado' && (
+                  <button className="boton secundario"
+                    onClick={() => reabrirPeriodo(p)}>Reabrir</button>)}
               </td>
             </tr>))}
           </tbody>

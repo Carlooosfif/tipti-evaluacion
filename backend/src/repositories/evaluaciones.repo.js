@@ -9,6 +9,7 @@ const db = require('../config/db');
 const CAMPOS = `
   e.id, e.anio, e.trimestre, e.cedula, e.nombre_colaborador, e.cargo, e.area,
   e.nivel, e.formato_codigo, e.jefe_actual, e.correo_evaluador_actual,
+  e.cedula_evaluador_actual,
   e.estado, e.usa_objetivos, e.usa_competencias,
   e.peso_objetivos, e.peso_competencias,
   e.puntaje_objetivos, e.puntaje_competencias,
@@ -30,12 +31,16 @@ module.exports = {
     if (estado)    { params.push(estado);    cond.push(`e.estado = $${params.length}::estado_evaluacion`); }
     if (area)      { params.push(area);      cond.push(`e.area = $${params.length}`); }
     if (formato)   { params.push(formato);   cond.push(`e.formato_codigo = $${params.length}`); }
-    if (evaluador) { params.push(evaluador); cond.push(`lower(e.correo_evaluador_actual) = lower($${params.length})`); }
+    // Filtro de conveniencia del admin: la CÉDULA del evaluador, no su correo.
+    if (evaluador) { params.push(evaluador); cond.push(`e.cedula_evaluador_actual = $${params.length}`); }
     if (q)         { params.push(`%${q}%`);  cond.push(`e.nombre_colaborador ILIKE $${params.length}`); }
 
+    // Filtrado de FILAS por rol. Va por cédula: el correo del evaluador puede
+    // cambiar y antes ese cambio le quitaba el acceso a todas sus asignaciones
+    // de golpe (ver la nota de identidad vs contacto en schema.sql).
     if (user.rol === 'evaluador') {
-      params.push(user.correo);
-      cond.push(`lower(e.correo_evaluador_actual) = lower($${params.length})`);
+      params.push(user.cedula);
+      cond.push(`e.cedula_evaluador_actual = $${params.length}`);
     } // administrador y lectura: sin restricción de filas
 
     const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
@@ -52,7 +57,7 @@ module.exports = {
   // nombre genérico (el frontend hace el fallback).
   porId: async (id) => {
     const { rows } = await db.query(
-      `SELECT ${CAMPOS}, e.correo_evaluador_original, e.observaciones,
+      `SELECT ${CAMPOS}, e.correo_evaluador_original, e.cedula_evaluador_original, e.observaciones,
               f.etiqueta_objetivos, f.etiqueta_competencias
          FROM evaluaciones e
          JOIN formatos f ON f.codigo = e.formato_codigo
@@ -81,21 +86,27 @@ module.exports = {
   // (RF-03, sincronizacion.service.js) como por la asignación manual del
   // administrador (Fase 4, asignaciones.service.js). `client` participa de
   // la transacción del llamador (patrón db.tx ya usado en todo el proyecto).
-  propagarReasignacion: async (client, { cedula, correoAnterior, correoNuevo, jefeNuevo, usuario, motivo }) => {
-    if ((correoAnterior || null) === (correoNuevo || null)) return [];
+  // La comparación de "¿cambió algo?" se hace por CÉDULA, no por correo: si la
+  // misma persona cambió de correo no hay reasignación que propagar, y si
+  // cambió la persona la hay aunque conserve el correo (caso raro, pero la
+  // cédula lo resuelve sin ambigüedad).
+  propagarReasignacion: async (client, { cedula, cedulaAnterior, cedulaNueva,
+                                          correoAnterior, correoNuevo, jefeNuevo, usuario, motivo }) => {
+    if ((cedulaAnterior || null) === (cedulaNueva || null)) return [];
     const { rows: afectadas } = await client.query(
       `UPDATE evaluaciones e
-          SET correo_evaluador_actual=$2, jefe_actual=$3
+          SET correo_evaluador_actual=$2, jefe_actual=$3, cedula_evaluador_actual=$4
          FROM config_periodo p
         WHERE p.id = e.periodo_id AND p.estado='activo' AND e.cedula=$1
         RETURNING e.id`,
-      [cedula, correoNuevo, jefeNuevo]);
+      [cedula, correoNuevo, jefeNuevo, cedulaNueva]);
     for (const ev of afectadas) {
       await client.query(
         `INSERT INTO historial_reasignacion
-           (evaluacion_id, evaluador_anterior, evaluador_nuevo, motivo, usuario_admin)
-         VALUES ($1,$2,$3,$4,$5)`,
-        [ev.id, correoAnterior, correoNuevo, motivo, usuario]);
+           (evaluacion_id, evaluador_anterior, evaluador_nuevo,
+            cedula_anterior, cedula_nueva, motivo, usuario_admin)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [ev.id, correoAnterior, correoNuevo, cedulaAnterior, cedulaNueva, motivo, usuario]);
     }
     return afectadas;
   },

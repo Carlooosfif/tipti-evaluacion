@@ -65,7 +65,13 @@ export default function Usuarios() {
   const toggleEstado = async (u) => {
     setMsj(null);
     try {
-      await api(`/usuarios/${u.cedula}/estado`, { method: 'PATCH', body: { activo: !u.activo_app } });
+      const r = await api(`/usuarios/${u.cedula}/estado`,
+        { method: 'PATCH', body: { activo: !u.activo_app } });
+      // El backend avisa si esa persona deja evaluaciones sin terminar en el
+      // período activo: la operación se hace igual, pero no en silencio.
+      setMsj(r.advertencia
+        ? { tipo: 'error', texto: r.advertencia }
+        : { tipo: 'ok', texto: `${u.nombre_completo}: cuenta ${u.activo_app ? 'desactivada' : 'activada'}.` });
       await cargar();
     } catch (e) { setMsj({ tipo: 'error', texto: e.message }); }
   };

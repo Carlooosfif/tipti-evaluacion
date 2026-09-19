@@ -291,7 +291,8 @@ module.exports = {
     const cond = ['e.anio=$1', 'e.trimestre=$2', 'c.activo_app']; // excluye inactivos (RF-06)
     const params = [anio, trimestre];
     if (area)      { params.push(area);      cond.push(`e.area = $${params.length}`); }
-    if (evaluador) { params.push(evaluador); cond.push(`lower(e.correo_evaluador_actual) = lower($${params.length})`); }
+    // Filtro por CÉDULA del evaluador (ver schema.sql: identidad vs contacto).
+    if (evaluador) { params.push(evaluador); cond.push(`e.cedula_evaluador_actual = $${params.length}`); }
     if (estado)    { params.push(estado);    cond.push(`e.estado = $${params.length}::estado_evaluacion`); }
 
     const { rows } = await db.query(

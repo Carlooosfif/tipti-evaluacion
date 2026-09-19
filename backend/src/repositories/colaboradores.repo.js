@@ -121,12 +121,15 @@ module.exports = {
 
   // Actualización dinámica: `cambios` es un objeto { columna: valor } ya
   // validado por el service (nunca incluye 'administrador' como rol).
-  actualizar: async (cedula, cambios) => {
+  // `cliente` opcional: cuando el service necesita que este UPDATE participe de
+  // su transacción (gestión de usuarios, que además delega evaluador y formato
+  // a asignaciones.service en la misma tx).
+  actualizar: async (cedula, cambios, cliente = db) => {
     const campos = Object.keys(cambios);
     const set = campos
       .map((c, i) => `${c} = $${i + 2}${c === 'rol' ? '::rol_acceso' : ''}`)
       .join(', ');
-    const { rows } = await db.query(
+    const { rows } = await cliente.query(
       `UPDATE colaboradores SET ${set} WHERE cedula = $1 RETURNING *`,
       [cedula, ...campos.map((c) => cambios[c])]);
     return rows[0];

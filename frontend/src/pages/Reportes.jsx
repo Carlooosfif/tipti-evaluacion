@@ -30,8 +30,12 @@ export default function Reportes() {
   const totalPeriodos = empresa?.periodos_por_anio || periodosPorAnio(frecuencia);
 
   const areas = [...new Set(colaboradores.map((c) => c.area).filter(Boolean))].sort();
-  const evaluadores = [...new Map(colaboradores.filter((c) => c.rol === 'evaluador')
-    .map((c) => [c.correo, c.nombre_completo])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  // Filtro por CÉDULA (identidad estable), no por correo. Incluye a quienes
+  // pueden evaluar sin tener el rol 'evaluador' — el admin que evalúa a su
+  // propio equipo también aparece en las evaluaciones.
+  const evaluadores = [...new Map(colaboradores
+    .filter((c) => ['evaluador', 'administrador', 'superadministrador'].includes(c.rol))
+    .map((c) => [c.cedula, c.nombre_completo])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
 
   const descargar = async (ruta, nombre) => {
     setMsj(null);
@@ -81,7 +85,7 @@ export default function Reportes() {
           <div><label className="etiqueta">Evaluador</label>
             <select value={evaluador} onChange={(e) => setEvaluador(e.target.value)}>
               <option value="">Todos</option>
-              {evaluadores.map(([correo, nombre]) => <option key={correo} value={correo}>{nombre}</option>)}
+              {evaluadores.map(([cedula, nombre]) => <option key={cedula} value={cedula}>{nombre}</option>)}
             </select></div>
           <div><label className="etiqueta">Estado</label>
             <select value={estado} onChange={(e) => setEstado(e.target.value)}>
