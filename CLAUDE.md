@@ -113,6 +113,14 @@ Actualiza solo las evaluaciones del período activo e inserta en
 - Las **cuentas de sistema** (administrador, superadministrador) no son sujetos
   de evaluación: no llevan formato y no cuentan en esos avisos. El criterio
   está centralizado en `colaboradores.repo.js::SUJETO_EVALUACION`.
+- **Un campo vacío en la fuente corporativa no borra el valor local.** Ausencia
+  de información no es una orden de borrado: la sincronización (RF-03) conserva
+  lo que ya había. Un valor presente sí manda, la fuente es la verdad hacia
+  adelante. Vacío = `null`, campo ausente o cadena en blanco; `false` y `0` son
+  valores presentes (`activo_app: false` **es** una baja y debe procesarse). La
+  regla vive en `utils/sincronizacion.util.js` y cubre los 11 campos
+  sincronizados. Contrapartida asumida: la fuente ya no puede vaciar un campo —
+  formato y evaluador se quitan desde Asignaciones, con bitácora.
 - No puede existir más de una evaluación por colaborador en el mismo período.
 - Una evaluación marcada **"revisada y lista"** queda bloqueada para el
   evaluador; solo el administrador puede reabrirla, con justificación en
