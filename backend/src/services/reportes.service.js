@@ -24,6 +24,14 @@ const NARANJA = '#F26A21';
 const GRIS = '#4A4A4A';
 const LINEA = '#E6E2DD';
 
+// Ámbar del aviso de corrección posterior al cierre (H8). NO se deriva del
+// color de marca a propósito: es una advertencia sobre el documento, no
+// decoración, y debe verse igual de distinta con cualquier marca — incluida una
+// empresa cuyo color primario fuera naranja o ámbar.
+const AMBAR = '#B26A00';
+const AMBAR_SUAVE = '#FDF3E3';
+const AMBAR_TEXTO = '#8A5200';
+
 // Deriva un tono "suave" (mezcla con blanco) de CUALQUIER color de marca,
 // igual que --naranja-suave se deriva de --naranja en el frontend — así el
 // PDF se retematiza completo con un solo color_primario, sin paleta fija.
@@ -169,6 +177,36 @@ module.exports = {
     y += 26;
     campo(c1, y, 'FORMATO', ev.formato_codigo); campo(c2, y, 'EVALUADOR', ev.jefe_actual || ev.correo_evaluador_actual);
     y += 22;
+
+    // -- H8: aviso de corrección posterior al cierre ---------------------------
+    // Va ARRIBA, junto a la ficha y antes de cualquier puntaje, no en una nota
+    // al pie. Este PDF se imprime y se firma: quien tenga una copia firmada del
+    // resultado original tiene que poder ver de un vistazo que este documento ya
+    // no dice lo mismo, sin consultar la bitácora ni el sistema.
+    if (ev.corregida_tras_cierre) {
+      const fechaCorr = ev.ultima_correccion_en
+        ? new Date(ev.ultima_correccion_en).toISOString().slice(0, 10) : '—';
+      const alto = 40;
+      doc.roundedRect(46, y, doc.page.width - 92, alto, 5)
+         .lineWidth(1.2).strokeColor(AMBAR).fillAndStroke(AMBAR_SUAVE, AMBAR);
+      doc.fillColor(AMBAR_TEXTO).font('Helvetica-Bold').fontSize(8.5)
+         .text(`DOCUMENTO CORREGIDO DESPUÉS DEL CIERRE DEL PERÍODO`, 58, y + 7);
+      const veces = Number(ev.correcciones) > 1 ? ` · ${ev.correcciones} correcciones` : '';
+      // Flecha ASCII a propósito: Helvetica se codifica en WinAnsi y no tiene
+      // glifo para '→' (U+2192) — salía un '!' en el documento impreso.
+      doc.font('Helvetica').fontSize(7.8)
+         .text(`Puntaje al cierre: ${num(ev.puntaje_al_cierre)}  ->  actual: ${num(ev.puntaje_final)}`
+               + `   ·   ${fechaCorr} por ${ev.ultima_correccion_por || '—'}${veces}`,
+           58, y + 19, { width: doc.page.width - 116, lineBreak: false, ellipsis: true });
+      if (ev.ultima_correccion_motivo) {
+        doc.fontSize(7).fillColor(AMBAR_TEXTO)
+           .text(`Motivo: ${ev.ultima_correccion_motivo}`, 58, y + 29,
+             { width: doc.page.width - 116, lineBreak: false, ellipsis: true });
+      }
+      y += alto + 8;
+      doc.fillColor(GRIS);
+    }
+
     doc.moveTo(46, y).lineTo(doc.page.width - 46, y).strokeColor(LINEA).lineWidth(1).stroke();
     doc.y = y + 8;
 
@@ -298,7 +336,9 @@ module.exports = {
       `SELECT e.anio, e.numero_periodo, e.nombre_colaborador, e.cedula, e.cargo, e.area,
               e.nivel, e.formato_codigo, e.jefe_actual AS evaluador, e.estado,
               e.puntaje_objetivos, e.puntaje_competencias,
-              e.puntaje_final, e.fecha_lista
+              e.puntaje_final, e.fecha_lista,
+              e.corregida_tras_cierre, e.puntaje_al_cierre, e.correcciones,
+              e.ultima_correccion_motivo
          FROM evaluaciones e
          JOIN colaboradores c ON c.cedula = e.cedula
         WHERE ${cond.join(' AND ')}
@@ -325,6 +365,13 @@ module.exports = {
       { header: 'Puntaje competencias', key: 'p_comp', width: 18 },
       { header: 'Puntaje final', key: 'p_final', width: 13 },
       { header: 'Fecha de cierre', key: 'cierre', width: 15 },
+      // H8: el consolidado es la vista de conjunto de RRHH/dirección. Si un
+      // resultado histórico fue corregido después del cierre, tiene que poder
+      // verse y FILTRARSE aquí (el autofiltro ya cubre estas columnas), no solo
+      // abriendo el PDF de esa persona o rastreando la bitácora.
+      { header: 'Corregida tras cierre', key: 'corregida', width: 18 },
+      { header: 'Puntaje al cierre', key: 'p_cierre', width: 15 },
+      { header: 'Motivo de la corrección', key: 'motivo_corr', width: 40 },
     ];
 
     const header = ws.getRow(1);
@@ -364,6 +411,11 @@ module.exports = {
         p_comp: r.puntaje_competencias !== null ? Number(r.puntaje_competencias) : null,
         p_final: r.puntaje_final !== null ? Number(r.puntaje_final) : null,
         cierre: r.fecha_lista ? new Date(r.fecha_lista).toISOString().slice(0, 10) : '',
+        corregida: r.corregida_tras_cierre
+          ? (Number(r.correcciones) > 1 ? `Sí (${r.correcciones})` : 'Sí') : '',
+        p_cierre: r.corregida_tras_cierre && r.puntaje_al_cierre !== null
+          ? Number(r.puntaje_al_cierre) : null,
+        motivo_corr: r.corregida_tras_cierre ? (r.ultima_correccion_motivo || '') : '',
       });
 
       // Cédula SIEMPRE como texto: nunca notación científica en Excel/Sheets.

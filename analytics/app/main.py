@@ -76,14 +76,19 @@ def tendencia_detalle(cedula: str):
     # SU año, así que ordenar por año y luego por número dentro del año es
     # syntácticamente correcto); el JOIN a config_periodo es solo para poder
     # construir la etiqueta REAL de cada punto (Q/M/S/C/B), no para el orden.
+    # `corregida_tras_cierre` y `puntaje_al_cierre` (H8) acompañan a cada punto:
+    # si la serie que sustenta una clasificación contiene un resultado editado
+    # después de cerrarse, quien la mire debe poder verlo en el propio punto.
     serie = db.ejecutar("""
-        SELECT e.anio, e.numero_periodo, p.frecuencia, e.puntaje_final::float
+        SELECT e.anio, e.numero_periodo, p.frecuencia, e.puntaje_final::float,
+               e.corregida_tras_cierre, e.puntaje_al_cierre::float
           FROM evaluaciones e JOIN config_periodo p ON p.id = e.periodo_id
          WHERE e.cedula=%s AND e.estado='lista'
          ORDER BY e.anio, e.numero_periodo""", (cedula,), fetch=True)
     for fila in serie:
         fila["etiqueta"] = periodo.etiqueta_periodo(fila["anio"], fila["numero_periodo"], fila["frecuencia"])
-    return {**filas[0], "serie": serie}
+    return {**filas[0], "serie": serie,
+            "corregidas_tras_cierre": sum(1 for f in serie if f["corregida_tras_cierre"])}
 
 
 @app.get("/pdi/{cedula}", dependencies=[Depends(autenticar)])

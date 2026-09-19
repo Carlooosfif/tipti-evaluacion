@@ -9,12 +9,25 @@
 //     en bitácora. El guardado es transaccional: o persiste todo, o nada.
 //   * marcar_lista exige completitud según las secciones del snapshot.
 //   * reabrir es exclusivo del admin y exige motivo (queda en bitácora).
+//
+// CORRECCIÓN POSTERIOR AL CIERRE (H8). Un resultado ya cerrado SÍ se puede
+// corregir —un reclamo formal legítimo no puede quedarse sin salida, el mismo
+// criterio con el que se resolvió la reapertura de período— pero nunca en
+// silencio. Lo que decide si una edición es una corrección NO es el estado
+// actual del período, sino el SELLO que la evaluación recibió al cerrarse
+// (`cerrada_en`, ver schema.sql). Mirar `config_periodo.estado` sería un
+// control que el propio administrador puede apagar: reabrir el período, editar
+// sin marca y volver a cerrar. El sello no se puede apagar, así que los dos
+// caminos hacia una reescritura quedan marcados igual.
 // ============================================================================
 const db = require('../config/db');
 const { AppError } = require('../middleware/error');
 const motor = require('./motor.service');
 
 const EDITABLES = ['en_progreso', 'reabierta'];
+
+// Una evaluación fue cerrada como resultado oficial si lleva el sello.
+const estaCerrada = (ev) => ev.cerrada_en !== null && ev.cerrada_en !== undefined;
 
 async function cargarEvaluacion(client, id, forUpdate = false) {
   const { rows } = await client.query(
@@ -51,6 +64,40 @@ async function recalcularYPersistir(client, ev, usuario) {
       WHERE id=$1`,
     [ev.id, p.puntaje_objetivos, p.puntaje_competencias, p.puntaje_final, usuario]);
   return { ...p, detalles };
+}
+
+// Marca la evaluación como corregida tras su cierre y deja en bitácora el
+// puntaje ANTERIOR y el NUEVO — no solo el hecho de que hubo corrección: sin
+// los dos números, saber que algo cambió no dice si cambió de 4.9 a 4.8 o de
+// 2.1 a 4.9. La marca es persistente en la fila (la ve el PDF y el consolidado
+// sin consultar la bitácora); la bitácora conserva la secuencia completa.
+async function registrarCorreccion(client, ev, puntajesNuevos, usuario) {
+  const { rows } = await client.query(
+    `UPDATE evaluaciones
+        SET corregida_tras_cierre = TRUE,
+            correcciones = correcciones + 1,
+            ultima_correccion_en = now(),
+            ultima_correccion_por = $2
+      WHERE id = $1
+      RETURNING correcciones, ultima_correccion_motivo`, [ev.id, usuario]);
+  const { correcciones, ultima_correccion_motivo: motivo } = rows[0];
+  const anterior = ev.puntaje_final === null ? null : Number(ev.puntaje_final);
+  const nuevo = puntajesNuevos.puntaje_final === null ? null : Number(puntajesNuevos.puntaje_final);
+  await client.query(
+    `INSERT INTO bitacora (evaluacion_id, usuario, accion, detalle)
+     VALUES ($1,$2,'corregir_tras_cierre',$3)`,
+    [ev.id, usuario, JSON.stringify({
+      motivo,
+      correccion_numero: correcciones,
+      cerrada_en: ev.cerrada_en,
+      // El oficial congelado al cierre: el ancla que no se mueve por muchas
+      // correcciones que haya. `puntaje_anterior` es el de ESTA edición.
+      puntaje_al_cierre: ev.puntaje_al_cierre === null ? null : Number(ev.puntaje_al_cierre),
+      puntaje_anterior: anterior,
+      puntaje_nuevo: nuevo,
+      vario: anterior !== nuevo,
+    })]);
+  return { correcciones, motivo, puntaje_anterior: anterior };
 }
 
 module.exports = {
@@ -119,9 +166,20 @@ module.exports = {
          VALUES ($1,$2,'editar',$3)`,
         [id, user.correo, JSON.stringify({
           secciones: Object.keys(payload), puntajes })]);
+
+      // H8: si la evaluación ya había sido cerrada como resultado oficial, esta
+      // edición es una corrección posterior al cierre y queda marcada. Da igual
+      // cómo se llegó hasta aquí (con el período cerrado o tras reabrirlo): lo
+      // que manda es el sello, no el estado del período.
+      let correccion = null;
+      if (estaCerrada(ev)) {
+        correccion = await registrarCorreccion(client, ev, puntajes, user.correo);
+      }
+
       // Se devuelven los objetivos recalculados (puntaje/puntaje_ponderado)
       // para que la tabla del evaluador se refresque sin recargar la página.
-      return { id, estado: ev.estado, ...puntajes, objetivos: detalles.objetivos };
+      return { id, estado: ev.estado, ...puntajes, objetivos: detalles.objetivos,
+               ...(correccion ? { corregida_tras_cierre: true, ...correccion } : {}) };
     });
   },
 
@@ -180,13 +238,30 @@ module.exports = {
       if (ev.estado !== 'lista') {
         throw new AppError(409, 'Solo se reabren evaluaciones en estado lista');
       }
+      // H8: el motivo de la reapertura SE GUARDA en la fila, no solo en la
+      // bitácora. Toda edición pasa por aquí (EDITABLES excluye 'lista'), así
+      // que esto garantiza que ninguna corrección posterior al cierre pueda
+      // quedar sin motivo: el motivo ya es obligatorio arriba, y desde aquí
+      // acompaña a la marca que verá el PDF.
+      const tras = estaCerrada(ev);
       await client.query(
-        `UPDATE evaluaciones SET estado='reabierta' WHERE id=$1`, [id]);
+        `UPDATE evaluaciones
+            SET estado='reabierta',
+                ultima_correccion_motivo = CASE WHEN $2 THEN $3 ELSE ultima_correccion_motivo END
+          WHERE id=$1`, [id, tras, motivo.trim()]);
       await client.query(
         `INSERT INTO bitacora (evaluacion_id, usuario, accion, detalle)
          VALUES ($1,$2,'reabrir',$3)`,
-        [id, user.correo, JSON.stringify({ motivo })]);
-      return { id, estado: 'reabierta' };
+        [id, user.correo, JSON.stringify({
+          motivo: motivo.trim(),
+          // Deja explícito en la auditoría que esta reapertura toca un
+          // resultado YA CERRADO, que es el caso delicado.
+          tras_cierre: tras,
+          ...(tras ? { cerrada_en: ev.cerrada_en,
+                       puntaje_al_cierre: ev.puntaje_al_cierre === null
+                         ? null : Number(ev.puntaje_al_cierre) } : {}),
+        })]);
+      return { id, estado: 'reabierta', tras_cierre: tras };
     });
   },
 };

@@ -13,7 +13,10 @@ const CAMPOS = `
   e.estado, e.usa_objetivos, e.usa_competencias,
   e.peso_objetivos, e.peso_competencias,
   e.puntaje_objetivos, e.puntaje_competencias,
-  e.puntaje_final, e.fecha_lista, e.es_muestra`;
+  e.puntaje_final, e.fecha_lista, e.es_muestra,
+  -- H8: la marca de corrección posterior al cierre viaja con la evaluación,
+  -- para que la interfaz pueda mostrarla sin consultar la bitácora.
+  e.cerrada_en, e.puntaje_al_cierre, e.corregida_tras_cierre, e.correcciones`;
 
 module.exports = {
   // Listado con visibilidad según rol (RF-04):
@@ -58,6 +61,7 @@ module.exports = {
   porId: async (id) => {
     const { rows } = await db.query(
       `SELECT ${CAMPOS}, e.correo_evaluador_original, e.cedula_evaluador_original, e.observaciones,
+              e.ultima_correccion_en, e.ultima_correccion_por, e.ultima_correccion_motivo,
               f.etiqueta_objetivos, f.etiqueta_competencias
          FROM evaluaciones e
          JOIN formatos f ON f.codigo = e.formato_codigo

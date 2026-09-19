@@ -46,10 +46,18 @@ def historico_evaluaciones():
     trae el periodos_por_anio y la frecuencia REALES del período que la
     generó (snapshoteados al crearse, ver schema.sql) — así el orden
     (calculado en Python con periodo.orden_cronologico, no aquí) es correcto
-    incluso si la empresa cambió de frecuencia entre años."""
+    incluso si la empresa cambió de frecuencia entre años.
+
+    `corregida_tras_cierre` (H8) viaja con cada fila. Una evaluación corregida
+    después del cierre SÍ entra en el histórico —excluirla distorsionaría la
+    tendencia en silencio, y el valor corregido es el bueno— pero el hecho de
+    que el dato se editó a posteriori tiene que ser auditable. NO es una feature
+    del modelo: cambiar el vector de entrada del clasificador es otra decisión.
+    Aquí solo se transporta para poder informarlo."""
     hist = df("""
         SELECT e.cedula, e.nivel, e.anio, e.numero_periodo,
                p.periodos_por_anio, p.frecuencia,
+               e.corregida_tras_cierre,
                e.puntaje_final::float AS puntaje_final
           FROM evaluaciones e
           JOIN colaboradores c ON c.cedula = e.cedula

@@ -537,9 +537,15 @@ async function generarEvaluaciones(usuario) {
               jefe_actual, correo_evaluador_actual, cedula_evaluador_actual,
               usa_objetivos, usa_competencias, peso_objetivos, peso_competencias,
               estado, fecha_ultima_edicion, editada_por, fecha_lista, marcada_lista_por,
-              puntaje_objetivos, puntaje_competencias, puntaje_final, es_muestra)
+              puntaje_objetivos, puntaje_competencias, puntaje_final, es_muestra,
+              -- H8: el período de muestra nace CERRADO sin pasar por
+              -- periodos.service::cerrar, así que el sello de cierre hay que
+              -- ponerlo aquí. Sin esto, las evaluaciones históricas de muestra
+              -- se podrían reescribir sin quedar marcadas, y el generador ya no
+              -- reconstruiría un estado equivalente al que produce el uso real.
+              cerrada_en, puntaje_al_cierre)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$24,$13,$14,$24,$15,$16,$17,$18,
-                   'lista',$19,$20,$19,$20,$21,$22,$23,TRUE)
+                   'lista',$19,$20,$19,$20,$21,$22,$23,TRUE,$19,$23)
            ON CONFLICT (anio, numero_periodo, cedula) DO NOTHING
            RETURNING id`,
           [periodoId, anio, numero_periodo, c.cedula, c.nombre_completo, c.correo,

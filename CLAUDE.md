@@ -47,7 +47,7 @@ docker compose build backend frontend && docker compose --profile dev up -d
 docker compose --profile dev down -v && docker compose --profile dev up --build
 
 # Verificación obligatoria antes de cerrar cualquier tarea
-npm test          # backend  (172/172 al momento de escribir esto)
+npm test          # backend  (189/189 al momento de escribir esto)
 npm run build     # frontend
 ```
 
@@ -169,6 +169,21 @@ evaluación. Había una segunda lista en la gestión de usuarios que exigía rol
 - Una evaluación marcada **"revisada y lista"** queda bloqueada para el
   evaluador; solo el administrador puede reabrirla, con justificación en
   bitácora.
+- **Un resultado ya cerrado se puede corregir, pero nunca en silencio** (H8).
+  Al cerrar un período, cada evaluación que estaba `lista` recibe su **sello de
+  cierre** (`cerrada_en`, `puntaje_al_cierre`): ese es el resultado oficial. A
+  partir de ahí toda edición suya se marca como corrección posterior al cierre
+  —bandera persistente en la fila, contador, autor, fecha y motivo—, visible en
+  el **PDF** y en el **consolidado**, con el puntaje al cierre junto al actual,
+  y con el valor anterior y el nuevo en bitácora.
+  **Lo decisivo es el sello, no `config_periodo.estado`.** Desde que un período
+  cerrado se puede reabrir, mirar el estado del período sería un control que el
+  propio administrador puede apagar: reabrir el período, editar sin marca y
+  volver a cerrar. El sello vive en la evaluación, no se borra al reabrir y no
+  se re-escribe al volver a cerrar (`cerrada_en IS NULL` en el UPDATE), así que
+  el puntaje oficial original nunca se pierde. Solo se sellan las que estaban
+  `lista`: una que quedó sin terminar nunca fue un resultado, y completarla
+  después es completarla, no reescribir el pasado.
 - **Cerrar un período exige confirmación explícita.** Si quedan evaluaciones sin
   terminar, la primera llamada responde 409 con el desglose; solo se cierra con
   `confirmar: true`. Un período cerrado se puede **reabrir** (solo admin, motivo
@@ -217,9 +232,10 @@ analíticos para decisiones humanas.
 
 ## Estado actual
 
-Sistema funcionalmente completo. Último trabajo cerrado: el renombrado de
-`evaluaciones.trimestre` a `numero_periodo` (ver más abajo), inmediatamente
-después del cierre de los hallazgos de integridad H5-H11.
+Sistema funcionalmente completo. Último trabajo cerrado: **H8** — la corrección
+posterior al cierre, decidida y documentada (ver más abajo). Antes de eso, el
+renombrado de `evaluaciones.trimestre` a `numero_periodo`, y el cierre de los
+hallazgos de integridad H5-H11.
 
 Antes de eso: asignación de **formato** por el admin, unificada con la del
 evaluador en `Asignaciones.jsx` (selector individual y masiva para ambos), y
@@ -247,12 +263,27 @@ Cerrados: H1-H4 y H12 (seguridad de frontera) y H5, H6, H7, H9, H10, H11
 (integridad), estos últimos con una raíz común — dos caminos para la misma
 operación y solo uno cumplía las reglas.
 
-**Queda abierto un hallazgo de diseño, H8:** una evaluación de un período
-cerrado se puede reabrir y reescribir (`reabrir` y `guardarParcial` no miran el
-estado del período). Puede ser deseable —corregir un error detectado tarde— pero
-hoy no está decidido ni documentado, y no distingue una corrección autorizada de
-una reescritura del pasado. **Conviene resolverlo antes de la defensa**, porque
-toca el patrón snapshot, que es el argumento central del proyecto.
+**H8: decidido y cerrado.** Se eligió permitir la corrección de un resultado
+cerrado, pero como **corrección auditada y marcada**, no como una edición más.
+Se descartó prohibirla: habría contradicho la decisión que ya se tomó en H5
+—un cierre no puede ser una trampa sin salida— y habría dejado sin salida un
+reclamo formal legítimo. El principio que el proyecto sostiene no es "lo cerrado
+es inmutable" sino **"la irreversibilidad no es integridad; la trazabilidad
+sí"**. Ver la regla de dominio arriba.
+
+El patrón snapshot es lo que hace que la marca no sea evadible: el cierre se
+*sella* sobre la evaluación en el momento en que ocurre, en vez de consultarse
+después en un estado que el propio corrector puede cambiar. Hay un test
+(`evaluaciones.correccion.test.js`) cuyo caso central es precisamente la
+evasión por el período reabierto, para que nadie la reintroduzca
+"simplificando" el predicado a `periodo.estado = 'cerrado'`.
+
+En la analítica, una evaluación corregida **sí entra** en el histórico
+—excluirla distorsionaría la tendencia en silencio y el valor corregido es el
+bueno— pero viaja marcada: `corregida_tras_cierre` acompaña a cada punto de la
+serie y `/tendencias/:cedula` informa cuántas correcciones la sostienen. **No es
+una feature del modelo**: cambiar el vector de entrada del clasificador es otra
+decisión y no se tomó aquí.
 
 **Deuda de nomenclatura: cerrada.** `evaluaciones.trimestre` pasó a llamarse
 `numero_periodo`, el mismo nombre que ya usaban `config_periodo` y

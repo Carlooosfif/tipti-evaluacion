@@ -1,5 +1,77 @@
+## 2026-09-19 — Corrección posterior al cierre (H8)
+**Commit:** <hash>  **Sección del documento:** 7.1 (diseño), 7.3 (pruebas)
+
+### Problema
+Una evaluación de un período cerrado se podía reabrir y reescribir: ni `reabrir`
+ni `guardarParcial` miraban el estado del período. No era un bug, era una
+decisión que nunca se tomó, y toca el patrón snapshot, que es el argumento
+central del proyecto. El agravante concreto: el PDF es un documento firmable, así
+que un resultado corregido producía un PDF indistinguible del que alguien ya
+había firmado.
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Postura | Permitir, como corrección auditada y marcada | Prohibir habría contradicho la decisión de H5 (un cierre no puede ser una trampa sin salida) y dejado sin salida un reclamo formal legítimo |
+| Qué dispara la marca | El **sello de cierre** grabado en la evaluación, no `config_periodo.estado` | Desde H5 el período cerrado se puede reabrir: un predicado basado en su estado lo puede apagar el propio corrector. El sello no |
+| Qué se sella | Solo las que estaban `lista`, y solo la primera vez (`cerrada_en IS NULL`) | Una sin terminar nunca fue un resultado; y sin el `IS NULL`, reabrir y volver a cerrar reescribiría el puntaje oficial con el ya corregido, borrando la prueba |
+| Visibilidad | Bandera persistente en la fila + aviso ámbar en el PDF + tres columnas en el consolidado | Quien mire el PDF debe saberlo sin consultar la bitácora. El ámbar no se deriva del color de marca: es una advertencia, no decoración |
+| Valores registrados | `puntaje_al_cierre` como ancla fija, más `puntaje_anterior`/`puntaje_nuevo` por corrección en bitácora | Saber que "hubo una corrección" no dice si fue de 4,0 a 3,9 o de 2,0 a 5,0 |
+| Motivo | Se captura en `reabrir` (ya obligatorio) y se persiste en la fila | Toda edición pasa por reabrir, así que ninguna corrección puede quedar sin motivo |
+| Analítica | Entra en el histórico, marcada; **no** es feature del modelo | Excluirla distorsionaría la tendencia en silencio; cambiar el vector de entrada del clasificador es otra decisión |
+
+### Alternativas descartadas
+- **Prohibir (período cerrado inmutable):** la más fácil de defender en
+  abstracto, pero incompatible con H5. El sistema diría dos cosas a la vez: un
+  período cerrado por error se reabre con motivo, pero una evaluación de ese
+  período no se corrige nunca. No hay criterio que sostenga las dos.
+- **Permitir sin distinción (lo de hoy):** no tiene respuesta para "¿cómo sabe
+  alguien que este resultado cambió?".
+- **Comprobar `periodo.estado` al editar:** es la forma natural de escribir C y
+  es evadible. Reabrir el período, editar y volver a cerrar no dejaría marca, y
+  sería la vía limpia para reescribir el pasado, a un clic.
+
+### Contrapartidas asumidas
+Siete columnas nuevas y tres CHECK en `evaluaciones`; obliga a su propio
+`down -v`. No se agrupó nada más porque no hay nada pendiente que necesite
+esquema. Un resultado corregido queda marcado para siempre, incluso si la
+corrección fue a favor del colaborador: se asume, porque la marca describe el
+documento, no juzga la corrección.
+
+### Hallazgos no buscados
+- **El generador de datos de muestra no sellaba nada:** crea períodos cerrados
+  con un INSERT directo, sin pasar por `cerrar()`, así que sus 1168 evaluaciones
+  históricas quedaban sin sello y se podrían haber reescrito sin marca. Corregido
+  en el propio INSERT: el generador vuelve a reconstruir un estado equivalente al
+  que produce el uso real.
+- **La flecha `→` del aviso salía como `!` en el PDF:** Helvetica se codifica en
+  WinAnsi y no tiene ese glifo. Sustituida por `->`. Se detectó porque la
+  verificación extrae el texto real del PDF (inflando los streams y decodificando
+  las cadenas hex de pdfkit) en vez de confiar en que "se generó sin error".
+- **Una evaluación en corrección desaparece de la analítica** mientras está
+  `reabierta`, por el filtro `estado='lista'` que ya existía. Es comportamiento
+  previo y aceptable, pero conviene saberlo.
+
+### Verificación
+- npm test: 189/189 (eran 172), 11 suites. npm run build: OK. pytest: 33/33.
+- Los tres CHECK rechazados por la base, comprobado con UPDATE directos en psql:
+  marca sin cierre, contador sin marca, y marca sin contador.
+- 15/15 comprobaciones end-to-end contra la API real, incluida la **evasión por
+  el período reabierto** y el re-cierre posterior (el puntaje oficial original se
+  conserva y la marca sobrevive).
+- Texto real extraído del PDF, con el aviso, los dos puntajes y el motivo.
+- Analítica: el punto corregido aparece marcado en la serie (`2026-Q2*`) y sigue
+  contando en el histórico.
+- Regresión: RBAC 42/42, etiquetas 11/11, integridad H5-H11 11/11 sobre estado
+  limpio.
+
+### Resumen completo
+[pegar aquí el reporte tal cual]
+
+---
+
 ## 2026-09-19 — Renombrado trimestre -> numero_periodo
-**Commit:** <hash>  **Sección del documento:** 7.1 (diseño)
+**Commit:** 81e268d  **Sección del documento:** 7.1 (diseño)
 
 ### Problema
 Desde la Fase 2 el producto soporta cadencias de anual a mensual, pero
@@ -137,5 +209,62 @@ un censo de 12 métricas antes y después.
 - Test que compara el predicado de H9 contra el texto del enrutador, para que no
   vuelvan a divergir.
 
-### Resumen completo
-[pegar aquí el reporte tal cual]
+
+## 2026-09-19 — Renombrado trimestre → numero_periodo
+**Commit:** <hash>  **Sección del documento:** 7.1 (diseño), 7.3 (pruebas)
+
+### Problema
+Deuda de nomenclatura documentada desde la Fase 2. El producto soporta cadencias
+de anual a mensual, pero la columna evaluaciones.trimestre, su índice, su
+restricción única y el código de las tres capas seguían presuponiendo trimestres.
+config_periodo ya usaba el nombre correcto, lo que obligaba a mantener un alias
+en etiquetaDesdeSnapshot() para reconciliar los dos nombres del mismo valor.
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Alcance del renombrado | Solo identificadores; las etiquetas visibles no cambian | El identificador no debe presuponer la cadencia; la etiqueta "Q" sí es correcta cuando la cadencia es trimestral |
+| Compatibilidad hacia atrás | Sin alias, ni en la API ni en etiquetaDesdeSnapshot() | No hay consumidores externos ni versionado: una SPA y un microservicio del mismo repo, desplegados juntos. Un renombrado que acepta los dos nombres no termina de renombrar nada |
+| Frontend | En el mismo commit que el backend | Cambian claves de respuesta de cuatro endpoints; separarlos dejaría el sistema roto entre commits |
+| Inventario previo | Clasificación en tres grupos antes de ejecutar | El riesgo de un renombrado masivo es arrasar con las apariciones legítimas |
+
+### Alternativas descartadas
+- **Alias de compatibilidad en la API**: habría sido correcto con consumidores
+  externos o versionado, pero aquí deja vivo el problema que el cambio cierra.
+- **Reemplazo automático (sed)**: imposible. El inventario destapó `lQ2wE7`
+  dentro de un secreto de prueba, el aria-label "Quitar objetivo" y cientos de
+  hashes con Q en los lockfiles.
+- **Renombrar también los literales 2026-Q3 de los tests**: esos datos son
+  trimestrales de verdad, y son precisamente la red que verifica que las
+  etiquetas no cambian. Renombrarlos habría destruido la comprobación del
+  requisito.
+
+### Contrapartidas asumidas
+Rompe compatibilidad en cuatro contratos internos (query params y claves de
+respuesta de evaluaciones, consolidado, bitácora y tendencias). Aceptado por ser
+todos internos y desplegarse juntos. Obliga a reconstruir con -v.
+
+### Hallazgos no buscados
+- **Dos apariciones de Q cableada sobreviven**: el nombre del PDF en
+  PanelEvaluador.jsx (un ciclo mensual se descargaría como 2025Q7_Nombre.pdf) y
+  el respaldo del gráfico en Dashboard.jsx. Mismo defecto ya corregido en el
+  XLSX. No se tocan aquí porque cambiarían lo visible; van con la deuda de
+  frecuencia del frontend.
+- **Corrección de una cifra propia**: la regresión por rol del commit anterior
+  figuraba como 58/58 en esta bitácora. Al medirla da 42/42 (31 llamadas, dos
+  dentro de bucles) y no se pudo reproducir el 58. Corregido, porque una cifra
+  que no se sostiene es un mal sitio donde recibir una pregunta del tribunal.
+
+### Verificación
+- npm test: 172/172 · npm run build: OK · pytest analítica: 33/33, incluida la
+  no-regresión de orden cronológico.
+- 11/11 comprobaciones de etiquetas visibles: listado de períodos, nombre del
+  XLSX, nombre del PDF, hasta_periodo de analítica y serie del gráfico — todas
+  idénticas.
+- Prueba de integridad concluyente sobre el censo: en las 1460 evaluaciones,
+  numero_periodo coincide con el de su config_periodo (0 desalineadas, 0 con año
+  desalineado, 0 fuera de rango). Se sustituyó el censo por hash porque el
+  generador usa Math.random() sin semilla y tres métricas no podían coincidir
+  por diseño.
+- Regresión por rol: 42/42 · flujo end-to-end completo en verde.
+

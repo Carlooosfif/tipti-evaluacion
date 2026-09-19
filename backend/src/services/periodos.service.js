@@ -235,14 +235,31 @@ module.exports = {
 
       await client.query(
         `UPDATE config_periodo SET estado='cerrado', cerrado_en=now() WHERE id=$1`, [id]);
+
+      // SELLO DE CIERRE (H8). Cada evaluación que estaba 'lista' se lleva
+      // grabado cuándo se cerró y con qué puntaje: ese es el resultado oficial,
+      // y a partir de aquí cualquier edición suya es una CORRECCIÓN.
+      //
+      // `cerrada_en IS NULL` hace el sello IDEMPOTENTE y, sobre todo, lo hace
+      // valer para siempre: si el período se reabre y se vuelve a cerrar, el
+      // sello original NO se pisa. De lo contrario, reabrir el período sería la
+      // forma de borrar la marca y volver a cerrar dejándolo todo limpio.
+      //
+      // Las que no estaban 'lista' no se sellan: nunca fueron un resultado.
+      const { rowCount: selladas } = await client.query(
+        `UPDATE evaluaciones
+            SET cerrada_en = now(), puntaje_al_cierre = puntaje_final
+          WHERE periodo_id = $1 AND estado = 'lista' AND cerrada_en IS NULL`, [id]);
+
       await client.query(`INSERT INTO bitacora (usuario, accion, detalle)
                           VALUES ($1,'cerrar_periodo',$2)`,
         [usuario, JSON.stringify({ periodo: etiqueta, anio: periodo.anio,
           numero_periodo: periodo.numero_periodo, frecuencia: periodo.frecuencia,
-          listas: por.lista || 0, sin_terminar: sinTerminar, confirmado: !!confirmar })]);
+          listas: por.lista || 0, sin_terminar: sinTerminar, confirmado: !!confirmar,
+          selladas })]);
       return { anio: periodo.anio, numero_periodo: periodo.numero_periodo,
                frecuencia: periodo.frecuencia, etiqueta,
-               listas: por.lista || 0, sin_terminar: sinTerminar };
+               listas: por.lista || 0, sin_terminar: sinTerminar, selladas };
     });
   },
 

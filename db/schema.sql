@@ -400,8 +400,43 @@ CREATE TABLE evaluaciones (
     -- analítica) y no un período real activado por el admin — así nunca se
     -- confunde con datos reales en reportes/auditoría (ver PanelEvaluador.jsx).
     es_muestra                BOOLEAN NOT NULL DEFAULT FALSE,
+    -- ---- Corrección posterior al cierre (H8) -------------------------------
+    -- Decisión: un resultado cerrado SÍ se puede corregir, pero nunca en
+    -- silencio. Es el mismo criterio con el que se resolvió la reapertura de
+    -- período: la irreversibilidad no es integridad, la trazabilidad sí.
+    --
+    -- El patrón snapshot aplicado al cierre. Al CERRAR un período, cada
+    -- evaluación que estaba 'lista' recibe aquí el sello de su cierre: cuándo
+    -- se cerró y con qué puntaje quedó. Ese sello ES el resultado oficial, y es
+    -- lo que convierte cualquier edición posterior en una CORRECCIÓN.
+    --
+    -- POR QUÉ EL SELLO Y NO `config_periodo.estado`: desde que un período
+    -- cerrado se puede reabrir, mirar el estado del período al editar sería un
+    -- predicado que el propio administrador puede apagar — reabrir el período,
+    -- editar sin marca y volver a cerrar. El sello vive en la evaluación y no
+    -- se borra al reabrir, así que los dos caminos quedan marcados igual.
+    --
+    -- Solo se sellan las que estaban 'lista': una que quedó 'en_progreso' al
+    -- cerrar (permitido, ver periodos.service::cerrar) nunca produjo un
+    -- resultado oficial. Terminarla después es completarla, no reescribir el
+    -- pasado, y marcarla de corregida sería una acusación falsa.
+    cerrada_en                TIMESTAMPTZ,      -- NULL = nunca se cerró estando lista
+    puntaje_al_cierre         NUMERIC(4,2),     -- el resultado oficial congelado
+    corregida_tras_cierre     BOOLEAN NOT NULL DEFAULT FALSE,
+    correcciones              SMALLINT NOT NULL DEFAULT 0,
+    ultima_correccion_en      TIMESTAMPTZ,
+    ultima_correccion_por     VARCHAR(160),
+    ultima_correccion_motivo  TEXT,             -- el motivo de la reapertura que la habilitó
     UNIQUE (anio, numero_periodo, cedula),      -- RB-02: una evaluación por colaborador y período
-    CHECK (peso_objetivos + peso_competencias = 100)
+    CHECK (peso_objetivos + peso_competencias = 100),
+    -- Estructuralmente imposible: no se puede estar "corregida tras el cierre"
+    -- sin haberse cerrado nunca. La marca no puede existir sin su causa.
+    CHECK (NOT corregida_tras_cierre OR cerrada_en IS NOT NULL),
+    CHECK (correcciones >= 0),
+    -- Si hay correcciones, la marca está puesta; y al revés. Impide que un
+    -- camino nuevo incremente el contador olvidando la bandera que se muestra
+    -- en el PDF, que es justo el fallo silencioso que H8 vino a cerrar.
+    CHECK ((correcciones > 0) = corregida_tras_cierre)
 );
 -- El filtrado "mis evaluaciones" del evaluador va por CÉDULA (ver la nota de
 -- identidad vs contacto más arriba); este es el índice que lo sirve.

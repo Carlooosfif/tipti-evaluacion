@@ -28,7 +28,9 @@ function conEstado({ periodo, conteo = [], otroActivo = [] }) {
       if (/FROM config_periodo WHERE id/.test(sql)) return { rows: periodo ? [periodo] : [] };
       if (/GROUP BY estado/.test(sql)) return { rows: conteo };
       if (/WHERE estado='activo'/.test(sql)) return { rows: otroActivo };
-      return { rows: [] };
+      // `rowCount` siempre presente, como en pg: el cierre lo usa para contar
+      // cuántas evaluaciones selló.
+      return { rows: [], rowCount: 0 };
     }),
   };
   db.tx = jest.fn(async (fn) => fn(client));
@@ -71,6 +73,46 @@ describe('cerrar — confirmación explícita', () => {
     const r = await periodos.cerrar(7, 'admin@x');
     expect(r.sin_terminar).toBe(0);
     expect(sqlDe(client)).toMatch(/SET estado='cerrado'/);
+  });
+
+  // --------------------------------------------------------------------------
+  // H8 — el sello de cierre. Es lo que convierte cualquier edición posterior en
+  // una corrección marcada; sin él, la evaluación no sabe que ya fue oficial.
+  // --------------------------------------------------------------------------
+  describe('sello de cierre sobre las evaluaciones', () => {
+    const selloDe = (c) => c.ejecutado.find((e) => /SET cerrada_en = now\(\)/.test(e.sql));
+
+    test('sella cada evaluación con su puntaje al cierre', async () => {
+      const client = conEstado({ periodo: ACTIVO, conteo: [{ estado: 'lista', total: 292 }] });
+      await periodos.cerrar(7, 'admin@x');
+
+      const sello = selloDe(client);
+      expect(sello).toBeDefined();
+      expect(sello.sql).toMatch(/puntaje_al_cierre = puntaje_final/);
+      expect(sello.params).toEqual([7]);
+    });
+
+    test('solo sella las que estaban LISTA: una sin terminar nunca fue un resultado', async () => {
+      const client = conEstado({ periodo: ACTIVO,
+        conteo: [{ estado: 'en_progreso', total: 5 }, { estado: 'lista', total: 287 }] });
+      await periodos.cerrar(7, 'admin@x', { confirmar: true });
+      expect(selloDe(client).sql).toMatch(/estado = 'lista'/);
+    });
+
+    test('NO re-sella lo ya sellado: reabrir y volver a cerrar no borra la marca', async () => {
+      // Sin el `cerrada_en IS NULL`, reabrir el período y volver a cerrarlo
+      // reescribiría puntaje_al_cierre con el valor YA corregido — es decir,
+      // sería la forma de hacer desaparecer la prueba de la corrección.
+      const client = conEstado({ periodo: ACTIVO, conteo: [{ estado: 'lista', total: 292 }] });
+      await periodos.cerrar(7, 'admin@x');
+      expect(selloDe(client).sql).toMatch(/cerrada_en IS NULL/);
+    });
+
+    test('el sello se cuenta en la bitácora del cierre', async () => {
+      const client = conEstado({ periodo: ACTIVO, conteo: [{ estado: 'lista', total: 292 }] });
+      await periodos.cerrar(7, 'admin@x');
+      expect(bitacoraDe(client)).toHaveProperty('selladas');
+    });
   });
 
   test('un período que no está activo no se cierra', async () => {

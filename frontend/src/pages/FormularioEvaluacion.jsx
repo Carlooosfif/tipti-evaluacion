@@ -103,6 +103,30 @@ export default function FormularioEvaluacion() {
           <span className={`chip ${ev.estado}`}>{ev.estado.replace('_', ' ')}</span>
         </p>
 
+        {/* H8: quien esté editando un resultado ya cerrado tiene que saberlo
+            ANTES de escribir, no descubrirlo al ver el PDF después. */}
+        {ev.cerrada_en && (
+          <div className={`aviso ${ev.corregida_tras_cierre ? 'error' : ''}`} role="status">
+            {ev.corregida_tras_cierre ? (
+              <>
+                <strong>Resultado corregido después del cierre.</strong>{' '}
+                Puntaje al cierre <strong>{ev.puntaje_al_cierre ?? '—'}</strong> → actual{' '}
+                <strong>{ev.puntaje_final ?? '—'}</strong>
+                {Number(ev.correcciones) > 1 && ` · ${ev.correcciones} correcciones`}
+                {ev.ultima_correccion_motivo && <> · Motivo: {ev.ultima_correccion_motivo}</>}
+                <br />Queda registrado en el PDF y en el consolidado.
+              </>
+            ) : (
+              <>
+                <strong>Esta evaluación ya se cerró</strong> con puntaje{' '}
+                <strong>{ev.puntaje_al_cierre ?? '—'}</strong>. Cualquier cambio quedará
+                marcado como corrección posterior al cierre, visible en el PDF y en el
+                consolidado.
+              </>
+            )}
+          </div>
+        )}
+
         {faltantes && <div className="aviso error" role="alert">
           <strong>No se puede cerrar todavía:</strong>
           <ul style={{ margin: '4px 0 0 18px' }}>{faltantes.map((f) => <li key={f}>{f}</li>)}</ul>

@@ -149,7 +149,15 @@ export default function PanelEvaluador() {
                 <td>{e.formato_codigo}</td>
                 <td><span className={claseColor(e.puntaje_final)}>{e.puntaje_final ?? '—'}</span></td>
                 <td><span className={`chip ${e.estado}`}>{e.estado.replace('_', ' ')}</span>{' '}
-                  {e.es_muestra && <span className="chip manual" style={{ fontSize: 10 }}>muestra</span>}</td>
+                  {e.es_muestra && <span className="chip manual" style={{ fontSize: 10 }}>muestra</span>}
+                  {/* H8: la corrección posterior al cierre se ve en el listado,
+                      no solo abriendo la evaluación. */}
+                  {e.corregida_tras_cierre && (
+                    <span className="chip reabierta" style={{ fontSize: 10 }}
+                      title={`Corregida después del cierre · puntaje al cierre ${e.puntaje_al_cierre ?? '—'}`}>
+                      corregida
+                    </span>
+                  )}</td>
                 {(u.rol === 'administrador' || u.rol === 'superadministrador') && (
                   <td>
                     {/* DEUDA: la 'Q' del nombre del archivo está cableada, así que
