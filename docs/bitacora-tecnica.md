@@ -378,4 +378,37 @@ habitual los borra sin aviso.
   evaluación, búsqueda sin tildes, resolución del ID y los dos casos de "no tiene"
 - Regresión: RBAC 42/42, etiquetas 11/11, integridad 12/12
 - No toca el esquema
+## 2026-10-11 — Verificación de RF-06 (PDF individual)
+**Commit:** sin cambios de código (verificado sobre 23870d4)
 
+- Reporte inicial: el PDF individual "pedía un código". Causa: el entorno local
+  ejecutaba imágenes Docker anteriores a 23870d4. Tras `docker compose up --build`
+  la descarga funciona según lo diseñado en 23870d4.
+- Hallazgo no buscado: no hay garantía de que el entorno en ejecución corresponda
+  al commit actual. Se resolverá en la fase de despliegue (imágenes construidas
+  desde el commit en CI).
+
+  
+## 2026-10-11 — Verificación de RF-06 y normalización de finales de línea
+**Commit:** ver abajo (sin cambios de código funcional)
+
+### RF-06: PDF individual
+- Reporte inicial: la descarga del PDF individual "pedía un código". Causa: el
+  entorno local ejecutaba imágenes Docker anteriores a 23870d4. Tras
+  `docker compose up -d --build` la descarga funciona según lo diseñado en 23870d4.
+- Hallazgo no buscado: nada garantiza que el entorno en ejecución corresponda al
+  commit actual. Se resolverá en la fase de despliegue construyendo las imágenes
+  desde el commit en CI.
+
+### Finales de línea
+- Problema: en Windows (core.autocrlf) aparecían archivos modificados sin cambios
+  reales (backend/src/config/db.js, validar.js), con riesgo de commitear ruido o
+  de descartar cambios reales por confusión.
+- Decisión: `.gitattributes` con `* text=auto eol=lf`; excepciones CRLF para
+  scripts de Windows (.ps1, .bat) y binarios declarados (png, jpg, pdf, xlsx).
+- Alternativas descartadas: `core.autocrlf` por máquina. Depende de la configuración
+  de cada desarrollador y no viaja con el repositorio.
+- Contrapartida: ninguna práctica. `git add --renormalize .` no modificó archivos,
+  porque el índice ya estaba en LF; el problema estaba solo en la copia de trabajo.
+- Hallazgo no buscado: `Out-File -Encoding utf8NoBOM` no existe en Windows
+  PowerShell 5.1. Los scripts de despliegue deben evitar depender de PowerShell 7.
