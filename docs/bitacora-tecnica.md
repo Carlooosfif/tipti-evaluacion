@@ -331,5 +331,51 @@ reintroducido la evadibilidad.
   H5-H11 11/11.
 - Los tres CHECK verificados con UPDATE directos en psql.
 
-### Resumen completo
-[pegar aquí el reporte tal cual]
+
+## 2026-09-19 — Descarga de PDF por colaborador y deudas de nomenclatura en frontend
+**Commit:** 23870d4  **Sección del documento:** 7.1 (diseño), 7.4 (resultados)
+
+### Problema
+La tarjeta de PDF individual en Reportes pedía el ID interno de la evaluación.
+Para obtenerlo había que ir a otra pantalla, buscar a la persona y volver —
+momento en el que ya se podría haber descargado allí. El campo filtraba el
+modelo de datos a la interfaz y no resolvía nada que no se hiciera mejor en otro
+sitio. En paralelo, cinco puntos del frontend etiquetaban períodos históricos
+con la frecuencia vigente de la empresa o con una Q cableada.
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Selección del colaborador | Búsqueda por nombre o cédula con normalización de tildes; el ID se resuelve por debajo | 292 colaboradores hacen inusable un desplegable plano; sin normalizar, "cardenas" no encuentra a Cárdenas, y son los apellidos más frecuentes |
+| Caso sin evaluación en el período | Se informa en qué períodos sí la tiene, con descarga por cada uno; si no tiene ninguna, se explica la causa (falta formato o evaluador) | Antes era un 404 opaco al pulsar Descargar |
+| JOIN a config_periodo en backend | Incluidos en este commit | Son aditivos y existen solo para alimentar los arreglos de render; en su propio commit no habrían cambiado nada observable |
+| Regla de nomenclatura en el cliente | etiquetaDesdeSnapshot() en frontend/src/periodos.js, gemelo del de periodo.util.js | La regla vive en un solo sitio también en el cliente |
+| Criterio documentado | Si una pantalla muestra algo que ya ocurrió, la frecuencia sale del registro; configEmpresa() solo para construir selectores de períodos futuros | Aplicación al frontend de la regla ya fijada en el backend |
+
+### Deudas cerradas
+- PanelEvaluador.jsx:156 — Q cableada en el nombre del PDF
+- Dashboard.jsx:115 — Q cableada como respaldo del gráfico
+- Auditoria.jsx:77 — frecuencia vigente en períodos históricos
+- FormularioEvaluacion.jsx:102 — lo mismo en la cabecera de la evaluación
+- PanelEvaluador.jsx (etiqueta de fila y filtro de período) — no estaba en la
+  lista; mismo bug en la misma pantalla ya intervenida
+
+### Hallazgos no buscados
+**db/seed/seed.py borra la base en cada `docker compose --profile dev up -d`**,
+no solo con --build. Empieza con un DELETE FROM de todas las tablas, desactivando
+el trigger append-only de la bitácora para poder vaciarla. Medido:
+1460 filas → `up -d backend` → 1460 → `--profile dev up -d` → 0.
+Comando seguro para recargar un servicio sin perder el estado:
+`docker compose up -d backend`, sin perfil. En producción no aplica, porque sin
+perfil el servicio seed no se levanta.
+**Riesgo para la defensa:** preparar datos de demo y reiniciar con el comando
+habitual los borra sin aviso.
+
+### Verificación
+- npm test: 189/189 · npm run build: OK
+- 10/10 comprobaciones del flujo nuevo contra la API real: frecuencia presente en
+  las 1460 evaluaciones y en el detalle, null en las 20 filas de bitácora sin
+  evaluación, búsqueda sin tildes, resolución del ID y los dos casos de "no tiene"
+- Regresión: RBAC 42/42, etiquetas 11/11, integridad 12/12
+- No toca el esquema
+
