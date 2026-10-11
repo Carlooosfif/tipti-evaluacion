@@ -122,7 +122,7 @@ export default function PanelEvaluador() {
           <option value="reabierta">Reabiertas</option>
           <option value="lista">Listas</option>
         </select>
-        {(u.rol === 'administrador' || u.rol === 'superadministrador' || u.rol === 'lectura') && (
+        {(u.rol === 'administrador' || u.rol === 'lectura') && (
           <select style={{ width: 190 }} value={filtros.evaluador} aria-label="Filtrar por evaluador"
             onChange={(e) => aplicarFiltros({ ...filtros, evaluador: e.target.value })}>
             <option value="">Todo evaluador</option>
@@ -136,7 +136,7 @@ export default function PanelEvaluador() {
           <thead><tr>
             <th>Período</th><th>Colaborador</th><th>Cargo · Área</th>
             <th>Formato</th><th>Puntaje</th><th>Estado</th>
-            {(u.rol === 'administrador' || u.rol === 'superadministrador') && <th>PDF</th>}
+            {(u.rol === 'administrador') && <th>PDF</th>}
           </tr></thead>
           <tbody>
             {visibles.map((e) => (
@@ -156,7 +156,7 @@ export default function PanelEvaluador() {
                       corregida
                     </span>
                   )}</td>
-                {(u.rol === 'administrador' || u.rol === 'superadministrador') && (
+                {(u.rol === 'administrador') && (
                   <td>
                     {/* El nombre del archivo usa la etiqueta real del período.
                         Antes llevaba la 'Q' cableada, así que un ciclo mensual se

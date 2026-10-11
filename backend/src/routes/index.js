@@ -1,10 +1,19 @@
 // ============================================================================
-// routes/index.js — Enrutamiento con RBAC declarativo por endpoint
+// routes/index.js — Enrutamiento con autorización declarativa por PERMISO
+// ----------------------------------------------------------------------------
+// Cada ruta declara el permiso que exige (`permitir('x')`) o que es pública
+// (`publica('motivo')`). Qué roles tiene cada permiso NO se decide aquí: vive
+// en config/permisos.js, la fuente de verdad, de la que se genera
+// docs/matriz-rbac.md. Un test falla si alguna ruta no declara ninguna de las
+// dos cosas.
+//
+// Superadministrador (Sistemas) y administrador (RRHH) tienen funciones
+// disjuntas — ver la cabecera de config/permisos.js.
 // ============================================================================
 const { Router } = require('express');
-const { requireAuth } = require('../middleware/auth');
-const { requireRole } = require('../middleware/rbac');
+const { permitir, publica } = require('../middleware/rbac');
 const { NODE_ENV, esProduccion, AUTH_MODE } = require('../config/env');
+const db = require('../config/db');
 
 const auth = require('../controllers/auth.controller');
 const colaboradores = require('../controllers/colaboradores.controller');
@@ -17,19 +26,12 @@ const notificaciones = require('../controllers/notificaciones.controller');
 const analitica = require('../controllers/analitica.controller');
 const bitacora = require('../controllers/bitacora.controller');
 const usuarios = require('../controllers/usuarios.controller');
+const administradores = require('../controllers/administradores.controller');
 const empresa = require('../controllers/empresa.controller');
 const datosMuestra = require('../controllers/datosMuestra.controller');
 const asignaciones = require('../controllers/asignaciones.controller');
 
 const router = Router();
-// 'superadministrador' tiene TODO el alcance de 'administrador' (por eso
-// aparece en los mismos grupos), más la configuración de marca exclusiva de
-// 'soloSuperAdmin' (ver /config-empresa más abajo).
-const soloAdmin = [requireAuth, requireRole('administrador', 'superadministrador')];
-const evaluadorOAdmin = [requireAuth, requireRole('administrador', 'superadministrador', 'evaluador')];
-const cualquierRol = [requireAuth, requireRole('administrador', 'superadministrador', 'evaluador', 'lectura')];
-const adminOLectura = [requireAuth, requireRole('administrador', 'superadministrador', 'lectura')];
-const soloSuperAdmin = [requireAuth, requireRole('superadministrador')];
 
 // --- Autenticación ---
 // H1: el login simulado NO EXISTE en producción — la ruta ni siquiera se
@@ -39,107 +41,112 @@ const soloSuperAdmin = [requireAuth, requireRole('superadministrador')];
 // config/validar.js), de modo que esta condición es la segunda línea, no la
 // primera.
 if (!esProduccion && AUTH_MODE === 'dev') {
-  router.post('/auth/dev-login', auth.devLogin);
+  router.post('/auth/dev-login', publica('login simulado; solo existe en desarrollo'), auth.devLogin);
 }
-router.post('/auth/google', auth.googleLogin);
-router.get('/auth/me', requireAuth, auth.me);
+router.post('/auth/google', publica('es la propia puerta de entrada'), auth.googleLogin);
+router.get('/auth/me', ...permitir('sesion.ver'), auth.me);
 
-// H2: el diagnóstico que antes publicaba /api/health sin token. Saber en qué
-// modo de autenticación corre el sistema es información de administración.
-router.get('/health/detalle', ...soloAdmin, (_req, res) =>
-  res.json({ ok: true, servicio: 'backend', env: NODE_ENV, auth: AUTH_MODE }));
+// H2: diagnóstico técnico. Es información de INFRAESTRUCTURA (entorno, modo de
+// autenticación, base de datos conectada), así que es del superadministrador
+// —Sistemas—, no de RRHH. `base` permite además a la prueba e2e confirmar que
+// corre contra su base desechable y no contra la de desarrollo.
+router.get('/health/detalle', ...permitir('infra.diagnostico'), async (_req, res, next) => {
+  try {
+    const { rows } = await db.query('SELECT current_database() AS base');
+    res.json({ ok: true, servicio: 'backend', env: NODE_ENV, auth: AUTH_MODE, base: rows[0].base });
+  } catch (e) { next(e); }
+});
 
-// --- Configuración de empresa: GET es PÚBLICO (sin requireAuth) porque el
-// login la necesita antes de autenticar — solo expone marca (nombre/color/
-// dominio), nunca datos sensibles. Responsabilidades separadas (Fase 3):
-//   * PUT /config-empresa            -> identidad visual, SOLO superadmin.
-//   * PUT /config-empresa/frecuencia -> ciclo de evaluación, SOLO admin
-//     (junto con creación de períodos y matriz de secciones, ya suyas).
-router.get('/config-empresa', empresa.obtener);
-router.put('/config-empresa', ...soloSuperAdmin, empresa.actualizar);
-router.put('/config-empresa/frecuencia', ...soloAdmin, empresa.actualizarFrecuencia);
+// --- Configuración de la instalación ---
+// GET es PÚBLICO: el login la necesita antes de autenticar. Solo expone marca y
+// dominios de acceso, nunca datos sensibles.
+router.get('/config-empresa', publica('el login necesita la marca antes de autenticar'), empresa.obtener);
+router.put('/config-empresa', ...permitir('marca.editar'), empresa.actualizar);
+// Los dominios van aparte de la marca: cambiar quién puede entrar no es lo
+// mismo que cambiar un color. Tienen su propia validación (no se puede excluir
+// a quien guarda) y su propia acción en la bitácora.
+router.put('/config-empresa/dominios', ...permitir('dominios.editar'), empresa.actualizarDominios);
+router.put('/config-empresa/frecuencia', ...permitir('ciclo.configurar'), empresa.actualizarFrecuencia);
 
-// --- Base maestra: solo administrador (RB-13) ---
-router.get('/colaboradores', ...soloAdmin, colaboradores.listar);
+// --- Cuentas de administrador: exclusivas del superadministrador ---
+router.get('/administradores', ...permitir('administradores.gestionar'), administradores.listar);
+router.post('/administradores', ...permitir('administradores.gestionar'), administradores.crear);
+router.put('/administradores/:cedula', ...permitir('administradores.gestionar'), administradores.actualizar);
+router.patch('/administradores/:cedula/estado', ...permitir('administradores.gestionar'), administradores.cambiarEstado);
 
-// --- Asignaciones (Fase 4): las DOS mitades de la evaluabilidad — qué
-// formato le toca a cada colaborador y quién lo evalúa — gestionadas por el
-// administrador, ya sin depender de la base maestra corporativa. El evaluador
-// reutiliza la propagación de reasignaciones existente (RF-03); el formato
-// NO propaga a evaluaciones ya instanciadas (ver asignaciones.service.js). ---
-router.get('/asignaciones', ...soloAdmin, asignaciones.listar);
-router.get('/asignaciones/evaluadores', ...soloAdmin, asignaciones.evaluadoresValidos);
-router.get('/asignaciones/sin-evaluador', ...soloAdmin, asignaciones.sinEvaluador);
-router.get('/asignaciones/sin-formato', ...soloAdmin, asignaciones.sinFormato);
-router.get('/asignaciones/formato-inactivo', ...soloAdmin, asignaciones.formatoInactivo);
-router.patch('/asignaciones/:cedula', ...soloAdmin, asignaciones.asignarIndividual);
-router.patch('/asignaciones/:cedula/formato', ...soloAdmin, asignaciones.asignarFormatoIndividual);
-router.post('/asignaciones/masiva', ...soloAdmin, asignaciones.asignarMasivo);
-router.post('/asignaciones/formato-masiva', ...soloAdmin, asignaciones.asignarFormatoMasivo);
+// --- Cuentas de evaluador y lectura: exclusivas del administrador ---
+router.get('/usuarios', ...permitir('usuarios.gestionar'), usuarios.listar);
+router.post('/usuarios', ...permitir('usuarios.gestionar'), usuarios.crear);
+router.put('/usuarios/:cedula', ...permitir('usuarios.gestionar'), usuarios.actualizar);
+router.patch('/usuarios/:cedula/estado', ...permitir('usuarios.gestionar'), usuarios.cambiarEstado);
 
-// --- Períodos (RF-05): gestión exclusiva del administrador ---
-router.get('/periodos', ...evaluadorOAdmin, periodos.listar);
-router.post('/periodos', ...soloAdmin, periodos.crear);
-router.post('/periodos/:id/activar', ...soloAdmin, periodos.activar);
+// --- Base maestra (RB-13) ---
+router.get('/colaboradores', ...permitir('colaboradores.ver'), colaboradores.listar);
+
+// --- Asignaciones (Fase 4): qué formato le toca a cada colaborador y quién lo
+// evalúa. El evaluador reutiliza la propagación de reasignaciones (RF-03); el
+// formato NO propaga a evaluaciones ya instanciadas (ver asignaciones.service). ---
+router.get('/asignaciones', ...permitir('asignaciones.gestionar'), asignaciones.listar);
+router.get('/asignaciones/evaluadores', ...permitir('asignaciones.gestionar'), asignaciones.evaluadoresValidos);
+router.get('/asignaciones/sin-evaluador', ...permitir('asignaciones.gestionar'), asignaciones.sinEvaluador);
+router.get('/asignaciones/sin-formato', ...permitir('asignaciones.gestionar'), asignaciones.sinFormato);
+router.get('/asignaciones/formato-inactivo', ...permitir('asignaciones.gestionar'), asignaciones.formatoInactivo);
+router.patch('/asignaciones/:cedula', ...permitir('asignaciones.gestionar'), asignaciones.asignarIndividual);
+router.patch('/asignaciones/:cedula/formato', ...permitir('asignaciones.gestionar'), asignaciones.asignarFormatoIndividual);
+router.post('/asignaciones/masiva', ...permitir('asignaciones.gestionar'), asignaciones.asignarMasivo);
+router.post('/asignaciones/formato-masiva', ...permitir('asignaciones.gestionar'), asignaciones.asignarFormatoMasivo);
+
+// --- Períodos (RF-05) ---
+router.get('/periodos', ...permitir('periodos.ver'), periodos.listar);
+router.post('/periodos', ...permitir('periodos.gestionar'), periodos.crear);
+router.post('/periodos/:id/activar', ...permitir('periodos.gestionar'), periodos.activar);
 // Cerrar exige { confirmar: true } si quedan evaluaciones sin terminar; sin
 // ese campo responde 409 con el desglose. Reabrir exige motivo y que no haya
 // otro período activo (ver periodos.service.js).
-router.post('/periodos/:id/cerrar', ...soloAdmin, periodos.cerrar);
-router.post('/periodos/:id/reabrir', ...soloAdmin, periodos.reabrir);
+router.post('/periodos/:id/cerrar', ...permitir('periodos.gestionar'), periodos.cerrar);
+router.post('/periodos/:id/reabrir', ...permitir('periodos.gestionar'), periodos.reabrir);
+router.post('/periodos/:id/recordatorio', ...permitir('periodos.gestionar'), notificaciones.recordatorio);
 
-// --- Formatos (Fase 3: CRUD del administrador — Tipti ya no viene
-// precargado, ver "Generar datos de muestra"). Ponderaciones y competencias
-// siguen siendo edición versionada, como siempre. ---
-router.get('/formatos', ...evaluadorOAdmin, formatos.listar);
-router.post('/formatos', ...soloAdmin, formatos.crear);
-router.put('/formatos/:codigo', ...soloAdmin, formatos.actualizar);
-router.patch('/formatos/:codigo/estado', ...soloAdmin, formatos.cambiarEstado);
-router.get('/formatos/:codigo/ponderaciones/historial', ...soloAdmin, formatos.historial);
-router.put('/formatos/:codigo/ponderaciones', ...soloAdmin, formatos.editarPonderaciones);
-router.get('/formatos/:codigo/competencias', ...soloAdmin, formatos.competencias);
-router.put('/formatos/:codigo/competencias', ...soloAdmin, formatos.editarCompetencias);
+// --- Formatos (Fase 3): ponderaciones y competencias con edición versionada ---
+router.get('/formatos', ...permitir('formatos.ver'), formatos.listar);
+router.post('/formatos', ...permitir('formatos.gestionar'), formatos.crear);
+router.put('/formatos/:codigo', ...permitir('formatos.gestionar'), formatos.actualizar);
+router.patch('/formatos/:codigo/estado', ...permitir('formatos.gestionar'), formatos.cambiarEstado);
+router.get('/formatos/:codigo/ponderaciones/historial', ...permitir('formatos.gestionar'), formatos.historial);
+router.put('/formatos/:codigo/ponderaciones', ...permitir('formatos.gestionar'), formatos.editarPonderaciones);
+router.get('/formatos/:codigo/competencias', ...permitir('formatos.gestionar'), formatos.competencias);
+router.put('/formatos/:codigo/competencias', ...permitir('formatos.gestionar'), formatos.editarCompetencias);
 
 // --- Evaluaciones: lectura por rol + ciclo de vida (RF-02) ---
-router.get('/evaluaciones', ...cualquierRol, evaluaciones.listar);
-router.get('/evaluaciones/:id', ...cualquierRol, evaluaciones.detalle);
-router.patch('/evaluaciones/:id', ...evaluadorOAdmin, evaluaciones.guardarParcial);
-router.post('/evaluaciones/:id/marcar-lista', ...evaluadorOAdmin, evaluaciones.marcarLista);
-router.post('/evaluaciones/:id/reabrir', ...soloAdmin, evaluaciones.reabrir);
+router.get('/evaluaciones', ...permitir('evaluaciones.ver'), evaluaciones.listar);
+router.get('/evaluaciones/:id', ...permitir('evaluaciones.ver'), evaluaciones.detalle);
+router.patch('/evaluaciones/:id', ...permitir('evaluaciones.editar'), evaluaciones.guardarParcial);
+router.post('/evaluaciones/:id/marcar-lista', ...permitir('evaluaciones.editar'), evaluaciones.marcarLista);
+router.post('/evaluaciones/:id/reabrir', ...permitir('evaluaciones.reabrir'), evaluaciones.reabrir);
 
 // --- Sincronización con base maestra corporativa (RF-03) ---
-router.post('/sincronizacion', ...soloAdmin, sincronizacion.ejecutar);
+router.post('/sincronizacion', ...permitir('sincronizacion.ejecutar'), sincronizacion.ejecutar);
 
-// --- Datos de muestra (Fase 3): el seed base deja la BD sin evaluaciones;
-// esto genera períodos históricos + evaluaciones de EJEMPLO bajo pedido
-// (demo/analítica), claramente marcados (es_muestra) e idempotente — nunca
-// pisa un período real. Mismo grupo que administra períodos y formatos.
-router.post('/datos-muestra/generar', ...soloAdmin, datosMuestra.generar);
+// --- Datos de muestra (Fase 3): idempotente y marcado es_muestra; nunca pisa
+// un período real ---
+router.post('/datos-muestra/generar', ...permitir('datosMuestra.generar'), datosMuestra.generar);
 
-// --- Reportes (RF-06): exclusivos del administrador ---
-router.get('/evaluaciones/:id/pdf', ...soloAdmin, reportes.pdf);
-router.get('/reportes/consolidado', ...soloAdmin, reportes.consolidado);
+// --- Reportes (RF-06) ---
+router.get('/evaluaciones/:id/pdf', ...permitir('reportes.exportar'), reportes.pdf);
+router.get('/reportes/consolidado', ...permitir('reportes.exportar'), reportes.consolidado);
 
-// --- Recordatorios de período (RF-05) ---
-router.post('/periodos/:id/recordatorio', ...soloAdmin, notificaciones.recordatorio);
+// --- Analítica (RF-08): proxy al microservicio ---
+router.get('/analitica/tendencias', ...permitir('analitica.ver'), analitica.tendencias);
+router.get('/analitica/tendencias/:cedula', ...permitir('analitica.ver'), analitica.tendenciaDetalle);
+router.get('/analitica/pdi/:cedula', ...permitir('analitica.ver'), analitica.pdi);
+router.post('/analitica/entrenar', ...permitir('analitica.gestionar'), analitica.entrenar);
+router.post('/analitica/clasificar', ...permitir('analitica.gestionar'), analitica.clasificar);
+router.post('/analitica/correccion', ...permitir('analitica.gestionar'), analitica.corregir);
 
-// --- Analítica (RF-08): proxy al microservicio. Las vistas de solo lectura
-// también las ve 'lectura' (observador de RRHH/dirección); entrenar/clasificar/
-// corregir son acciones de escritura, exclusivas del administrador. ---
-router.get('/analitica/tendencias', ...adminOLectura, analitica.tendencias);
-router.get('/analitica/tendencias/:cedula', ...adminOLectura, analitica.tendenciaDetalle);
-router.get('/analitica/pdi/:cedula', ...adminOLectura, analitica.pdi);
-router.post('/analitica/entrenar', ...soloAdmin, analitica.entrenar);
-router.post('/analitica/clasificar', ...soloAdmin, analitica.clasificar);
-router.post('/analitica/correccion', ...soloAdmin, analitica.corregir);
-
-// --- Bitácora de auditoría (RF-07): exclusiva del administrador ---
-router.get('/bitacora', ...soloAdmin, bitacora.listar);
-
-// --- Gestión de usuarios (roles evaluador/lectura): exclusiva del admin.
-// El administrador único NUNCA se crea/edita por aquí (ver usuarios.service.js).
-router.get('/usuarios', ...soloAdmin, usuarios.listar);
-router.post('/usuarios', ...soloAdmin, usuarios.crear);
-router.put('/usuarios/:cedula', ...soloAdmin, usuarios.actualizar);
-router.patch('/usuarios/:cedula/estado', ...soloAdmin, usuarios.cambiarEstado);
+// --- Bitácora de auditoría (RF-07) ---
+// Del administrador, no del superadministrador: quien configura la instalación
+// no audita la operación. Las acciones del superadministrador SÍ quedan
+// registradas aquí y las revisa el administrador.
+router.get('/bitacora', ...permitir('bitacora.ver'), bitacora.listar);
 
 module.exports = router;

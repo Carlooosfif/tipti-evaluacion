@@ -11,12 +11,13 @@ colaboradores evaluados, ni períodos, ni evaluaciones:
     siembra con los valores de Tipti (Tipti S.A., "Evaluación de Desempeño",
     #F26A21, tipti.market, frecuencia 'trimestral') como EJEMPLO de
     configuración por defecto — el superadministrador puede cambiarlos todos.
-  - 1 cuenta 'superadministrador' (superadmin@tipti.market): el dueño del
-    producto (Tipti como proveedor), no un colaborador evaluado. Configura
-    identidad visual (Configuración de marca).
-  - 1 cuenta 'administrador' (admin.do@tipti.market): gestiona el ciclo de
-    evaluación, crea los FORMATOS (Fase 3 — ya no vienen precargados),
-    períodos, usuarios, etc.
+  - 1 cuenta 'superadministrador' (superadmin@tipti.market): Sistemas.
+    Configura la instalación: marca, dominios de acceso y cuentas de
+    administrador. No opera el proceso de evaluación. Es la ÚNICA vía para
+    crear un superadministrador: la API no lo permite.
+  - 1 cuenta 'administrador' (admin.do@tipti.market): RRHH. Opera el ciclo de
+    evaluación: formatos, períodos, evaluadores, asignaciones, auditoría.
+    Los demás administradores los crea el superadministrador desde la API.
   Ambas se siembran como filas 'manual' de la tabla `colaboradores` (cédula
   sintética, sin formato_codigo: no son colaboradores evaluados) — mismo
   mecanismo que ya usan los usuarios creados a mano desde la gestión de
@@ -65,10 +66,11 @@ def main():
     # Tipti es el primer cliente, no algo fijo en el código: se siembra como
     # EJEMPLO de configuración por defecto (el superadmin la puede cambiar toda).
     cur.execute("""INSERT INTO config_empresa
-        (nombre_empresa, nombre_sistema, color_primario, dominio_correo, logo_texto,
+        (nombre_empresa, nombre_sistema, color_primario, dominios_correo, logo_texto,
          frecuencia_evaluacion)
         VALUES (%s,%s,%s,%s,%s,%s)""",
-        ("Tipti S.A.", "Evaluación de Desempeño", "#F26A21", "tipti.market", "tipti", "trimestral"))
+        # psycopg2 adapta la lista de Python a un TEXT[] de PostgreSQL.
+        ("Tipti S.A.", "Evaluación de Desempeño", "#F26A21", ["tipti.market"], "tipti", "trimestral"))
 
     # -- 1. Cuentas mínimas para entrar -------------------------------------------
     # Ninguna de las dos es un colaborador evaluado: origen='manual' (fuera de

@@ -6,9 +6,15 @@ module.exports = {
   obtener: async (_req, res, next) => {
     try { res.json(await svc.obtener()); } catch (e) { next(e); }
   },
-  // Identidad visual — exclusivo del superadministrador (ver routes/index.js).
+  // Identidad visual (permiso 'marca.editar', ver config/permisos.js).
   actualizar: async (req, res, next) => {
     try { res.json(await svc.actualizar(req.body, req.user.correo)); }
+    catch (e) { next(e); }
+  },
+  // Dominios de acceso (permiso 'dominios.editar'). Recibe el usuario
+  // completo: la validación necesita el correo de quien guarda.
+  actualizarDominios: async (req, res, next) => {
+    try { res.json(await svc.actualizarDominios(req.body.dominios_correo, req.user)); }
     catch (e) { next(e); }
   },
   // Frecuencia del ciclo — exclusivo del administrador (ver routes/index.js).

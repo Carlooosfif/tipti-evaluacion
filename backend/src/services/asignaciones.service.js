@@ -34,20 +34,20 @@ const db = require('../config/db');
 const { AppError } = require('../middleware/error');
 const repo = require('../repositories/colaboradores.repo');
 const evaluacionesRepo = require('../repositories/evaluaciones.repo');
+const { rolesCon } = require('../config/permisos');
 
 // ROLES QUE PUEDEN EVALUAR — predicado ÚNICO del sistema.
 //
-// No es una lista de preferencia: se deriva del RBAC. Poder evaluar significa
-// poder ejecutar PATCH /evaluaciones/:id y marcar-lista, que en routes/index.js
-// están protegidos con `evaluadorOAdmin` — exactamente estos tres roles.
-// 'lectura' y rol NULL quedan fuera porque el enrutador ya se lo impide.
+// No es una lista de preferencia: se DERIVA del permiso 'evaluaciones.editar'
+// de config/permisos.js, que es el que protege PATCH /evaluaciones/:id y
+// marcar-lista. Poder evaluar ES poder ejecutar esas rutas. 'lectura', el
+// superadministrador y rol NULL quedan fuera porque el permiso no los incluye.
 //
-// Antes convivían DOS reglas: esta y otra en usuarios.service.js que exigía
-// rol exactamente 'evaluador'. Con aquella, el administrador de Desarrollo
-// Organizacional no podía figurar como evaluador de su propio equipo, aunque
-// el sistema sí le dejaba abrir y completar el formulario. Era una cuarta
-// lista paralela que contradecía al enrutador.
-const ROLES_QUE_PUEDEN_EVALUAR = ['evaluador', 'administrador', 'superadministrador'];
+// Antes esta lista estaba escrita a mano (e incluía al superadministrador, que
+// hoy no puede tocar evaluaciones), y antes aún convivía con otra en
+// usuarios.service.js que exigía rol exactamente 'evaluador'. Derivarla hace
+// imposible que vuelva a contradecir al enrutador.
+const ROLES_QUE_PUEDEN_EVALUAR = rolesCon('evaluaciones.editar');
 // Cuentas de sistema: gestionan el ciclo, no son sujetos de evaluación — el
 // mismo criterio que colaboradores.repo.js::SUJETO_EVALUACION aplica en SQL.
 const ROLES_SISTEMA = ['administrador', 'superadministrador'];
@@ -67,7 +67,8 @@ async function validarEvaluador(correo, client) {
   if (!evaluador) throw new AppError(400, 'El evaluador indicado no existe o está inactivo');
   if (!ROLES_QUE_PUEDEN_EVALUAR.includes(evaluador.rol)) {
     throw new AppError(400,
-      `El evaluador debe tener rol evaluador (o administrador/superadministrador); ${evaluador.correo} tiene rol ${evaluador.rol || 'ninguno'}`);
+      `El evaluador debe tener rol ${ROLES_QUE_PUEDEN_EVALUAR.join(' o ')}; ` +
+      `${evaluador.correo} tiene rol ${evaluador.rol || 'ninguno'}`);
   }
   return evaluador;
 }
@@ -196,7 +197,7 @@ async function evaluacionesEnCurso(client, cedula) {
 
 module.exports = {
   listar: (filtros) => repo.listarAsignables(filtros),
-  evaluadoresValidos: () => repo.listarEvaluadoresValidos(),
+  evaluadoresValidos: () => repo.listarEvaluadoresValidos(ROLES_QUE_PUEDEN_EVALUAR),
   sinEvaluador: () => repo.listarAsignables({ estado: 'sin_evaluador', limit: 5000 }),
   sinFormato: () => repo.listarAsignables({ estado: 'sin_formato', limit: 5000 }),
   formatoInactivo: () => repo.listarAsignables({ estado: 'formato_inactivo', limit: 5000 }),

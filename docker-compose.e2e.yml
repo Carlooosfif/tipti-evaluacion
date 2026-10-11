@@ -1,0 +1,87 @@
+# ============================================================================
+# docker-compose.e2e.yml — Pila DESECHABLE para la prueba e2e de RBAC
+# ----------------------------------------------------------------------------
+# La usa backend/tests/e2e/rbac.e2e.mjs (npm run test:rbac), que la levanta,
+# la usa y la destruye con `down -v`. NO es un override del compose de
+# desarrollo, sino un archivo independiente, a propósito:
+#   * proyecto propio ('tipti-rbac-e2e'): sus volúmenes son otros, así que un
+#     `down -v` de aquí jamás toca la base de desarrollo;
+#   * base con OTRO nombre (tipti_eval_e2e): la prueba lo comprueba vía
+#     /api/health/detalle antes de escribir nada, y se niega a seguir si no
+#     coincide;
+#   * sin los puertos del entorno de desarrollo (5432, 8080): solo el backend
+#     se publica, en 127.0.0.1 y en un puerto propio. Puede convivir con la
+#     pila de desarrollo levantada;
+#   * sin SMTP: los recordatorios no pueden salir a ningún buzón real.
+# ============================================================================
+name: tipti-rbac-e2e
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: tipti_eval_e2e
+      POSTGRES_PASSWORD: postgres_e2e
+    volumes:
+      - pgdata_e2e:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d tipti_eval_e2e"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  seed:
+    build: ./analytics
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres_e2e@db:5432/tipti_eval_e2e
+    volumes:
+      - ./db/seed:/seed:ro
+    command: ["python", "/seed/seed.py"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    build: ./backend
+    environment:
+      NODE_ENV: development
+      AUTH_MODE: dev
+      DATABASE_URL: postgresql://app_rw:app_rw_dev@db:5432/tipti_eval_e2e
+      ANALYTICS_URL: http://analytics:8000
+      SERVICE_TOKEN: e2e-service-token
+      JWT_SECRET: e2e-secret-solo-para-la-prueba-desechable
+      FUENTE_CORPORATIVA_PATH: /fuente/fuente_corporativa.json
+      # Vacío EXPLÍCITO: correo.service queda en modo consola aunque la
+      # máquina que lanza la prueba tenga SMTP_HOST en su entorno.
+      SMTP_HOST: ""
+      # La prueba inicia sesión con varias cuentas seguidas desde la misma IP.
+      LOGIN_MAX_INTENTOS: "1000"
+    volumes:
+      - ./db/fuente:/fuente:ro
+    ports:
+      - "127.0.0.1:${E2E_PUERTO:-4099}:4000"
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4000/api/health || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  analytics:
+    build: ./analytics
+    environment:
+      ANALYTICS_DATABASE_URL: postgresql://analytics_ro:analytics_ro_dev@db:5432/tipti_eval_e2e
+      SERVICE_TOKEN: e2e-service-token
+    volumes:
+      - modelos_e2e:/app/modelos
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata_e2e:
+  modelos_e2e:

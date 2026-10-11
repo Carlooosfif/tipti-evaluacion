@@ -73,7 +73,7 @@ export default function Reportes() {
   // pueden evaluar sin tener el rol 'evaluador' — el admin que evalúa a su
   // propio equipo también aparece en las evaluaciones.
   const evaluadores = [...new Map(colaboradores
-    .filter((c) => ['evaluador', 'administrador', 'superadministrador'].includes(c.rol))
+    .filter((c) => ['evaluador', 'administrador'].includes(c.rol))
     .map((c) => [c.cedula, c.nombre_completo])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
 
   // Sugerencias por NOMBRE o CÉDULA. Son ~292 colaboradores: un desplegable

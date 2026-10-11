@@ -13,7 +13,7 @@ const ETIQUETAS = ['mejora_sostenida', 'estable', 'declive', 'volatil'];
 
 export default function Dashboard() {
   const u = sesion.usuario();
-  const esAdmin = u.rol === 'administrador' || u.rol === 'superadministrador'; // 'lectura': solo consulta, sin reentrenar/corregir
+  const esAdmin = u.rol === 'administrador'; // 'lectura': solo consulta, sin reentrenar/corregir
   const [filas, setFilas] = useState([]);
   const [filtro, setFiltro] = useState('');
   const [area, setArea] = useState(''); // filtro de área: se aplica en cliente (el microservicio solo filtra por atención)

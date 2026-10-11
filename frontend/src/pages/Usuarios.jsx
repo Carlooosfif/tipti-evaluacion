@@ -6,7 +6,8 @@ import { api } from '../api.js';
 // cuentas con rol 'evaluador' o 'lectura'. El admin NO maneja contraseñas —
 // Google OAuth valida la identidad; esta pantalla solo decide qué correo
 // tiene qué rol y si está activo. El rol 'administrador' NUNCA aparece aquí:
-// ni en el listado, ni como opción al crear/editar (se gestiona por seed).
+// ni en el listado, ni como opción al crear/editar. Las cuentas de
+// administrador las gestiona el superadministrador (Administradores.jsx).
 // ============================================================================
 const VACIO = {
   cedula: null, correo: '', nombre_completo: '', cargo: '', area: '', nivel: '',

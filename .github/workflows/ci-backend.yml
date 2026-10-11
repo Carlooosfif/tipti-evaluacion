@@ -2,10 +2,12 @@
 # componente — requisito del protocolo Capstone).
 name: ci-backend
 on:
+  # docs/matriz-rbac.md se genera desde el backend y un test la compara: si
+  # alguien la edita a mano, este CI tiene que correr para detectarlo.
   push:
-    paths: ["backend/**", ".github/workflows/ci-backend.yml"]
+    paths: ["backend/**", "docs/matriz-rbac.md", ".github/workflows/ci-backend.yml"]
   pull_request:
-    paths: ["backend/**"]
+    paths: ["backend/**", "docs/matriz-rbac.md"]
 jobs:
   pruebas:
     runs-on: ubuntu-latest

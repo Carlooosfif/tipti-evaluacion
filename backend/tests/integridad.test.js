@@ -19,6 +19,11 @@ const db = require('../src/config/db');
 const asignaciones = require('../src/services/asignaciones.service');
 const usuarios = require('../src/services/usuarios.service');
 
+// La gestión de cuentas recibe la POLÍTICA (qué roles puede tocar) y el actor
+// completo. Estos tests son los de /usuarios, que opera el administrador.
+const POL = usuarios.POLITICAS.usuarios;
+const ADMIN_ACTOR = { rol: 'administrador', correo: 'admin@x', cedula: 'MADMIN0001' };
+
 // Cliente de transacción falso: responde según el SQL que recibe y guarda todo
 // lo ejecutado para poder afirmar sobre ello.
 function clienteFalso(respuestas = []) {
@@ -49,9 +54,11 @@ beforeEach(() => jest.clearAllMocks());
 
 // ----------------------------------------------------------------------------
 describe('H9 — un único predicado de quién puede evaluar', () => {
-  test('incluye evaluador, administrador y superadministrador', () => {
-    expect(asignaciones.ROLES_QUE_PUEDEN_EVALUAR.sort())
-      .toEqual(['administrador', 'evaluador', 'superadministrador']);
+  test('incluye evaluador y administrador, y ya NO al superadministrador', () => {
+    // Con la separación de funciones el superadministrador no toca
+    // evaluaciones: tampoco puede figurar como evaluador de nadie.
+    expect([...asignaciones.ROLES_QUE_PUEDEN_EVALUAR].sort())
+      .toEqual(['administrador', 'evaluador']);
   });
 
   test('deja fuera a lectura y a quien no es usuario (rol NULL)', () => {
@@ -59,16 +66,17 @@ describe('H9 — un único predicado de quién puede evaluar', () => {
     expect(asignaciones.ROLES_QUE_PUEDEN_EVALUAR).not.toContain(null);
   });
 
-  test('coincide con los roles que el RBAC deja editar evaluaciones', () => {
-    // La regla se DERIVA del enrutador: poder evaluar es poder ejecutar
-    // PATCH /evaluaciones/:id, protegido con `evaluadorOAdmin`. Si algún día
-    // cambia ese grupo y no este predicado, el test lo delata.
-    const rutas = require('fs').readFileSync(
-      require('path').join(__dirname, '../src/routes/index.js'), 'utf8');
-    const grupo = rutas.match(/const evaluadorOAdmin = \[[^\]]+\]/)[0];
-    for (const rol of asignaciones.ROLES_QUE_PUEDEN_EVALUAR) {
-      expect(grupo).toContain(`'${rol}'`);
-    }
+  test('se DERIVA del permiso que protege la edición de evaluaciones', () => {
+    // Poder evaluar ES poder ejecutar PATCH /evaluaciones/:id. Se comprueba
+    // contra el enrutador real (no contra su texto): la ruta exige
+    // 'evaluaciones.editar' y el predicado son exactamente sus roles.
+    const { PERMISOS } = require('../src/config/permisos');
+    const { listarRutas } = require('../src/middleware/rbac');
+    const ruta = listarRutas(require('../src/routes'))
+      .find((r) => r.metodo === 'PATCH' && r.ruta === '/api/evaluaciones/:id');
+    expect(ruta.permiso).toBe('evaluaciones.editar');
+    expect([...asignaciones.ROLES_QUE_PUEDEN_EVALUAR].sort())
+      .toEqual([...PERMISOS['evaluaciones.editar'].roles].sort());
   });
 });
 
@@ -131,7 +139,7 @@ describe('H7 — un solo camino para cambiar el evaluador', () => {
     db.query = jest.fn().mockResolvedValue({ rows: [] });
     const espia = jest.spyOn(asignaciones, 'aplicarEvaluador').mockResolvedValue({});
 
-    await usuarios.actualizar('111', { correo_evaluador: JEFE_NUEVO.correo }, 'admin@x');
+    await usuarios.actualizar(POL, '111', { correo_evaluador: JEFE_NUEVO.correo }, ADMIN_ACTOR);
 
     expect(espia).toHaveBeenCalledTimes(1);
     expect(espia.mock.calls[0][1]).toMatchObject({
@@ -171,27 +179,27 @@ describe('H7 — un solo camino para cambiar el evaluador', () => {
 // ----------------------------------------------------------------------------
 describe('H10 — el dominio corporativo sale de config_empresa', () => {
   test('acepta el dominio configurado por la empresa, no el de la variable de entorno', async () => {
-    empresaRepo.obtener.mockResolvedValue({ dominio_correo: 'otraempresa.com' });
+    empresaRepo.obtener.mockResolvedValue({ dominios_correo: ['otraempresa.com'] });
     colaboradoresRepo.porCorreo.mockResolvedValue(null);
     colaboradoresRepo.crear.mockResolvedValue({ cedula: 'M1', correo: 'ana@otraempresa.com', rol: 'lectura' });
     db.query = jest.fn().mockResolvedValue({ rows: [] });
 
-    await expect(usuarios.crear(
-      { correo: 'ana@otraempresa.com', nombre_completo: 'Ana', rol: 'lectura' }, 'admin@x'))
+    await expect(usuarios.crear(POL,
+      { correo: 'ana@otraempresa.com', nombre_completo: 'Ana', rol: 'lectura' }, ADMIN_ACTOR))
       .resolves.toBeTruthy();
   });
 
   test('rechaza el dominio de OTRA empresa aunque sea el de la variable de entorno', async () => {
-    empresaRepo.obtener.mockResolvedValue({ dominio_correo: 'otraempresa.com' });
-    await expect(usuarios.crear(
-      { correo: 'ana@tipti.market', nombre_completo: 'Ana', rol: 'lectura' }, 'admin@x'))
+    empresaRepo.obtener.mockResolvedValue({ dominios_correo: ['otraempresa.com'] });
+    await expect(usuarios.crear(POL,
+      { correo: 'ana@tipti.market', nombre_completo: 'Ana', rol: 'lectura' }, ADMIN_ACTOR))
       .rejects.toThrow(/otraempresa\.com/);
   });
 
   test('si config_empresa está vacía, cae en la variable de entorno como respaldo', async () => {
     empresaRepo.obtener.mockResolvedValue(null);
-    await expect(usuarios.crear(
-      { correo: 'ana@fuera.com', nombre_completo: 'Ana', rol: 'lectura' }, 'admin@x'))
+    await expect(usuarios.crear(POL,
+      { correo: 'ana@fuera.com', nombre_completo: 'Ana', rol: 'lectura' }, ADMIN_ACTOR))
       .rejects.toThrow(/tipti\.market/);
   });
 });
@@ -207,7 +215,7 @@ describe('H11 — desactivar a un evaluador con trabajo en curso avisa', () => {
       .mockResolvedValueOnce({ rows: [{ pendientes: 7 }] })   // conteo
       .mockResolvedValue({ rows: [] });                       // bitácora
 
-    const r = await usuarios.cambiarEstado(evaluador.cedula, false, 'admin@x');
+    const r = await usuarios.cambiarEstado(POL, evaluador.cedula, false, ADMIN_ACTOR);
     expect(r.advertencia).toMatch(/7 evaluación/);
     expect(r.advertencia).toMatch(/Asignaciones/);
   });
@@ -219,7 +227,7 @@ describe('H11 — desactivar a un evaluador con trabajo en curso avisa', () => {
       .mockResolvedValueOnce({ rows: [{ pendientes: 0 }] })
       .mockResolvedValue({ rows: [] });
 
-    expect((await usuarios.cambiarEstado(evaluador.cedula, false, 'admin@x')).advertencia).toBeNull();
+    expect((await usuarios.cambiarEstado(POL, evaluador.cedula, false, ADMIN_ACTOR)).advertencia).toBeNull();
   });
 
   test('reactivar no consulta pendientes ni avisa', async () => {
@@ -227,7 +235,7 @@ describe('H11 — desactivar a un evaluador con trabajo en curso avisa', () => {
     colaboradoresRepo.cambiarEstado.mockResolvedValue(evaluador);
     db.query = jest.fn().mockResolvedValue({ rows: [] });
 
-    const r = await usuarios.cambiarEstado(evaluador.cedula, true, 'admin@x');
+    const r = await usuarios.cambiarEstado(POL, evaluador.cedula, true, ADMIN_ACTOR);
     expect(r.advertencia).toBeNull();
   });
 });

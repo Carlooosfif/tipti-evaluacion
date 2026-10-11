@@ -25,12 +25,14 @@ BEGIN;
 CREATE TYPE seccion_evaluacion AS ENUM ('objetivos', 'competencias');
 CREATE TYPE estado_evaluacion  AS ENUM ('en_progreso', 'lista', 'reabierta');
 CREATE TYPE estado_periodo     AS ENUM ('configuracion', 'activo', 'cerrado');
--- 'superadministrador': el DUEÑO DEL PRODUCTO (Tipti como proveedor del
--- sistema), no un empleado del cliente. Se gestiona solo por seed/código,
--- igual que el 'administrador' único — nunca se crea/edita desde la interfaz
--- de gestión de usuarios. Tiene TODO el alcance de 'administrador' MÁS la
--- configuración de marca (config_empresa), que 'administrador' ya no edita:
--- esa personalización es del proveedor del producto, no del cliente.
+-- SEPARACIÓN DE FUNCIONES (ver backend/src/config/permisos.js):
+--   'superadministrador' = Sistemas: configura la INSTALACIÓN (marca, dominios
+--     de acceso, cuentas de administrador). No opera el proceso de evaluación
+--     ni ve la auditoría. Se crea solo por seed: nadie puede crear un
+--     superadministrador ni asignar ese rol a través de la API.
+--   'administrador' = RRHH: OPERA el proceso de evaluación. Sus cuentas las
+--     crea, edita y desactiva el superadministrador.
+-- Ninguno de los dos hereda del otro.
 CREATE TYPE rol_acceso         AS ENUM ('administrador', 'evaluador', 'lectura', 'superadministrador');
 -- Fase 2 de generalización: el ciclo "trimestre 1-4" se generaliza a
 -- "período N de M", donde M (periodos_por_anio) sale de la frecuencia
@@ -55,12 +57,13 @@ CREATE TYPE origen_colaborador AS ENUM ('manual', 'sincronizado');
 -- 0.1 Configuración de EMPRESA (Fase 1 de generalización del producto): fila
 --     única con la marca del cliente actual. Tipti es el primer cliente, no
 --     algo fijo en el código — todo lo que "sabe a Tipti" (nombre, color,
---     dominio de correo del login) sale de aquí. Se sembra con los valores
+--     dominios de correo del login) sale de aquí. Se sembra con los valores
 --     de Tipti para que nada cambie visualmente por defecto.
---     RESPONSABILIDADES SEPARADAS POR ENDPOINT (Fase 3):
+--     RESPONSABILIDADES SEPARADAS POR ENDPOINT:
 --       * IDENTIDAD VISUAL (nombre_empresa, nombre_sistema, color_primario,
---         dominio_correo, logo_texto, logo_imagen): PUT /config-empresa,
---         exclusivo de 'superadministrador' (el dueño del producto).
+--         logo_texto, logo_imagen): PUT /config-empresa, 'superadministrador'.
+--       * DOMINIOS DE ACCESO (dominios_correo): PUT /config-empresa/dominios,
+--         'superadministrador', con validación propia.
 --       * FRECUENCIA del ciclo (frecuencia_evaluacion): PUT
 --         /config-empresa/frecuencia, exclusivo de 'administrador' (junto con
 --         la creación de períodos y la matriz de secciones, que ya eran
@@ -71,7 +74,17 @@ CREATE TABLE config_empresa (
     nombre_empresa        VARCHAR(160) NOT NULL,
     nombre_sistema        VARCHAR(160) NOT NULL,
     color_primario        VARCHAR(7) NOT NULL,   -- '#RRGGBB'
-    dominio_correo        VARCHAR(120) NOT NULL, -- reemplaza GOOGLE_ALLOWED_DOMAIN fijo
+    -- Dominios de Google con los que se puede iniciar sesión (reemplaza al
+    -- GOOGLE_ALLOWED_DOMAIN fijo). Lista y no un valor único: una instalación
+    -- puede admitir filiales o estar a mitad de un cambio de dominio. Los edita
+    -- SOLO el superadministrador, en su propio endpoint (PUT
+    -- /config-empresa/dominios), que además impide guardar una lista que
+    -- excluya a quien la guarda. Se guardan normalizados (minúsculas, sin '@').
+    -- Los CHECK hacen imposible una instalación sin dominios o con un hueco.
+    dominios_correo       TEXT[] NOT NULL
+                          CHECK (cardinality(dominios_correo) >= 1)
+                          CHECK (array_position(dominios_correo, NULL) IS NULL)
+                          CHECK (array_position(dominios_correo, '') IS NULL),
     logo_texto            VARCHAR(20),           -- FALLBACK textual si no hay logo_imagen (ej. 'tipti')
     -- Logo como imagen (Fase 3): data URI completo ('data:image/png;base64,...')
     -- guardado tal cual en la columna — sin servir archivos ni tabla de

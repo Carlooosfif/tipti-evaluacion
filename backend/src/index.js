@@ -54,7 +54,7 @@ app.use(express.json({ limit: '3mb' }));
 // decía a cualquiera si el login simulado estaba activo — justo el dato que
 // convierte H1 en un vector aprovechable. El healthcheck de Docker solo
 // necesita que responda 200. El diagnóstico vive en /api/health/detalle,
-// detrás de soloAdmin (ver routes/index.js).
+// detrás del permiso 'infra.diagnostico' (ver routes/index.js).
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
 
 // --- H12: límite de intentos de autenticación ------------------------------

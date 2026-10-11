@@ -65,7 +65,6 @@ export default function Colaboradores() {
           onChange={(e) => aplicarFiltros({ ...filtros, rol: e.target.value })}>
           <option value="">Todos los roles</option>
           <option value="administrador">Administrador</option>
-          <option value="superadministrador">Superadministrador</option>
           <option value="evaluador">Evaluador</option>
           <option value="lectura">Lectura</option>
         </select>

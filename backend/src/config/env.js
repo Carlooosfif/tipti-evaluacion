@@ -51,9 +51,9 @@ module.exports = {
 
   // Autenticación: en desarrollo se habilita el login simulado por rol.
   // En producción AUTH_MODE=google exige OAuth 2.0 contra el dominio de
-  // correo configurado (config_empresa.dominio_correo, Fase 1 de
-  // generalización). Esta variable es solo el FALLBACK si esa tabla llegara
-  // vacía — ver auth.service.js.
+  // correo configurados (config_empresa.dominios_correo, que edita el
+  // superadministrador). Esta variable es solo el FALLBACK si esa tabla
+  // llegara vacía — ver auth.service.js.
   AUTH_MODE: process.env.AUTH_MODE || 'dev',
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || '',
   GOOGLE_ALLOWED_DOMAIN: process.env.GOOGLE_ALLOWED_DOMAIN || 'tipti.market',

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, sesion } from '../api.js';
 import { cargarConfigEmpresa, configEmpresa } from '../empresa.js';
+import { inicioPara } from '../roles.js';
 
 // Login de desarrollo: correo + accesos rápidos por rol. En producción este
 // formulario se reemplaza por el botón "Continuar con Google" (OAuth 2.0,
@@ -23,14 +24,17 @@ export default function Login() {
   // GET /config-empresa es público: se puede pedir antes de autenticar.
   useEffect(() => { cargarConfigEmpresa().then((cfg) => cfg && setEmpresa(cfg)); }, []);
   const nombreSistema = empresa?.nombre_sistema || 'Evaluación de Desempeño';
-  const dominio = empresa?.dominio_correo || 'tipti.market';
+  // Puede haber varios dominios permitidos: el primero sirve de ejemplo en el
+  // campo, y la etiqueta los muestra todos.
+  const dominios = empresa?.dominios_correo?.length ? empresa.dominios_correo : ['tipti.market'];
+  const dominio = dominios[0];
 
   const entrar = async (c) => {
     setError('');
     try {
       const d = await api('/auth/dev-login', { method: 'POST', body: { correo: c } });
       sesion.guardar(d);
-      nav(['administrador', 'superadministrador'].includes(d.usuario.rol) ? '/inicio' : '/evaluaciones');
+      nav(inicioPara(d.usuario.rol));
     } catch (e) { setError(e.message); }
   };
 
@@ -44,7 +48,8 @@ export default function Login() {
         </div>
         <h2 style={{ margin: '6px 0 2px' }}>{nombreSistema}</h2>
         <p style={{ color: 'var(--gris)', marginTop: 0 }}>Ingresa con tu correo corporativo.</p>
-        <label className="etiqueta" htmlFor="correo">Correo @{dominio}</label>
+        <label className="etiqueta" htmlFor="correo">
+          Correo {dominios.map((d) => `@${d}`).join(' o ')}</label>
         <input id="correo" value={correo} onChange={(e) => setCorreo(e.target.value)}
                placeholder={`nombre.apellido@${dominio}`}
                onKeyDown={(e) => e.key === 'Enter' && entrar(correo)} />

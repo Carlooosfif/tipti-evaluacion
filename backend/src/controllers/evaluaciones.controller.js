@@ -1,20 +1,22 @@
 const repo = require('../repositories/evaluaciones.repo');
 const configRepo = require('../repositories/config.repo');
 const { AppError } = require('../middleware/error');
+const { puede } = require('../config/permisos');
 
-// Autorización a nivel de RECURSO: además del rol, se verifica que el
-// usuario tenga derecho sobre ESTA evaluación concreta (RF-04).
+// Autorización a nivel de RECURSO: además del permiso de la ruta, se verifica
+// que el usuario tenga derecho sobre ESTA evaluación concreta (RF-04).
 // 'lectura' es un observador de solo consulta con visibilidad TOTAL (como el
-// administrador, pero sin poder editar nada) — no un colaborador evaluado
-// viendo su propia evaluación; ese modelo mezclaba ambos conceptos.
+// administrador, pero sin poder editar nada).
 // Se compara por CÉDULA, no por correo: es la identidad estable del evaluador
 // (ver schema.sql, nota de identidad vs contacto). `user.cedula` viene del
 // estado vivo de la cuenta que resuelve requireAuth contra la base.
+//
+// DENEGADO POR DEFECTO: antes era "si es evaluador, solo las suyas; si no,
+// todas", así que cualquier rol nuevo heredaba visibilidad total. Ahora ver
+// todas es una capacidad explícita, y quien no la tiene solo ve las suyas.
 function puedeVer(user, ev) {
-  if (user.rol === 'evaluador') {
-    return ev.cedula_evaluador_actual === user.cedula;
-  }
-  return true; // administrador y lectura: ven todas
+  if (puede(user, 'evaluaciones.verTodas')) return true;
+  return ev.cedula_evaluador_actual === user.cedula;
 }
 
 module.exports = {

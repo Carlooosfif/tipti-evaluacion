@@ -1,0 +1,147 @@
+# Matriz RBAC
+
+> **Documento GENERADO — no editar a mano.** La fuente de verdad es
+> `backend/src/config/permisos.js` (permisos × roles) junto con
+> `backend/src/routes/index.js` (endpoint × permiso). Para actualizarlo:
+> `cd backend && npm run docs:rbac`. Un test falla si este archivo no
+> coincide con lo que se generaría.
+
+## Roles
+
+Separación de funciones y mínimo privilegio: ningún rol hereda de otro.
+
+| Rol | Función |
+|---|---|
+| **Superadmin** | Sistemas. Configura la *instalación*: marca, dominios de acceso, cuentas de administrador y diagnóstico técnico. No opera el proceso de evaluación ni ve la auditoría. |
+| **Admin** | RRHH. *Opera* el proceso de evaluación: ciclo, formatos, períodos, evaluadores, asignaciones, evaluaciones, reportes, analítica y auditoría. No toca la marca, los dominios ni las cuentas de administrador. |
+| **Evaluador** | Completa las evaluaciones que tiene asignadas, y solo esas. |
+| **Lectura** | Consulta evaluaciones y analítica, sin escribir nada. |
+
+## Permisos por rol
+
+| Permiso | Descripción | Superadmin | Admin | Evaluador | Lectura |
+|---|---|:-:|:-:|:-:|:-:|
+| `marca.editar` | Nombre, logo y colores de la empresa | ✅ | — | — | — |
+| `dominios.editar` | Dominios de Google con los que se puede iniciar sesión | ✅ | — | — | — |
+| `administradores.gestionar` | Crear, editar y desactivar cuentas de administrador | ✅ | — | — | — |
+| `infra.diagnostico` | Diagnóstico técnico: entorno, modo de autenticación y base de datos | ✅ | — | — | — |
+| `ciclo.configurar` | Frecuencia del ciclo de evaluación | — | ✅ | — | — |
+| `usuarios.gestionar` | Crear, editar y desactivar cuentas de evaluador y de lectura | — | ✅ | — | — |
+| `colaboradores.ver` | Consultar la base maestra de colaboradores | — | ✅ | — | — |
+| `asignaciones.gestionar` | Asignar formato y evaluador a cada colaborador | — | ✅ | — | — |
+| `periodos.gestionar` | Crear, activar, cerrar y reabrir períodos; enviar recordatorios | — | ✅ | — | — |
+| `periodos.ver` | Consultar los períodos | — | ✅ | ✅ | — |
+| `formatos.gestionar` | Crear y editar formatos, ponderaciones y competencias | — | ✅ | — | — |
+| `formatos.ver` | Consultar los formatos | — | ✅ | ✅ | — |
+| `evaluaciones.ver` | Consultar evaluaciones (el evaluador, solo las suyas) | — | ✅ | ✅ | ✅ |
+| `evaluaciones.editar` | Completar evaluaciones y marcarlas como listas (el evaluador, solo las suyas) | — | ✅ | ✅ | — |
+| `evaluaciones.verTodas` | Ver todas las evaluaciones, no solo las asignadas a uno mismo *(capacidad de servicio)* | — | ✅ | — | ✅ |
+| `evaluaciones.editarCualquiera` | Editar una evaluación sin ser su evaluador asignado *(capacidad de servicio)* | — | ✅ | — | — |
+| `evaluaciones.reabrir` | Reabrir una evaluación marcada como lista | — | ✅ | — | — |
+| `sincronizacion.ejecutar` | Sincronizar con la base maestra corporativa | — | ✅ | — | — |
+| `datosMuestra.generar` | Cargar los datos de muestra | — | ✅ | — | — |
+| `reportes.exportar` | Descargar el PDF individual y el consolidado en Excel | — | ✅ | — | — |
+| `analitica.ver` | Consultar tendencias y planes de desarrollo | — | ✅ | — | ✅ |
+| `analitica.gestionar` | Entrenar, clasificar y corregir el modelo | — | ✅ | — | — |
+| `bitacora.ver` | Consultar la bitácora de auditoría | — | ✅ | — | — |
+| `sesion.ver` | Consultar la propia sesión | ✅ | ✅ | ✅ | ✅ |
+
+Las *capacidades de servicio* no protegen ninguna ruta por sí solas: las
+consulta el código para decidir sobre una fila concreta (por ejemplo, si
+alguien puede editar una evaluación que no tiene asignada).
+
+## Endpoints
+
+| Método | Endpoint | Permiso | Superadmin | Admin | Evaluador | Lectura |
+|---|---|---|:-:|:-:|:-:|:-:|
+| GET | `/api/health` | *público* — healthcheck de Docker; no devuelve configuración | 🌐 | 🌐 | 🌐 | 🌐 |
+| POST | `/api/auth/dev-login` | *público* — login simulado; solo existe en desarrollo | 🌐 | 🌐 | 🌐 | 🌐 |
+| POST | `/api/auth/google` | *público* — es la propia puerta de entrada | 🌐 | 🌐 | 🌐 | 🌐 |
+| GET | `/api/auth/me` | `sesion.ver` | ✅ | ✅ | ✅ | ✅ |
+| GET | `/api/health/detalle` | `infra.diagnostico` | ✅ | — | — | — |
+| GET | `/api/config-empresa` | *público* — el login necesita la marca antes de autenticar | 🌐 | 🌐 | 🌐 | 🌐 |
+| PUT | `/api/config-empresa` | `marca.editar` | ✅ | — | — | — |
+| PUT | `/api/config-empresa/dominios` | `dominios.editar` | ✅ | — | — | — |
+| PUT | `/api/config-empresa/frecuencia` | `ciclo.configurar` | — | ✅ | — | — |
+| GET | `/api/administradores` | `administradores.gestionar` | ✅ | — | — | — |
+| POST | `/api/administradores` | `administradores.gestionar` | ✅ | — | — | — |
+| PUT | `/api/administradores/:cedula` | `administradores.gestionar` | ✅ | — | — | — |
+| PATCH | `/api/administradores/:cedula/estado` | `administradores.gestionar` | ✅ | — | — | — |
+| GET | `/api/usuarios` | `usuarios.gestionar` | — | ✅ | — | — |
+| POST | `/api/usuarios` | `usuarios.gestionar` | — | ✅ | — | — |
+| PUT | `/api/usuarios/:cedula` | `usuarios.gestionar` | — | ✅ | — | — |
+| PATCH | `/api/usuarios/:cedula/estado` | `usuarios.gestionar` | — | ✅ | — | — |
+| GET | `/api/colaboradores` | `colaboradores.ver` | — | ✅ | — | — |
+| GET | `/api/asignaciones` | `asignaciones.gestionar` | — | ✅ | — | — |
+| GET | `/api/asignaciones/evaluadores` | `asignaciones.gestionar` | — | ✅ | — | — |
+| GET | `/api/asignaciones/sin-evaluador` | `asignaciones.gestionar` | — | ✅ | — | — |
+| GET | `/api/asignaciones/sin-formato` | `asignaciones.gestionar` | — | ✅ | — | — |
+| GET | `/api/asignaciones/formato-inactivo` | `asignaciones.gestionar` | — | ✅ | — | — |
+| PATCH | `/api/asignaciones/:cedula` | `asignaciones.gestionar` | — | ✅ | — | — |
+| PATCH | `/api/asignaciones/:cedula/formato` | `asignaciones.gestionar` | — | ✅ | — | — |
+| POST | `/api/asignaciones/masiva` | `asignaciones.gestionar` | — | ✅ | — | — |
+| POST | `/api/asignaciones/formato-masiva` | `asignaciones.gestionar` | — | ✅ | — | — |
+| GET | `/api/periodos` | `periodos.ver` | — | ✅ | ✅ | — |
+| POST | `/api/periodos` | `periodos.gestionar` | — | ✅ | — | — |
+| POST | `/api/periodos/:id/activar` | `periodos.gestionar` | — | ✅ | — | — |
+| POST | `/api/periodos/:id/cerrar` | `periodos.gestionar` | — | ✅ | — | — |
+| POST | `/api/periodos/:id/reabrir` | `periodos.gestionar` | — | ✅ | — | — |
+| POST | `/api/periodos/:id/recordatorio` | `periodos.gestionar` | — | ✅ | — | — |
+| GET | `/api/formatos` | `formatos.ver` | — | ✅ | ✅ | — |
+| POST | `/api/formatos` | `formatos.gestionar` | — | ✅ | — | — |
+| PUT | `/api/formatos/:codigo` | `formatos.gestionar` | — | ✅ | — | — |
+| PATCH | `/api/formatos/:codigo/estado` | `formatos.gestionar` | — | ✅ | — | — |
+| GET | `/api/formatos/:codigo/ponderaciones/historial` | `formatos.gestionar` | — | ✅ | — | — |
+| PUT | `/api/formatos/:codigo/ponderaciones` | `formatos.gestionar` | — | ✅ | — | — |
+| GET | `/api/formatos/:codigo/competencias` | `formatos.gestionar` | — | ✅ | — | — |
+| PUT | `/api/formatos/:codigo/competencias` | `formatos.gestionar` | — | ✅ | — | — |
+| GET | `/api/evaluaciones` | `evaluaciones.ver` | — | ✅ | ✅ | ✅ |
+| GET | `/api/evaluaciones/:id` | `evaluaciones.ver` | — | ✅ | ✅ | ✅ |
+| PATCH | `/api/evaluaciones/:id` | `evaluaciones.editar` | — | ✅ | ✅ | — |
+| POST | `/api/evaluaciones/:id/marcar-lista` | `evaluaciones.editar` | — | ✅ | ✅ | — |
+| POST | `/api/evaluaciones/:id/reabrir` | `evaluaciones.reabrir` | — | ✅ | — | — |
+| POST | `/api/sincronizacion` | `sincronizacion.ejecutar` | — | ✅ | — | — |
+| POST | `/api/datos-muestra/generar` | `datosMuestra.generar` | — | ✅ | — | — |
+| GET | `/api/evaluaciones/:id/pdf` | `reportes.exportar` | — | ✅ | — | — |
+| GET | `/api/reportes/consolidado` | `reportes.exportar` | — | ✅ | — | — |
+| GET | `/api/analitica/tendencias` | `analitica.ver` | — | ✅ | — | ✅ |
+| GET | `/api/analitica/tendencias/:cedula` | `analitica.ver` | — | ✅ | — | ✅ |
+| GET | `/api/analitica/pdi/:cedula` | `analitica.ver` | — | ✅ | — | ✅ |
+| POST | `/api/analitica/entrenar` | `analitica.gestionar` | — | ✅ | — | — |
+| POST | `/api/analitica/clasificar` | `analitica.gestionar` | — | ✅ | — | — |
+| POST | `/api/analitica/correccion` | `analitica.gestionar` | — | ✅ | — | — |
+| GET | `/api/bitacora` | `bitacora.ver` | — | ✅ | — | — |
+
+✅ permitido · — denegado (403) · 🌐 público, sin sesión. Sin sesión, toda
+ruta no pública responde 401.
+
+## Reglas que la matriz no expresa por sí sola
+
+- **Qué cuentas gestiona cada uno.** Admin gestiona cuentas `evaluador` y
+  `lectura` (`/usuarios`); Superadmin gestiona cuentas `administrador`
+  (`/administradores`). Tanto el rol que la cuenta tiene como el que se le
+  quiere dar deben estar en la política de quien actúa.
+- **Nadie crea un superadministrador ni asigna ese rol por la API.** Solo
+  existe por el seed.
+- **Nadie puede desactivar su propia cuenta.**
+- **Los dominios de acceso no pueden excluir a quien los guarda.** Si la
+  lista nueva deja fuera otras cuentas activas, se guarda igual pero se
+  avisa de cuántas y de qué rol.
+- **Filtrado de filas.** Quien no tiene `evaluaciones.verTodas` solo ve las
+  evaluaciones de las que es evaluador; se aplica en el backend.
+- **Auditoría.** Las acciones del superadministrador quedan en la bitácora
+  append-only igual que las demás; las revisa el administrador.
+
+## Limitaciones conocidas
+
+- **Un administrador no puede pasar a evaluador.** El superadministrador
+  solo gestiona administradores y no puede crear evaluadores, ni tampoco
+  cambiar el rol de un admin a evaluador (sería crear un evaluador por la
+  puerta de atrás). Si un admin deja RRHH y pasa a evaluar, el
+  superadministrador desactiva su cuenta de administrador y el caso se
+  gestiona aparte: el administrador vigente le crea una cuenta de evaluador
+  con otro correo, o el cambio se hace en la base con su trazabilidad.
+- **El login con Google todavía no aplica el dominio.** `POST /api/auth/google`
+  responde 501 hasta que se integre la validación del token. Hoy los dominios
+  se exigen al crear y editar cuentas; el cerrojo en el login llega con esa
+  integración.

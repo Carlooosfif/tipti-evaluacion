@@ -1,0 +1,37 @@
+# Prueba e2e de RBAC contra la API real, sobre una pila Docker DESECHABLE
+# (docker-compose.e2e.yml, proyecto y volúmenes propios). El script la levanta,
+# recorre cada endpoint × cada perfil y la destruye con `down -v`.
+# Se dispara con cualquier cambio que pueda alterar permisos o el esquema.
+name: ci-rbac-e2e
+on:
+  push:
+    paths:
+      - "backend/**"
+      - "db/**"
+      - "analytics/**"
+      - "docker-compose.e2e.yml"
+      - ".github/workflows/ci-rbac-e2e.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - "db/**"
+      - "analytics/**"
+      - "docker-compose.e2e.yml"
+jobs:
+  rbac-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults: { run: { working-directory: backend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: backend/package-lock.json }
+      # Hace falta el backend instalado: la prueba lee la lista de rutas del
+      # propio enrutador (no de una copia) para saber qué recorrer.
+      - run: npm ci
+      - name: RBAC e2e (pila desechable)
+        run: npm run test:rbac
+      - name: Registros del backend si falló
+        if: failure()
+        working-directory: .
+        run: docker compose -f docker-compose.e2e.yml -p tipti-rbac-e2e logs backend --tail 200 || true

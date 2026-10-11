@@ -47,8 +47,14 @@ docker compose build backend frontend && docker compose --profile dev up -d
 docker compose --profile dev down -v && docker compose --profile dev up --build
 
 # Verificación obligatoria antes de cerrar cualquier tarea
-npm test          # backend  (189/189 al momento de escribir esto)
+npm test          # backend  (475/475 al momento de escribir esto)
 npm run build     # frontend
+
+# Si cambias permisos o rutas
+npm run docs:rbac # backend: regenera docs/matriz-rbac.md (un test lo exige)
+npm run test:rbac # backend: e2e de RBAC sobre una pila Docker DESECHABLE
+                  # (docker-compose.e2e.yml). Se niega a correr contra la base
+                  # de desarrollo y la destruye al terminar. También corre en CI.
 ```
 
 **Regla:** si tocas `db/schema.sql` o `db/seed/seed.py`, avísalo explícitamente
@@ -107,10 +113,35 @@ ruta ni se monta. Ver `config/validar.js`. El compose de desarrollo declara
 `NODE_ENV: development` explícitamente, porque la imagen trae `production`
 cableado en su Dockerfile (seguro por defecto).
 
-**Superadmin es un superset estricto de admin.** No se mantiene un rol paralelo:
-todo endpoint protegido con `soloAdmin` queda automáticamente disponible para
-superadministrador. Superadmin gestiona marca e identidad; admin gestiona la
-operación (ciclo, formatos, usuarios, asignaciones).
+**Separación de funciones y mínimo privilegio entre superadmin y admin.**
+Ningún rol hereda de otro:
+- **Superadmin = Sistemas:** configura la *instalación* — marca, dominios de
+  Google con acceso, cuentas de administrador y diagnóstico técnico. No ve
+  evaluaciones, colaboradores, períodos, formatos, reportes, analítica ni la
+  auditoría.
+- **Admin = RRHH:** *opera* el proceso de evaluación, incluida la gestión de
+  evaluadores y la auditoría. No toca marca, dominios ni cuentas de admin.
+- **Nadie crea un superadmin ni asigna ese rol por la API:** solo existe por
+  seed. Nadie puede desactivar su propia cuenta.
+
+Por qué se abandonó el "superadmin ⊇ admin" de antes: quien configura la
+instalación (Sistemas) no tiene por qué ver el desempeño de 292 personas, y
+quien lo ve (RRHH) no debe poder cambiar quién entra al sistema. Además, la
+herencia no vivía en ningún sitio concreto: era la cadena `'superadministrador'`
+copiada a mano en cinco grupos de rutas, dos servicios, un repositorio y el
+menú, y por eso se colaba en sitios inesperados (el superadmin podía figurar
+como evaluador de alguien).
+
+**Mecanismo: permisos explícitos, no grupos de roles.** La fuente de verdad es
+`backend/src/config/permisos.js` (permiso → roles, tabla congelada). Las rutas
+declaran `permitir('permiso')` o `publica('motivo')`; los servicios preguntan
+`puede(user, 'capacidad')`, nunca por nombres de rol. Denegado por defecto: un
+permiso inexistente tumba el arranque, y un test falla si alguna ruta no declara
+nada. `docs/matriz-rbac.md` se **genera** (`npm run docs:rbac`) desde
+`permisos.js` y el enrutador; un test falla si el documento no coincide. No
+editarlo a mano. La gestión de cuentas es un solo núcleo con dos **políticas**
+(`usuarios.service.js::POLITICAS`): el rol actual y el destino de una cuenta
+deben estar en la política de quien actúa.
 
 **Una instalación por empresa**, no multi-tenancy. Decisión consciente por
 simplicidad y por alcance de Capstone.
@@ -138,10 +169,10 @@ snapshot (PDF, consolidado, bitácora); para *escribirle* (recordatorios) se
 resuelve su correo vigente en `colaboradores`.
 
 **Quién puede evaluar se deriva del RBAC, no de una lista aparte.**
-`asignaciones.service::ROLES_QUE_PUEDEN_EVALUAR` = los roles del grupo
-`evaluadorOAdmin` del enrutador, que son exactamente los que pueden editar una
-evaluación. Había una segunda lista en la gestión de usuarios que exigía rol
-`evaluador` estricto y contradecía al enrutador.
+`asignaciones.service::ROLES_QUE_PUEDEN_EVALUAR` = `rolesCon('evaluaciones.editar')`,
+los mismos roles que pueden editar una evaluación (hoy evaluador y admin). Había
+una segunda lista en la gestión de usuarios que exigía rol `evaluador` estricto
+y contradecía al enrutador, y la anterior a esta incluía al superadmin.
 
 ---
 
@@ -232,10 +263,24 @@ analíticos para decisiones humanas.
 
 ## Estado actual
 
-Sistema funcionalmente completo. Último trabajo cerrado: **H8** — la corrección
-posterior al cierre, decidida y documentada (ver más abajo). Antes de eso, el
-renombrado de `evaluaciones.trimestre` a `numero_periodo`, y el cierre de los
-hallazgos de integridad H5-H11.
+Sistema funcionalmente completo. Último trabajo cerrado: **separación de
+funciones entre superadmin y admin** (ver la decisión de arquitectura),
+con autorización por permisos explícitos, dominios de acceso múltiples
+(`config_empresa.dominios_correo TEXT[]`) y RBAC verificado de punta a punta
+sobre una pila desechable. Antes: H8 (corrección posterior al cierre), el
+renombrado `trimestre` → `numero_periodo` y los hallazgos de integridad H5-H11.
+
+**Defecto conocido, pendiente y ajeno al RBAC:** la sincronización (RF-03)
+aborta ENTERA con un 500 si un registro de la fuente trae un correo que en la
+réplica ya pertenece a otra cédula (viola `colaboradores_correo_key` dentro de
+la transacción). Debería omitir ese registro con motivo, como hacen las
+asignaciones masivas. La prueba e2e lo informa en cada corrida y avisa cuando
+deje de reproducirse.
+
+**Latente, no se dispara hoy:** `/api/auth/me` cuelga del limitador de intentos
+de login, cuya clave es IP + correo del cuerpo; un GET no lleva correo, así que
+todas las llamadas de una misma IP comparten contador y la undécima en 15 min
+daría 429 a toda la oficina. El frontend no llama hoy a `/auth/me`.
 
 Antes de eso: asignación de **formato** por el admin, unificada con la del
 evaluador en `Asignaciones.jsx` (selector individual y masiva para ambos), y
@@ -264,7 +309,8 @@ construir selectores de períodos *futuros*, como el de Reportes.
 
 Verificación completa por rol: **hecha**, contra la API real. El RBAC pasó
 entero (aislamiento del evaluador sin fugas, 21 endpoints de escritura cerrados
-a `lectura`, superset de superadmin confirmado) y destapó que el problema no
+a `lectura`, superset de superadmin confirmado — modelo luego reemplazado por la
+separación de funciones) y destapó que el problema no
 estaba en la lógica de permisos sino en la **frontera** y en la **integridad**.
 Cerrados: H1-H4 y H12 (seguridad de frontera) y H5, H6, H7, H9, H10, H11
 (integridad), estos últimos con una raíz común — dos caminos para la misma

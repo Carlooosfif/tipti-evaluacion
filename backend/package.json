@@ -6,7 +6,9 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "test": "jest --coverage"
+    "test": "jest --coverage",
+    "docs:rbac": "node scripts/generar-matriz-rbac.js",
+    "test:rbac": "node tests/e2e/rbac.e2e.mjs"
   },
   "license": "UNLICENSED",
   "dependencies": {

@@ -13,32 +13,36 @@ import PanelAdmin from './pages/PanelAdmin.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Reportes from './pages/Reportes.jsx';
 import Auditoria from './pages/Auditoria.jsx';
-import ConfiguracionMarca from './pages/ConfiguracionMarca.jsx';
+import ConfiguracionNegocio from './pages/ConfiguracionNegocio.jsx';
+import Administradores from './pages/Administradores.jsx';
+import { SUPERADMIN, ADMIN, EVALUADOR, LECTURA, inicioPara } from './roles.js';
 
 // Guard de sesión + rol: las rutas declaran qué roles las ven; el backend
-// vuelve a verificar todo (la UI solo evita pantallas sin sentido).
+// vuelve a verificar todo (la UI solo evita pantallas sin sentido). Quien no
+// tiene la pantalla va a SU inicio, no a una ruta fija que podría darle 403.
 function Protegida({ roles, children }) {
   const u = sesion.usuario();
   if (!u) return <Navigate to="/" replace />;
-  if (roles && !roles.includes(u.rol)) return <Navigate to="/evaluaciones" replace />;
+  if (roles && !roles.includes(u.rol)) return <Navigate to={inicioPara(u.rol)} replace />;
   return children;
 }
 
 // Navegación declarada una sola vez: cada ítem sabe a qué roles se muestra.
-// El backend vuelve a validar todo — esto solo evita mostrar pantallas sin sentido.
-// 'superadministrador' tiene todo el alcance de 'administrador' (por eso
-// aparece junto a él en cada ítem), más "Marca", exclusiva suya.
+// SEPARACIÓN DE FUNCIONES: el superadministrador (Sistemas) solo ve la
+// configuración de la instalación y las cuentas de administrador; el
+// administrador (RRHH) ve todo lo operativo y nada de lo anterior.
 const NAV = [
-  { to: '/inicio', label: 'Inicio', roles: ['administrador', 'superadministrador'] },
-  { to: '/evaluaciones', label: 'Evaluaciones', roles: ['administrador', 'superadministrador', 'evaluador', 'lectura'] },
-  { to: '/colaboradores', label: 'Colaboradores', roles: ['administrador', 'superadministrador'] },
-  { to: '/asignaciones', label: 'Asignaciones', roles: ['administrador', 'superadministrador'] },
-  { to: '/usuarios', label: 'Usuarios', roles: ['administrador', 'superadministrador'] },
-  { to: '/admin', label: 'Períodos', roles: ['administrador', 'superadministrador'] },
-  { to: '/analitica', label: 'Analítica', roles: ['administrador', 'superadministrador', 'lectura'] },
-  { to: '/reportes', label: 'Reportes', roles: ['administrador', 'superadministrador'] },
-  { to: '/auditoria', label: 'Auditoría', roles: ['administrador', 'superadministrador'] },
-  { to: '/marca', label: 'Marca', roles: ['superadministrador'] },
+  { to: '/configuracion', label: 'Configuración del negocio', roles: [SUPERADMIN] },
+  { to: '/administradores', label: 'Administradores', roles: [SUPERADMIN] },
+  { to: '/inicio', label: 'Inicio', roles: [ADMIN] },
+  { to: '/evaluaciones', label: 'Evaluaciones', roles: [ADMIN, EVALUADOR, LECTURA] },
+  { to: '/colaboradores', label: 'Colaboradores', roles: [ADMIN] },
+  { to: '/asignaciones', label: 'Asignaciones', roles: [ADMIN] },
+  { to: '/usuarios', label: 'Usuarios', roles: [ADMIN] },
+  { to: '/admin', label: 'Períodos', roles: [ADMIN] },
+  { to: '/analitica', label: 'Analítica', roles: [ADMIN, LECTURA] },
+  { to: '/reportes', label: 'Reportes', roles: [ADMIN] },
+  { to: '/auditoria', label: 'Auditoría', roles: [ADMIN] },
 ];
 
 function iniciales(nombre) {
@@ -91,17 +95,18 @@ export default function App() {
         <main className="contenido">
           <Routes>
             <Route path="/" element={<Login />} />
-            <Route path="/inicio" element={<Protegida roles={['administrador', 'superadministrador']}><Inicio /></Protegida>} />
-            <Route path="/evaluaciones" element={<Protegida><PanelEvaluador /></Protegida>} />
-            <Route path="/evaluaciones/:id" element={<Protegida><FormularioEvaluacion /></Protegida>} />
-            <Route path="/colaboradores" element={<Protegida roles={['administrador', 'superadministrador']}><Colaboradores /></Protegida>} />
-            <Route path="/asignaciones" element={<Protegida roles={['administrador', 'superadministrador']}><Asignaciones /></Protegida>} />
-            <Route path="/usuarios" element={<Protegida roles={['administrador', 'superadministrador']}><Usuarios /></Protegida>} />
-            <Route path="/admin" element={<Protegida roles={['administrador', 'superadministrador']}><PanelAdmin /></Protegida>} />
-            <Route path="/analitica" element={<Protegida roles={['administrador', 'superadministrador', 'lectura']}><Dashboard /></Protegida>} />
-            <Route path="/reportes" element={<Protegida roles={['administrador', 'superadministrador']}><Reportes /></Protegida>} />
-            <Route path="/auditoria" element={<Protegida roles={['administrador', 'superadministrador']}><Auditoria /></Protegida>} />
-            <Route path="/marca" element={<Protegida roles={['superadministrador']}><ConfiguracionMarca /></Protegida>} />
+            <Route path="/configuracion" element={<Protegida roles={[SUPERADMIN]}><ConfiguracionNegocio /></Protegida>} />
+            <Route path="/administradores" element={<Protegida roles={[SUPERADMIN]}><Administradores /></Protegida>} />
+            <Route path="/inicio" element={<Protegida roles={[ADMIN]}><Inicio /></Protegida>} />
+            <Route path="/evaluaciones" element={<Protegida roles={[ADMIN, EVALUADOR, LECTURA]}><PanelEvaluador /></Protegida>} />
+            <Route path="/evaluaciones/:id" element={<Protegida roles={[ADMIN, EVALUADOR, LECTURA]}><FormularioEvaluacion /></Protegida>} />
+            <Route path="/colaboradores" element={<Protegida roles={[ADMIN]}><Colaboradores /></Protegida>} />
+            <Route path="/asignaciones" element={<Protegida roles={[ADMIN]}><Asignaciones /></Protegida>} />
+            <Route path="/usuarios" element={<Protegida roles={[ADMIN]}><Usuarios /></Protegida>} />
+            <Route path="/admin" element={<Protegida roles={[ADMIN]}><PanelAdmin /></Protegida>} />
+            <Route path="/analitica" element={<Protegida roles={[ADMIN, LECTURA]}><Dashboard /></Protegida>} />
+            <Route path="/reportes" element={<Protegida roles={[ADMIN]}><Reportes /></Protegida>} />
+            <Route path="/auditoria" element={<Protegida roles={[ADMIN]}><Auditoria /></Protegida>} />
           </Routes>
         </main>
       </div>

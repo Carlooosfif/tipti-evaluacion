@@ -5,6 +5,7 @@
 // un evaluador jamás recibe filas ajenas aunque manipule el frontend (RF-04).
 // ============================================================================
 const db = require('../config/db');
+const { puede } = require('../config/permisos');
 
 const CAMPOS = `
   e.id, e.anio, e.numero_periodo, e.cedula, e.nombre_colaborador, e.cargo, e.area,
@@ -47,13 +48,15 @@ module.exports = {
     if (evaluador) { params.push(evaluador); cond.push(`e.cedula_evaluador_actual = $${params.length}`); }
     if (q)         { params.push(`%${q}%`);  cond.push(`e.nombre_colaborador ILIKE $${params.length}`); }
 
-    // Filtrado de FILAS por rol. Va por cédula: el correo del evaluador puede
-    // cambiar y antes ese cambio le quitaba el acceso a todas sus asignaciones
-    // de golpe (ver la nota de identidad vs contacto en schema.sql).
-    if (user.rol === 'evaluador') {
+    // Filtrado de FILAS. Va por cédula: el correo del evaluador puede cambiar
+    // y antes ese cambio le quitaba el acceso a todas sus asignaciones de
+    // golpe (ver la nota de identidad vs contacto en schema.sql).
+    // Denegado por defecto: sin la capacidad 'evaluaciones.verTodas'
+    // (administrador y lectura), solo las propias.
+    if (!puede(user, 'evaluaciones.verTodas')) {
       params.push(user.cedula);
       cond.push(`e.cedula_evaluador_actual = $${params.length}`);
-    } // administrador y lectura: sin restricción de filas
+    }
 
     const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
     const { rows } = await db.query(

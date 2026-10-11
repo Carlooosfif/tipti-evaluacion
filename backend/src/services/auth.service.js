@@ -8,10 +8,11 @@
 //     a cualquier colaborador con rol NULL: esos son colaboradores EVALUADOS
 //     (un dato, no una cuenta) y nunca deben poder iniciar sesión.
 //  2. google (AUTH_MODE=google): recibe el id_token de Google Identity
-//     Services, se VALIDA contra Google, se exige el dominio de correo
-//     configurado (config_empresa.dominio_correo — Fase 1 de generalización;
-//     GOOGLE_ALLOWED_DOMAIN queda solo como fallback si la tabla está vacía)
-//     y que el correo exista en la réplica local con activo_app = TRUE.
+//     Services, se VALIDA contra Google, se exige que el correo pertenezca a
+//     uno de los dominios configurados (config_empresa.dominios_correo, que
+//     edita el superadministrador; GOOGLE_ALLOWED_DOMAIN queda solo como
+//     respaldo si la tabla está vacía) y que exista en la réplica local con
+//     activo_app = TRUE.
 //     (La validación del id_token se activa en despliegue real; la
 //     estructura queda lista y documentada.)
 //
@@ -56,16 +57,18 @@ module.exports = {
 
   googleLogin: async (idToken) => {
     if (!idToken) throw new AppError(400, 'Falta id_token de Google');
-    // El dominio permitido sale de config_empresa (editable por el admin);
-    // GOOGLE_ALLOWED_DOMAIN solo cubre el caso de que la tabla esté vacía.
+    // Los dominios permitidos salen de config_empresa (los edita el
+    // superadministrador); GOOGLE_ALLOWED_DOMAIN solo cubre una tabla vacía.
     const cfg = await empresaRepo.obtener();
-    const dominio = cfg?.dominio_correo || GOOGLE_ALLOWED_DOMAIN;
+    const dominios = cfg?.dominios_correo?.length ? cfg.dominios_correo : [GOOGLE_ALLOWED_DOMAIN];
     // Producción: validar firma y audiencia con google-auth-library:
     //   const ticket = await oauthClient.verifyIdToken({ idToken, audience: GOOGLE_CLIENT_ID });
-    //   const { email, hd } = ticket.getPayload();
-    //   if (hd !== dominio) throw new AppError(403, `Dominio no autorizado`);
-    // Aquí se documenta el contrato; en dev se responde 501 para no simular
-    // una validación de seguridad que no ocurre.
-    throw new AppError(501, `OAuth 2.0 se habilita en despliegue con dominio @${dominio}`);
+    //   const { email } = ticket.getPayload();
+    //   if (!correoPermitido(email, dominios)) throw new AppError(403, 'Dominio no autorizado');
+    // (correoPermitido, de utils/dominios.util.js: coincidencia EXACTA tras la
+    // '@'.) Aquí se documenta el contrato; en dev se responde 501 para no
+    // simular una validación de seguridad que no ocurre.
+    throw new AppError(501,
+      `OAuth 2.0 se habilita en despliegue con los dominios ${dominios.map((d) => `@${d}`).join(', ')}`);
   },
 };

@@ -11,9 +11,9 @@ import { FRECUENCIAS, etiquetaPeriodo, periodosPorAnio } from '../periodos.js';
 // editor de SECCIONES POR PERÍODO por formato (edición versionada; la
 // validación suma=100 por período vive en la base de datos y aquí solo se
 // previsualiza) y el catálogo de competencias. El modelo usa solo objetivos
-// y competencias — no existe una sección de comportamientos. El
-// superadministrador conserva SOLO identidad visual (nombre, color, dominio,
-// logo) en Configuración de marca.
+// y competencias — no existe una sección de comportamientos. Pantalla del
+// administrador: el superadministrador no opera el proceso (separación de
+// funciones); configura marca y dominios en "Configuración del negocio".
 // ============================================================================
 // Resumen de quién quedó FUERA de la generación al activar un período, por
 // motivo. Los tres van separados porque se arreglan en pantallas distintas:

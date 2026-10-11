@@ -29,7 +29,7 @@ export default function FormularioEvaluacion() {
   useEffect(() => { cargar(); }, [id]);
 
   const editable = ev && ['en_progreso', 'reabierta'].includes(ev.estado)
-    && (u.rol === 'administrador' || u.rol === 'superadministrador' || u.rol === 'evaluador');
+    && (u.rol === 'administrador' || u.rol === 'evaluador');
 
   // ---- autosave con debounce -------------------------------------------------
   const programarGuardado = (payload) => {
@@ -302,11 +302,11 @@ export default function FormularioEvaluacion() {
             <button className="boton" style={{ width: '100%', marginTop: 10 }}
               onClick={marcarLista}>Marcar como revisada y lista</button>
           )}
-          {ev.estado === 'lista' && (u.rol === 'administrador' || u.rol === 'superadministrador') && (
+          {ev.estado === 'lista' && (u.rol === 'administrador') && (
             <button className="boton peligro" style={{ width: '100%', marginTop: 10 }}
               onClick={reabrir}>Reabrir evaluación</button>
           )}
-          {ev.estado === 'lista' && u.rol !== 'administrador' && u.rol !== 'superadministrador' && (
+          {ev.estado === 'lista' && u.rol !== 'administrador' && (
             <div className="aviso ok" style={{ marginTop: 10 }}>
               Evaluación cerrada. Solo el administrador puede reabrirla.
             </div>

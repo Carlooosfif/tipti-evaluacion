@@ -23,6 +23,7 @@
 const db = require('../config/db');
 const { AppError } = require('../middleware/error');
 const motor = require('./motor.service');
+const { puede } = require('../config/permisos');
 
 const EDITABLES = ['en_progreso', 'reabierta'];
 
@@ -37,10 +38,12 @@ async function cargarEvaluacion(client, id, forUpdate = false) {
 }
 
 function exigirAutoridad(user, ev) {
-  const esAdmin = user.rol === 'administrador' || user.rol === 'superadministrador';
+  // Capacidad, no nombre de rol (config/permisos.js). Antes era
+  // `rol === 'administrador' || rol === 'superadministrador'` escrito aquí.
+  const puedeCualquiera = puede(user, 'evaluaciones.editarCualquiera');
   // Por CÉDULA: identidad estable del evaluador (ver schema.sql).
   const esSuEvaluador = ev.cedula_evaluador_actual === user.cedula;
-  if (!esAdmin && !esSuEvaluador) {
+  if (!puedeCualquiera && !esSuEvaluador) {
     throw new AppError(403, 'No es el evaluador asignado a esta evaluación');
   }
 }
@@ -225,9 +228,11 @@ module.exports = {
     });
   },
 
-  // Reapertura RF-02: exclusiva del administrador (y superadministrador), con motivo obligatorio
+  // Reapertura RF-02: exclusiva del administrador, con motivo obligatorio. La
+  // ruta ya la protege con el mismo permiso; esto es defensa en profundidad
+  // para quien invoque el servicio por otro camino.
   reabrir: async (id, motivo, user) => {
-    if (user.rol !== 'administrador' && user.rol !== 'superadministrador') {
+    if (!puede(user, 'evaluaciones.reabrir')) {
       throw new AppError(403, 'Solo el administrador puede reabrir evaluaciones');
     }
     if (!motivo || !motivo.trim()) {

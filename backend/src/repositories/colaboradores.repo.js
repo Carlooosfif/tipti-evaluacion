@@ -53,8 +53,12 @@ module.exports = {
     return rows[0] || null;
   },
 
+  // Base maestra. Excluye al superadministrador: es una cuenta de Sistemas, no
+  // un colaborador, y antes aparecía aquí (y por eso en el buscador de
+  // Reportes). El administrador SÍ se queda: puede ser evaluador de su equipo y
+  // la pantalla de Reportes lo necesita en el filtro de evaluadores.
   listar: async ({ area, formato, rol, limit = 50, offset = 0 }) => {
-    const cond = ['activo_app = TRUE'];
+    const cond = ['activo_app = TRUE', `rol IS DISTINCT FROM 'superadministrador'::rol_acceso`];
     const params = [];
     if (area)    { params.push(area);    cond.push(`area = $${params.length}`); }
     if (formato) { params.push(formato); cond.push(`formato_codigo = $${params.length}`); }
@@ -70,15 +74,15 @@ module.exports = {
     return rows;
   },
 
-  // --- Gestión de usuarios (evaluador/lectura) por el administrador -------
-  // rol IS NOT NULL filtra a los USUARIOS reales: excluye tanto a los
-  // colaboradores evaluados (rol NULL, la inmensa mayoría — no son cuentas)
-  // como al 'administrador' y al 'superadministrador' (esas cuentas se
-  // mantienen por seed/código, no desde esta pantalla — ver usuarios.service.js).
-  listarUsuarios: async ({ area, formato, rol, estado, q, limit = 200, offset = 0 }) => {
-    const cond = [`rol IS NOT NULL`,
-      `rol NOT IN ('administrador'::rol_acceso, 'superadministrador'::rol_acceso)`];
-    const params = [];
+  // --- Gestión de cuentas -------------------------------------------------
+  // `roles` lo pone la POLÍTICA del llamador (usuarios.service.js): el
+  // administrador ve evaluador/lectura; el superadministrador, administradores.
+  // Nadie ve por aquí al superadministrador, ni a los colaboradores evaluados
+  // (rol NULL: no son cuentas).
+  listarUsuarios: async ({ roles, area, formato, rol, estado, q, limit = 200, offset = 0 }) => {
+    if (!Array.isArray(roles) || !roles.length) throw new Error('listarUsuarios exige los roles de la política');
+    const params = [roles];
+    const cond = [`rol = ANY($1::rol_acceso[])`];
     if (area)    { params.push(area);    cond.push(`area = $${params.length}`); }
     if (formato) { params.push(formato); cond.push(`formato_codigo = $${params.length}`); }
     if (rol)     { params.push(rol);     cond.push(`rol = $${params.length}::rol_acceso`); }
@@ -194,15 +198,16 @@ module.exports = {
     return rows[0];
   },
 
-  // Usuarios que pueden ser evaluadores: rol 'evaluador' o admin/superadmin
-  // (regla de esta pantalla — un evaluador válido siempre es una cuenta real
-  // con acceso al sistema, nunca un colaborador evaluado sin rol).
-  listarEvaluadoresValidos: async () => {
+  // Cuentas que pueden ser evaluadoras: las que tienen el permiso de editar
+  // evaluaciones. `roles` lo pasa asignaciones.service, que lo DERIVA de
+  // config/permisos.js — aquí no se repite la lista. Antes la tenía escrita a
+  // mano e incluía al superadministrador.
+  listarEvaluadoresValidos: async (roles) => {
     const { rows } = await db.query(
       `SELECT cedula, nombre_completo, correo, area, rol
          FROM colaboradores
-        WHERE activo_app AND rol IN ('evaluador','administrador','superadministrador')
-        ORDER BY nombre_completo`);
+        WHERE activo_app AND rol = ANY($1::rol_acceso[])
+        ORDER BY nombre_completo`, [roles]);
     return rows;
   },
 };
