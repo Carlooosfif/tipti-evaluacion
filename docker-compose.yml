@@ -38,6 +38,11 @@ services:
     profiles: ["dev"]           # datos sintéticos: solo con --profile dev
     environment:
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres_dev}@db:5432/tipti_eval
+      # Opcional, solo desarrollo: tu cuenta personal de Google como
+      # administrador, con su dominio permitido. Ver db/seed/seed.py. El seed
+      # solo corre con --profile dev: una instalación de producción nunca lo
+      # ejecuta.
+      DEV_ADMIN_CORREO: ${DEV_ADMIN_CORREO:-}
     volumes:
       - ./db/seed:/seed:ro
     command: ["python", "/seed/seed.py"]
@@ -64,6 +69,10 @@ services:
       SERVICE_TOKEN: ${SERVICE_TOKEN:-dev-service-token}
       JWT_SECRET: ${JWT_SECRET:-dev-secret-cambiar-en-produccion}
       AUTH_MODE: ${AUTH_MODE:-dev}
+      # Audiencia contra la que se verifican los ID tokens de Google (A-01).
+      # Hay que nombrarla aquí: que esté en .env no basta, Compose solo usa el
+      # .env para interpolar las variables que se declaran.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       FUENTE_CORPORATIVA_PATH: /fuente/fuente_corporativa.json
     volumes:
@@ -89,7 +98,14 @@ services:
         condition: service_healthy
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      # Vite fija estas variables AL CONSTRUIR: tras cambiarlas en .env hay que
+      # reconstruir el frontend. Salen de las MISMAS variables que usa el
+      # backend, así que no pueden desalinearse.
+      args:
+        VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+        VITE_AUTH_MODE: ${AUTH_MODE:-dev}
     ports:
       - "8080:80"
     depends_on:

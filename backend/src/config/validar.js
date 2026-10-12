@@ -64,6 +64,18 @@ function revisarSecreto(errores, nombre, valor, comoArreglarlo) {
 
 const GENERAR = 'Genera uno con: openssl rand -base64 48';
 
+// Formato de un client ID de OAuth de Google: <número>-<id>.apps.googleusercontent.com.
+// Sirve para detectar un valor de ejemplo copiado por error; no prueba que el
+// client ID exista (eso solo lo sabe Google).
+const CLIENT_ID_GOOGLE = /^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/;
+// UNA sola normalización, usada por la validación de arranque y por env.js
+// (de donde la toma la verificación de tokens). Si cada sitio limpiara el valor
+// a su manera, la validación podría aprobar un valor y la verificación usar
+// otro distinto como audiencia.
+const normalizarClientIdGoogle = (v) => (typeof v === 'string' ? v.trim() : '');
+// Recibe el valor YA normalizado: no limpia nada por su cuenta.
+const clientIdGoogleValido = (v) => typeof v === 'string' && CLIENT_ID_GOOGLE.test(v);
+
 // Devuelve la lista de errores (vacía = configuración admisible).
 // FUERA de producción no exige nada: los valores de desarrollo son legítimos
 // ahí, y es lo que permite que `docker compose --profile dev up` siga
@@ -79,9 +91,17 @@ function validarConfiguracion(env = process.env) {
       `Con cualquier otro valor se habilitaría el login simulado, que emite una ` +
       `sesión válida con solo un correo, sin credencial.`));
   }
-  if (env.AUTH_MODE === 'google' && !(env.GOOGLE_CLIENT_ID || '').trim()) {
+  const clientId = normalizarClientIdGoogle(env.GOOGLE_CLIENT_ID);
+  if (env.AUTH_MODE === 'google' && !clientId) {
     errores.push(error('GOOGLE_CLIENT_ID', 'ausente',
       'Es el client_id de OAuth 2.0 contra el que se valida el id_token de Google.'));
+  } else if (env.AUTH_MODE === 'google' && !clientIdGoogleValido(clientId)) {
+    // Un valor de ejemplo (p. ej. '123456-abc.apps…') arranca sin error y
+    // deja el login roto: Google rechaza el botón y nadie puede entrar.
+    errores.push(error('GOOGLE_CLIENT_ID', 'invalido',
+      'No tiene el formato de un client ID de Google ' +
+      '(<número>-<identificador>.apps.googleusercontent.com). Cópialo tal cual de ' +
+      'Google Cloud Console > APIs y servicios > Credenciales.'));
   }
 
   // --- H3: secretos sin valor por defecto ---------------------------------
@@ -121,5 +141,5 @@ function explicarErrores(errores) {
   ].join('\n');
 }
 
-module.exports = { validarConfiguracion, explicarErrores,
+module.exports = { validarConfiguracion, explicarErrores, clientIdGoogleValido, normalizarClientIdGoogle,
                    VALORES_DE_EJEMPLO, LONGITUD_MINIMA_SECRETO, MOTIVOS };

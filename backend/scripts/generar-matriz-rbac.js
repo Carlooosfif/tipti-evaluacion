@@ -134,10 +134,17 @@ function generarMatriz() {
   L.push('  superadministrador desactiva su cuenta de administrador y el caso se');
   L.push('  gestiona aparte: el administrador vigente le crea una cuenta de evaluador');
   L.push('  con otro correo, o el cambio se hace en la base con su trazabilidad.');
-  L.push('- **El login con Google todavía no aplica el dominio.** `POST /api/auth/google`');
-  L.push('  responde 501 hasta que se integre la validación del token. Hoy los dominios');
-  L.push('  se exigen al crear y editar cuentas; el cerrojo en el login llega con esa');
-  L.push('  integración.');
+  L.push('- **Quitar un dominio no revoca las sesiones ya abiertas.** Los dominios');
+  L.push('  deciden quién puede *iniciar* sesión (`POST /api/auth/google` verifica el');
+  L.push('  token y exige un dominio permitido); una sesión ya emitida sigue valiendo');
+  L.push('  hasta que caduca (`JWT_EXPIRES`, 8 h por defecto). Para cortar el acceso de');
+  L.push('  inmediato se **desactiva la cuenta**: eso sí se comprueba en cada petición.');
+  L.push('- **La cuenta local se identifica por correo, no por el `sub` de Google.**');
+  L.push('  El login exige correo verificado y, salvo en `gmail.com`, el claim `hd` del');
+  L.push('  Workspace del dominio. Mejora futura, no implementada: guardar el `sub`');
+  L.push('  (identificador inmutable de la cuenta de Google) en el primer inicio de');
+  L.push('  sesión y exigir que coincida en los siguientes, para que un correo');
+  L.push('  reasignado a otra persona no herede la cuenta de quien lo tenía antes.');
   L.push('');
   return L.join('\n');
 }

@@ -11,7 +11,8 @@
 // se prefiere un arranque fallido a uno abierto.
 // ============================================================================
 require('dotenv').config();
-const { validarConfiguracion, explicarErrores } = require('./validar');
+const { validarConfiguracion, explicarErrores, clientIdGoogleValido,
+        normalizarClientIdGoogle } = require('./validar');
 
 const NODE_ENV = process.env.NODE_ENV || 'development';
 const esProduccion = NODE_ENV === 'production';
@@ -22,6 +23,18 @@ const errores = validarConfiguracion(process.env);
 if (errores.length) {
   console.error(explicarErrores(errores));
   throw new Error(`Configuración insegura: ${errores.map((e) => e.variable).join(', ')}`);
+}
+
+// El client ID se normaliza UNA vez, con la misma función que usa la
+// validación de arranque, y ese valor es el que se exporta y el que usa la
+// verificación de tokens como audiencia.
+const GOOGLE_CLIENT_ID = normalizarClientIdGoogle(process.env.GOOGLE_CLIENT_ID);
+
+// Fuera de producción no se aborta, pero un client ID con forma de ejemplo deja
+// el botón de Google roto sin ninguna pista: se avisa en el arranque.
+if (!esProduccion && GOOGLE_CLIENT_ID && !clientIdGoogleValido(GOOGLE_CLIENT_ID)) {
+  console.warn('[config] GOOGLE_CLIENT_ID no tiene el formato de un client ID de Google ' +
+    '(<número>-<id>.apps.googleusercontent.com): el login con Google no funcionará.');
 }
 
 // En producción nunca se llega aquí con el valor de desarrollo (lo impide la
@@ -55,7 +68,7 @@ module.exports = {
   // superadministrador). Esta variable es solo el FALLBACK si esa tabla
   // llegara vacía — ver auth.service.js.
   AUTH_MODE: process.env.AUTH_MODE || 'dev',
-  GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || '',
+  GOOGLE_CLIENT_ID,
   GOOGLE_ALLOWED_DOMAIN: process.env.GOOGLE_ALLOWED_DOMAIN || 'tipti.market',
 
   // H12 — CORS por lista blanca. En producción es obligatoria (la validación

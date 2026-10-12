@@ -141,7 +141,14 @@ ruta no pública responde 401.
   superadministrador desactiva su cuenta de administrador y el caso se
   gestiona aparte: el administrador vigente le crea una cuenta de evaluador
   con otro correo, o el cambio se hace en la base con su trazabilidad.
-- **El login con Google todavía no aplica el dominio.** `POST /api/auth/google`
-  responde 501 hasta que se integre la validación del token. Hoy los dominios
-  se exigen al crear y editar cuentas; el cerrojo en el login llega con esa
-  integración.
+- **Quitar un dominio no revoca las sesiones ya abiertas.** Los dominios
+  deciden quién puede *iniciar* sesión (`POST /api/auth/google` verifica el
+  token y exige un dominio permitido); una sesión ya emitida sigue valiendo
+  hasta que caduca (`JWT_EXPIRES`, 8 h por defecto). Para cortar el acceso de
+  inmediato se **desactiva la cuenta**: eso sí se comprueba en cada petición.
+- **La cuenta local se identifica por correo, no por el `sub` de Google.**
+  El login exige correo verificado y, salvo en `gmail.com`, el claim `hd` del
+  Workspace del dominio. Mejora futura, no implementada: guardar el `sub`
+  (identificador inmutable de la cuenta de Google) en el primer inicio de
+  sesión y exigir que coincida en los siguientes, para que un correo
+  reasignado a otra persona no herede la cuenta de quien lo tenía antes.

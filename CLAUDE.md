@@ -20,7 +20,7 @@ decisiones de diseño deben ser explicables y defendibles ante un tribunal.
 | Base de datos | PostgreSQL |
 | Infraestructura | Docker Compose |
 | CI/CD | GitHub Actions (`.github/`) |
-| Autenticación | JWT + modelo Google OAuth 2.0 |
+| Autenticación | Google Identity Services (ID token verificado con google-auth-library) + JWT propio |
 | Exportación | exceljs (Excel), generación de PDF firmable |
 
 ## Estructura
@@ -276,6 +276,25 @@ réplica ya pertenece a otra cédula (viola `colaboradores_correo_key` dentro de
 la transacción). Debería omitir ese registro con motivo, como hacen las
 asignaciones masivas. La prueba e2e lo informa en cada corrida y avisa cuando
 deje de reproducirse.
+
+**Login con Google (A-01): implementado.** `POST /api/auth/google` verifica el
+ID token (firma, audiencia, emisor y vencimiento, y además los vuelve a
+comprobar sobre el payload), exige `email_verified`, dominio permitido y cuenta
+local activa con rol, y emite la sesión con el mismo `emitirSesion()` del login
+de desarrollo. **Nunca crea cuentas.** 401 si el token no prueba la identidad;
+403 si la identidad es válida pero no tiene acceso (mismo mensaje para cuenta
+inexistente, inactiva o sin rol). Exige el claim `hd` igual al dominio del
+correo, salvo en `gmail.com` (cuentas propiedad de Google, que nunca lo traen);
+la vinculación por `sub` queda como mejora futura. Fallo de red al verificar
+→ 503 (timeout de 4 s y un reintento); token inválido → 401. Quitar un dominio no
+revoca sesiones abiertas: para cortar el acceso, se desactiva la cuenta.
+El client ID llega al frontend como build arg (Vite lo fija al construir) desde
+el mismo `GOOGLE_CLIENT_ID` del `.env` que usa el backend; el login de
+desarrollo ni siquiera se compila en un build con `AUTH_MODE=google`. En
+desarrollo, `DEV_ADMIN_CORREO` (en `.env`, fuera de git) hace que el seed cree
+esa cuenta como administrador y permita su dominio. La clave del limitador usa
+el correo del token sin verificar (solo para agrupar), para que los logins de
+una misma oficina no compartan contador.
 
 **Latente, no se dispara hoy:** `/api/auth/me` cuelga del limitador de intentos
 de login, cuya clave es IP + correo del cuerpo; un GET no lleva correo, así que

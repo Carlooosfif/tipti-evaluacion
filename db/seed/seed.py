@@ -88,6 +88,35 @@ def main():
         ("M000000000", "Super Administrador (Tipti — dueño del producto)",
          "superadmin@tipti.market", "Dueño del producto", "superadministrador"))
 
+    # -- 1b. Cuenta personal de Google para probar el login (SOLO desarrollo) ----
+    # Con DEV_ADMIN_CORREO definido (en el .env local, que no está en git), se
+    # crea esa cuenta como ADMINISTRADOR y se añade su dominio a los permitidos,
+    # para poder entrar con Google con una cuenta personal (p. ej. de Gmail).
+    #
+    # Por qué esto no abre nada en producción: los dominios son DATOS de cada
+    # instalación, y este seed solo corre con --profile dev. Una instalación de
+    # producción nunca lo ejecuta, así que su lista de dominios es la que
+    # configure su superadministrador. Y aun aquí, abrir el dominio no deja
+    # entrar a cualquiera de ese dominio: el login exige además una cuenta local
+    # activa con rol, que solo tiene esta.
+    #
+    # Cédula sintética fija MDEV00001: prefijo 'M' como los usuarios manuales,
+    # así que nunca choca con cédulas reales y la sincronización no la toca.
+    dev_admin = (os.environ.get("DEV_ADMIN_CORREO") or "").strip().lower()
+    if dev_admin:
+        if dev_admin.count("@") != 1 or not dev_admin.split("@")[1]:
+            raise SystemExit(f"DEV_ADMIN_CORREO no es un correo válido: {dev_admin!r}")
+        dominio = dev_admin.split("@")[1]
+        cur.execute("""INSERT INTO colaboradores
+            (cedula, nombre_completo, correo, cargo, rol, activo_app, origen, sincronizado_en)
+            VALUES (%s,%s,%s,%s,%s,TRUE,'manual',now())""",
+            ("MDEV00001", "Administrador de desarrollo (cuenta personal)",
+             dev_admin, "Pruebas de login con Google", "administrador"))
+        cur.execute("""UPDATE config_empresa
+            SET dominios_correo = array_append(dominios_correo, %s)
+            WHERE NOT (%s = ANY(dominios_correo))""", (dominio, dominio))
+        print(f"Cuenta de desarrollo: {dev_admin} (administrador), dominio @{dominio} permitido")
+
     conn.commit()
 
     # -- 2. Resumen de verificación ---------------------------------------------

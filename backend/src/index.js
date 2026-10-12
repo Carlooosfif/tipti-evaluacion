@@ -13,6 +13,7 @@ const { PORT, NODE_ENV, esProduccion, CORS_ORIGINS,
         LOGIN_MAX_INTENTOS, LOGIN_VENTANA_MINUTOS } = require('./config/env');
 const routes = require('./routes');
 const { errorHandler } = require('./middleware/error');
+const { correoSinVerificar } = require('./utils/tokenGoogle.util');
 
 const app = express();
 
@@ -67,12 +68,21 @@ app.get('/api/health', (_req, res) => res.json({ ok: true }));
 // la clave compuesta, insistir sobre UNA cuenta la bloquea a ella, sin afectar
 // a quien entra con normalidad desde la misma oficina.
 const ventanaMs = LOGIN_VENTANA_MINUTOS * 60 * 1000;
+// La cuenta que agrupa los intentos:
+//   * en /auth/google, SOLO el correo del ID token. El `correo` del cuerpo se
+//     ignora: ese login no lo usa, y si contara, bastaría con mandar un `correo`
+//     distinto en cada intento para estrenar contador sobre la misma cuenta.
+//   * en el resto (login de desarrollo), el `correo` del cuerpo.
+// `req.path` es relativo al montaje en /api/auth.
+const cuentaDe = (req) => (req.path === '/google'
+  ? correoSinVerificar(req.body?.id_token)
+  : String(req.body?.correo || '')).toLowerCase();
 const limitadorAuth = rateLimit({
   windowMs: ventanaMs,
   max: LOGIN_MAX_INTENTOS,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => `${ipKeyGenerator(req.ip)}:${(req.body?.correo || '').toLowerCase()}`,
+  keyGenerator: (req) => `${ipKeyGenerator(req.ip)}:${cuentaDe(req)}`,
   message: { error: 'Demasiados intentos de autenticación para esta cuenta. Espera unos minutos.' },
 });
 
@@ -102,3 +112,4 @@ module.exports = app; // exportado para pruebas con supertest
 // Los almacenes en memoria de los limitadores mantienen un temporizador de
 // limpieza; las pruebas los cierran al terminar para que Jest pueda salir.
 module.exports.limitadores = [limitadorAuth, limitadorAuthPorIP];
+module.exports.cuentaDe = cuentaDe; // para probar la clave del limitador
