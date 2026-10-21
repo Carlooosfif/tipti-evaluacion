@@ -378,19 +378,9 @@ habitual los borra sin aviso.
   evaluación, búsqueda sin tildes, resolución del ID y los dos casos de "no tiene"
 - Regresión: RBAC 42/42, etiquetas 11/11, integridad 12/12
 - No toca el esquema
-## 2026-10-11 — Verificación de RF-06 (PDF individual)
-**Commit:** sin cambios de código (verificado sobre 23870d4)
 
-- Reporte inicial: el PDF individual "pedía un código". Causa: el entorno local
-  ejecutaba imágenes Docker anteriores a 23870d4. Tras `docker compose up --build`
-  la descarga funciona según lo diseñado en 23870d4.
-- Hallazgo no buscado: no hay garantía de que el entorno en ejecución corresponda
-  al commit actual. Se resolverá en la fase de despliegue (imágenes construidas
-  desde el commit en CI).
-
-  
 ## 2026-10-11 — Verificación de RF-06 y normalización de finales de línea
-**Commit:** ver abajo (sin cambios de código funcional)
+**Commit:** 99a8c54 (sin cambios de código funcional)
 
 ### RF-06: PDF individual
 - Reporte inicial: la descarga del PDF individual "pedía un código". Causa: el
@@ -412,3 +402,172 @@ habitual los borra sin aviso.
   porque el índice ya estaba en LF; el problema estaba solo en la copia de trabajo.
 - Hallazgo no buscado: `Out-File -Encoding utf8NoBOM` no existe en Windows
   PowerShell 5.1. Los scripts de despliegue deben evitar depender de PowerShell 7.
+
+## 2026-10-11 — Separación de funciones entre superadmin y admin (RBAC por permisos)
+**Commit:** 7d9bd60  **Sección del documento:** 7.1 (diseño), 7.3 (pruebas), 7.4 (resultados)
+
+### Problema
+El superadmin era superconjunto del admin, pero no por una regla: la cadena
+'superadministrador' estaba copiada en cinco grupos de roles del enrutador, dos
+servicios, un repositorio y el menú. En consecuencia, el superadmin podía editar
+y reabrir evaluaciones, figurar como evaluador y aparecer en el buscador de
+colaboradores. El dominio permitido era un único valor que se editaba junto con la
+marca, con la misma acción de bitácora y sin validación propia.
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Reparto de funciones | Superadmin (Sistemas): marca, dominios de acceso, cuentas de administrador y diagnóstico. Admin (RRHH): toda la operación, incluida la gestión de evaluadores y la auditoría. Ninguno hereda del otro | Separación de funciones y mínimo privilegio: quien configura la instalación no opera ni lee evaluaciones |
+| Mecanismo de autorización | Permisos con nombre en `config/permisos.js`; las rutas declaran `permitir('x')` o `publica('motivo')`; los servicios preguntan `puede(user, 'x')` | Cada concesión es una decisión visible en un solo sitio. Denegado por defecto: un permiso inexistente tumba el arranque y un test falla si una ruta no declara nada |
+| Fuente de verdad de la matriz | `permisos.js`; `docs/matriz-rbac.md` se genera (`npm run docs:rbac`) desde él y desde el enrutador real, y un test falla si no coinciden | Un documento escrito a mano se desincroniza; parsear Markdown como fuente sería frágil |
+| Gestión de cuentas | Un solo núcleo con dos políticas: `/usuarios` (admin → evaluador, lectura) y `/administradores` (superadmin → administrador). El rol actual y el de destino deben estar en la política de quien actúa | Nadie crea ni asigna el rol superadmin por la API; el superadmin no puede degradar un admin a evaluador |
+| Derivar en vez de duplicar | `ROLES_QUE_PUEDEN_EVALUAR` se deriva del permiso `evaluaciones.editar`; la visibilidad de evaluaciones pasa a denegada por defecto (capacidad `verTodas`) | Antes regía "si no es evaluador, ve todas" |
+| Dominios de acceso | `config_empresa.dominios_correo TEXT[]` con CHECK de cardinalidad ≥ 1; endpoint propio `PUT /config-empresa/dominios`; coincidencia exacta tras la arroba | Cubre filiales y migraciones de dominio; `evil-tipti.market` no pasa por `tipti.market` |
+| Protecciones al guardar dominios | Rechaza una lista que excluya al superadmin que la guarda; avisa, sin bloquear, de las cuentas activas que quedan fuera; bitácora `editar_dominios` con lista anterior y nueva | Evita el autobloqueo y la exclusión silenciosa de las cuentas de RRHH |
+| `GET /health/detalle` | Permiso `infra.diagnostico`, solo superadmin; incluye la base conectada | Es diagnóstico de infraestructura, no operación de RRHH |
+| Autodesactivación | Rechazada con 400 | Segunda línea de defensa: ya era imposible por construcción |
+| Frontend | Menú del superadmin: "Configuración del negocio" y "Administradores"; página de inicio por rol; pantalla nueva de administradores | Ningún rol aterriza en una pantalla que le respondería 403 |
+
+### Alternativas descartadas
+- **Mantener el superconjunto:** concentraba en Sistemas la capacidad de modificar
+  evaluaciones de personas; no es defendible ante una pregunta de integridad.
+- **Seguir con grupos de roles (`requireRole`):** la herencia implícita fue justo
+  la vía por la que se coló el superconjunto en servicios y repositorios.
+- **Un solo dominio:** habría obligado a otro cambio de esquema ante una filial o
+  una migración de dominio.
+
+### Contrapartidas
+- Un admin no puede pasar a evaluador: el superadmin lo desactiva como admin y el
+  caso se gestiona aparte. Limitación documentada en la matriz.
+- Quitar un dominio no revoca las sesiones abiertas.
+- Obligó a reconstruir con `-v` (cambian `db/schema.sql` y `db/seed/seed.py`).
+
+### Verificación
+- `npm test`: 475/475 en 16 suites (antes 189), con barrida HTTP de cada ruta ×
+  cada rol sin permiso (403) y sin token (401).
+- `npm run test:rbac` (nuevo, e2e): 305/305 sobre una pila Docker desechable
+  (`docker-compose.e2e.yml`). Se niega a correr si el puerto está ocupado o si el
+  backend no está conectado a `tipti_eval_e2e` (ambas salvaguardas verificadas) y
+  destruye la pila al terminar. Añadido al CI (`ci-rbac-e2e`).
+- `pytest` analítica 33/33; `npm run build` OK.
+
+### Hallazgos no buscados
+- **Las 42 comprobaciones RBAC que se venían reportando no estaban en el
+  repositorio:** vivían en un script temporal ya borrado, así que no eran evidencia
+  reproducible. Quedan sustituidas por la suite e2e generada desde la matriz.
+- La sincronización aborta entera con 500 si la fuente trae un correo que ya
+  pertenece a otra cédula. Pendiente; la e2e lo informa como defecto conocido.
+- `/auth/me` comparte el limitador de login con clave IP + correo vacío. Pendiente.
+
+## 2026-10-12 — A-01: login con Google verificado
+**Commit:** 41db394  **Sección del documento:** 7.1 (diseño), 7.3 (pruebas), 7.4 (resultados)
+
+### Problema
+La revisión independiente del backend (`docs/revision-codex-backend.md`, hallazgo
+A-01) detectó que `POST /api/auth/google` respondía 501. En producción, donde el
+login de desarrollo no existe, nadie podía iniciar sesión: todo el sistema
+funcionaba únicamente con `dev-login`.
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Verificación del token | `google-auth-library` (firma, audiencia, emisor, vencimiento) y recomprobación de `aud`, `iss` y `exp` sobre el payload | Las garantías viven en nuestro código y se pueden probar, no solo dentro de la librería |
+| Condiciones de acceso | `email_verified`; dominio en `dominios_correo` con coincidencia exacta; claim `hd` igual al dominio del correo, salvo en gmail.com; cuenta local activa y con rol | El login nunca crea cuentas: el alta sigue siendo una decisión de RRHH o de Sistemas |
+| Códigos de respuesta | 401 si el token no prueba la identidad; 403 si la identidad es válida pero no tiene acceso, con el mismo mensaje para cuenta inexistente, inactiva o sin rol; 503 ante un fallo de red con Google o sin `GOOGLE_CLIENT_ID` | No revela si una cuenta existe; una caída de Google no cierra la sesión del usuario |
+| Registro de errores | Diagnóstico en el log del servidor con el token saneado | Varios mensajes de la librería incluyen el JWT completo |
+| Certificados de Google | Timeout explícito de 4 s y un reintento acotado | Sin timeout, un Google lento colgaba el login |
+| Emisión de sesión | El mismo `emitirSesion()` del login de desarrollo | Un solo camino de emisión de sesiones |
+| Limitador de intentos | En `/auth/google`, la clave es el correo del token y se ignora el del cuerpo | Antes, todos los logins con Google de una oficina habrían compartido contador |
+| Configuración | `GOOGLE_CLIENT_ID` normalizado una sola vez y usado como audiencia; en producción el arranque falla si no tiene formato de client ID; se pasa como build arg al frontend junto con `AUTH_MODE` | Vite fija esos valores al construir |
+| Frontend | Botón de Google Identity Services; el login de desarrollo solo se compila fuera de `AUTH_MODE=google`; `api.js` ya no redirige ante un 401 sin sesión | El bundle de producción no contiene `dev-login` (verificado) y un login fallido muestra su error |
+
+### Alternativas descartadas
+- **Flujo de código de autorización con callback en el servidor:** más piezas
+  (redirect, `state`, secreto de cliente) sin beneficio, porque el sistema solo
+  necesita la identidad del usuario, no acceso a APIs de Google en su nombre.
+- **Alta automática en el primer login:** cualquiera del dominio entraría sin que
+  RRHH lo hubiera dado de alta.
+
+### Contrapartidas
+- Quitar un dominio no revoca sesiones abiertas (documentado en la matriz).
+- Cambiar `GOOGLE_CLIENT_ID` obliga a reconstruir el frontend.
+- La identidad se resuelve por correo, sin vincular el `sub` de Google; queda como
+  mejora y se aborda en la tarea de endurecimiento de OAuth.
+- Obligó a reconstruir con `-v` (cambia `db/seed/seed.py`, que crea la cuenta de
+  `DEV_ADMIN_CORREO` solo en el perfil dev).
+
+### Verificación
+- `npm test`: 533/533 en 18 suites; `npm run test:rbac`: 305/305; `npm run build` OK.
+- Login real con Google probado en el navegador.
+- Incluye las correcciones de una segunda revisión de Codex sobre esta
+  implementación: claim `hd`, clave del limitador solo desde el token, 503 frente a
+  401 con log saneado, timeout y reintentos acotados, y normalización única del
+  client ID.
+
+### Hallazgos no buscados
+- Los mensajes de error de `google-auth-library` incluyen el JWT completo: loguearlos
+  tal cual habría dejado credenciales en los logs del servidor.
+
+## 2026-10-21 — M-15: correo transaccional con patrón outbox
+**Commit:** 4768f68  **Sección del documento:** 7.1 (diseño), 7.3 (pruebas), 7.4 (resultados)
+
+### Problema
+Los correos del proceso (inicio de período, recordatorios y evaluación lista) no
+se enviaban o no tenían garantía de entrega. El evento `notificar_lanzamiento`
+existía, pero no notificaba a nadie. Enviar dentro de la petición acopla la
+operación de negocio a la disponibilidad del servidor SMTP: si el correo falla,
+¿se revierte la activación del período?
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Patrón | Outbox transaccional: la operación de negocio encola el correo en `notificaciones_outbox` con el mismo client de su transacción | Si la operación se revierte, el correo no existe; si se confirma, el correo queda garantizado |
+| Consumo | Reclamo con `UPDATE … FOR UPDATE SKIP LOCKED`, envío fuera de toda transacción, resultado en otra transacción corta | No se mantiene una transacción abierta durante una llamada de red |
+| Fallos | Reintentos con espera exponencial (30, 60, 120 s…, máximo 1 h, 5 intentos); al agotarlos, `fallido` | Una caída temporal del SMTP se absorbe sin intervención |
+| Filas atascadas | Plazo de reclamo de 120 s y token de reclamo | Una fila en `enviando` se recupera, y un consumidor tardío no puede pisar el resultado de otro |
+| Duplicados | Clave de idempotencia por evento y destinatario; Message-ID derivado de la clave | Reactivar un período no repite avisos; un reenvío es reconocible por el receptor |
+| Modo consola | Estado `simulado` y evento `correo_simulado`, nunca `correo_enviado` | La auditoría no puede afirmar un envío que no ocurrió |
+| Producción | Sin `SMTP_HOST`, el backend no arranca | Falla visible en vez de correos perdidos en silencio |
+| Desarrollo | Mailpit solo en el perfil `dev`, puerto 1025 sin publicar e interfaz en 127.0.0.1:8025 | Captura local sin exponer el servicio |
+
+### Alternativas descartadas
+- **Envío síncrono en la petición:** acopla la disponibilidad de negocio al SMTP y
+  obliga a elegir entre perder el correo o revertir la operación.
+- **Cola externa (Redis/BullMQ):** añade un servicio más que operar y no resuelve la
+  atomicidad con PostgreSQL. La outbox la obtiene gratis por compartir la transacción.
+
+### Contrapartidas
+- La garantía es **al menos una vez**: si el proceso muere después de enviar y antes
+  de registrarlo, el correo se reenvía con el mismo Message-ID.
+- Latencia de hasta 10 s (intervalo del consumidor) entre el evento y el envío.
+- `socketTimeout` mide inactividad, no duración total: un servidor que envíe bytes
+  muy lentamente puede superar el peor caso calculado. Lo mitigan el token de
+  reclamo y el Message-ID estable. Se descartó `Promise.race`, que no cancela el
+  envío en curso.
+
+### Verificación
+- `npm test`: 560/560 con Docker activo (23 tests de outbox y 1 de plazos de transporte).
+- Productores ejecutados contra PostgreSQL real como `app_rw`, dentro de una
+  transacción revertida: activar un período nuevo genera 292 evaluaciones y 16
+  lanzamientos; reactivar no repite avisos; el recordatorio encola 16 en un lote;
+  marcar lista avisa a los 2 administradores activos, excepto a quien la marcó.
+- Prueba manual en Mailpit: SMTP detenido → filas en `pendiente` con `intentos=1` y
+  error de conexión; SMTP restaurado → todas en `enviado` tras el backoff; un solo
+  correo por destinatario, sin duplicados. Capturas en anexos.
+
+### Hallazgos no buscados
+- `nodemailer` tiene un cuarto plazo, `dnsTimeout` (30 s por defecto), que no estaba
+  fijado: el peor caso real era 70 s y no 40 s. Se fijó en 5 s y los cuatro plazos
+  quedaron en la constante `TIEMPOS_SMTP` (peor caso 45 s frente a 120 s de reclamo),
+  con un test que lo verifica y un aviso de arranque si el plazo de reclamo se baja.
+- La emulación en memoria de los tests no detectó un error de tipos en
+  `registrarError` que PostgreSQL real sí detectó. Hace falta un job de CI con
+  PostgreSQL real para los repositorios.
+- Con la base apagada, los tests de `seguridad.test.js` pasaron igualmente porque
+  aceptan un 500 como resultado válido; además dejan el pool abierto y causan el
+  aviso de Jest "worker failed to exit gracefully". Se corrige en la tarea de
+  endurecimiento de OAuth.
+- Reconfirmado el hallazgo del 2026-09-19: `docker compose --profile dev up -d`
+  vuelve a ejecutar el seed y borra los datos. Junto con los cambios de esquema vía
+  `-v`, es un bloqueante de producción: requiere migraciones versionadas y seed solo
+  en desarrollo.
