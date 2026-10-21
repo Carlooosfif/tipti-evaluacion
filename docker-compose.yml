@@ -1,7 +1,7 @@
 # ============================================================================
 # docker-compose.yml — Sistema de Evaluación de Desempeño Tipti S.A.
 # ----------------------------------------------------------------------------
-# Cinco servicios:
+# Cinco servicios (más mailpit, solo perfil dev):
 #   db        PostgreSQL 16; aplica db/schema.sql al inicializar el volumen.
 #   seed      One-shot: puebla los datos sintéticos y termina (perfil dev).
 #   backend   Node/Express, conectado como app_rw (nunca superusuario).
@@ -75,6 +75,14 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       FUENTE_CORPORATIVA_PATH: /fuente/fuente_corporativa.json
+      # Correo (M-15). En desarrollo, SMTP_HOST=mailpit (ver .env.example):
+      # los correos se ven en http://127.0.0.1:8025 y no salen a ningún buzón
+      # real. Vacío = modo consola (simulado). En producción es obligatorio.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-evaluaciones@tipti.market}
     volumes:
       - ./db/fuente:/fuente:ro   # fuente corporativa simulada (RF-03, dev)
     depends_on:
@@ -85,6 +93,18 @@ services:
       interval: 10s
       timeout: 3s
       retries: 6
+
+  # Servidor SMTP de pruebas (M-15): atrapa todo lo que envía el backend y lo
+  # muestra en una bandeja web. Solo perfil dev. El SMTP (1025) NO se publica:
+  # el backend llega por la red interna de Compose. La UI se publica solo en
+  # loopback, para que nadie de la red local lea los correos de prueba.
+  # El backend no depende de él: si no está, los correos esperan en la outbox
+  # y se reintentan.
+  mailpit:
+    image: axllent/mailpit:v1.21
+    profiles: ["dev"]
+    ports:
+      - "127.0.0.1:8025:8025"
 
   analytics:
     build: ./analytics

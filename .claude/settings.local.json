@@ -9,7 +9,8 @@
       "Bash(node --check src/services/reportes.service.js)",
       "Bash(node \"C:\\\\Users\\\\CARLOS~1.OCH\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\c--Users-carlos-ochoa-Desktop-tipti-evaluacion\\\\37dbd314-5141-40e2-8b3b-c90b67662c23\\\\scratchpad\\\\smoke_pdf_light.js\")",
       "Bash(node \"C:\\\\Users\\\\CARLOS~1.OCH\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\c--Users-carlos-ochoa-Desktop-tipti-evaluacion\\\\37dbd314-5141-40e2-8b3b-c90b67662c23\\\\scratchpad\\\\smoke_pdf.js\")",
-      "Bash(npm test *)"
+      "Bash(npm test *)",
+      "PowerShell(docker compose ps --format \"{{.Service}} {{.State}}\")"
     ]
   }
 }

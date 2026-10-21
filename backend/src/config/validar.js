@@ -127,6 +127,17 @@ function validarConfiguracion(env = process.env) {
       'Sin ella el API quedaría abierta a peticiones desde cualquier sitio.'));
   }
 
+  // --- M-15: correo real obligatorio --------------------------------------
+  // Sin SMTP_HOST el correo queda en modo consola: activar un período o pedir
+  // un recordatorio "notificaría" sin que salga nada. En producción eso es una
+  // operación que aparenta haber avisado a 292 personas y no avisó a nadie.
+  if (!(env.SMTP_HOST || '').trim()) {
+    errores.push(error('SMTP_HOST', 'ausente',
+      'Servidor SMTP por el que salen las notificaciones (lanzamiento, evaluación lista, ' +
+      'recordatorios). Sin él, los correos solo se simularían. Define también SMTP_PORT, ' +
+      'SMTP_USER/SMTP_PASS si el servidor exige autenticación, y SMTP_FROM.'));
+  }
+
   return errores;
 }
 

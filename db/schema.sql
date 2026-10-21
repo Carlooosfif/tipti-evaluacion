@@ -535,6 +535,45 @@ CREATE TABLE historial_reasignacion (
     fecha_cambio       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- 3.3 Outbox de notificaciones por correo (M-15). La operación de negocio
+--     (activar período, marcar lista, pedir recordatorio) INSERTA aquí dentro
+--     de su propia transacción: si se revierte, la notificación no existe; si
+--     se confirma, el correo queda garantizado aunque el SMTP esté caído en ese
+--     momento. Un consumidor (services/outbox.consumidor.js) la procesa aparte.
+--     Ciclo:  pendiente ──reclamo──▶ enviando ──▶ enviado | simulado
+--                 ▲                     │
+--                 └──── error ◀─────────┤──▶ fallido (agotó max_intentos)
+--     'simulado' = modo consola (sin SMTP_HOST): NUNCA se confunde con enviado.
+--     'enviando' lleva un plazo de reclamo (reclamado_hasta) y un token
+--     (reclamo): si el proceso muere a mitad, la fila se recupera al vencer el
+--     plazo, y el token impide que un consumidor tardío pise el resultado de
+--     otro que ya la reclamó de nuevo.
+CREATE TABLE notificaciones_outbox (
+    id                 BIGSERIAL PRIMARY KEY,
+    clave_idempotencia TEXT NOT NULL UNIQUE,   -- evita encolar dos veces lo mismo
+    tipo               VARCHAR(30) NOT NULL
+                       CHECK (tipo IN ('lanzamiento','evaluacion_lista','recordatorio')),
+    para               VARCHAR(160) NOT NULL,
+    asunto             TEXT NOT NULL,
+    cuerpo             TEXT NOT NULL,
+    estado             VARCHAR(12) NOT NULL DEFAULT 'pendiente'
+                       CHECK (estado IN ('pendiente','enviando','enviado','fallido','simulado')),
+    intentos           INT NOT NULL DEFAULT 0,
+    max_intentos       INT NOT NULL DEFAULT 5 CHECK (max_intentos > 0),
+    proximo_intento    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    reclamado_hasta    TIMESTAMPTZ,
+    reclamo            UUID,
+    ultimo_error       TEXT,
+    creado_en          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    enviado_en         TIMESTAMPTZ,
+    -- Un reclamo vivo siempre tiene plazo y token; fuera de 'enviando', ninguno.
+    CHECK ((estado = 'enviando') = (reclamado_hasta IS NOT NULL AND reclamo IS NOT NULL))
+);
+CREATE INDEX ix_outbox_pendientes ON notificaciones_outbox (proximo_intento)
+    WHERE estado = 'pendiente';
+CREATE INDEX ix_outbox_enviando ON notificaciones_outbox (reclamado_hasta)
+    WHERE estado = 'enviando';
+
 -- ============================================================================
 -- 4. ANALÍTICA (RF-08) — salidas del microservicio y human-in-the-loop
 -- ============================================================================

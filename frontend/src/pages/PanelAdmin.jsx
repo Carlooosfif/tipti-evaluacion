@@ -194,7 +194,7 @@ export default function PanelAdmin() {
                 {p.estado === 'activo' && <>
                   <button className="boton secundario" onClick={() => accion(
                     () => api(`/periodos/${p.id}/recordatorio`, { method: 'POST' }),
-                    (r) => `Recordatorio enviado a ${r.evaluadores_notificados} evaluadores (${r.total_pendientes} pendientes)`)}>Enviar recordatorio</button>
+                    (r) => `Recordatorio encolado para ${r.evaluadores_notificados} evaluadores (${r.total_pendientes} pendientes); se enviará en unos segundos`)}>Enviar recordatorio</button>
                   <button className="boton peligro"
                     onClick={() => cerrarPeriodo(p)}>Cerrar</button>
                 </>}

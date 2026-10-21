@@ -18,6 +18,7 @@ const SEGURA = {
   SERVICE_TOKEN: 'Z3xN8bV5cM2qW7eR4tY1uI6oP9aS0dF3gH8jK5lQ2wE7',
   DATABASE_URL: 'postgresql://app_rw:S3cr3t0Real@db:5432/tipti_eval',
   CORS_ORIGINS: 'https://evaluacion.miempresa.com',
+  SMTP_HOST: 'smtp.miempresa.com',
 };
 const variantes = (cambios) => ({ ...SEGURA, ...cambios });
 const variables = (env) => validarConfiguracion(env).map((e) => e.variable);
@@ -82,6 +83,20 @@ describe('H3 — secretos', () => {
 describe('H12 — CORS obligatorio en producción', () => {
   test('sin CORS_ORIGINS aborta', () => {
     expect(variables(variantes({ CORS_ORIGINS: '' }))).toContain('CORS_ORIGINS');
+  });
+});
+
+describe('M-15 — correo real obligatorio en producción', () => {
+  test.each([[undefined], [''], ['   ']])('SMTP_HOST=%p aborta el arranque', (SMTP_HOST) => {
+    const e = validarConfiguracion(variantes({ SMTP_HOST })).find((x) => x.variable === 'SMTP_HOST');
+    expect(e).toBeDefined();
+    expect(e.motivo).toBe('ausente');
+    // El mensaje dice POR QUÉ: sin SMTP las notificaciones solo se simularían.
+    expect(e.mensaje).toMatch(/simular/);
+  });
+
+  test('fuera de producción, sin SMTP_HOST se arranca (modo consola)', () => {
+    expect(validarConfiguracion({ NODE_ENV: 'development' })).toEqual([]);
   });
 });
 

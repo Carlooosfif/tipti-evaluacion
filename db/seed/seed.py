@@ -53,7 +53,7 @@ def main():
     #   SOLO en el seed de desarrollo (el rol postgres es superusuario).
     cur.execute("ALTER TABLE bitacora DISABLE TRIGGER trg_bitacora_no_delete;")
     for t in ["clasificaciones_tendencia", "modelo_versiones", "historial_reasignacion",
-              "bitacora", "detalle_competencias",
+              "bitacora", "notificaciones_outbox", "detalle_competencias",
               "detalle_objetivos", "evaluaciones", "config_periodo", "colaboradores",
               "intervencion_competencias", "catalogo_intervenciones",
               "catalogo_competencia_items",

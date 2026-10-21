@@ -106,6 +106,9 @@ if (require.main === module) {
   app.listen(PORT, () =>
     console.log(`[backend] escuchando en :${PORT} (entorno=${NODE_ENV}` +
       `${esProduccion ? '' : ', login simulado HABILITADO'})`));
+  // M-15: despacho de la outbox de notificaciones. Solo en el servidor real:
+  // las pruebas importan `app` y no deben levantar un temporizador.
+  require('./services/outbox.consumidor').iniciar();
 }
 
 module.exports = app; // exportado para pruebas con supertest

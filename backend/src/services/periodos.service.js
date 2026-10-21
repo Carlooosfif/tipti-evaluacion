@@ -22,6 +22,7 @@ const db = require('../config/db');
 const { AppError } = require('../middleware/error');
 const configRepo = require('../repositories/config.repo');
 const empresaRepo = require('../repositories/empresa.repo');
+const outboxRepo = require('../repositories/outbox.repo');
 const { SUJETO_EVALUACION } = require('../repositories/colaboradores.repo');
 const { periodosPorAnio, etiquetaPeriodo, configDesdeSecciones } = require('../utils/periodo.util');
 
@@ -173,22 +174,43 @@ module.exports = {
          ON CONFLICT (evaluacion_id, competencia, orden_item) DO NOTHING`, [id]);
 
       const etiqueta = etiquetaPeriodo(periodo.anio, periodo.numero_periodo, periodo.frecuencia);
+
+      // M-15 — notificación de lanzamiento, ENCOLADA en esta misma
+      // transacción: si la activación se revierte, ningún evaluador recibe un
+      // aviso de un período que no se abrió. Un correo por evaluador, agrupado
+      // por CÉDULA y dirigido a su correo VIGENTE (mismo criterio que los
+      // recordatorios: el snapshot dice a quién se asignó; para escribirle
+      // hace falta su correo de hoy). La clave hace idempotente la reactivación.
+      const { rows: evaluadores } = await client.query(
+        `SELECT c.cedula, c.correo, COUNT(*)::int AS asignadas
+           FROM evaluaciones e
+           JOIN colaboradores c ON c.cedula = e.cedula_evaluador_actual
+          WHERE e.periodo_id = $1 AND c.activo_app
+          GROUP BY c.cedula, c.correo ORDER BY c.cedula`, [id]);
+      let encoladas = 0;
+      for (const ev of evaluadores) {
+        const ok = await outboxRepo.encolar(client, {
+          clave: `lanzamiento:${id}:${ev.cedula}`,
+          tipo: 'lanzamiento',
+          para: ev.correo,
+          asunto: `Inicio del período de evaluación ${etiqueta}`,
+          cuerpo: `${periodo.mensaje_lanzamiento || `Se abrió el período de evaluación ${etiqueta}.`}\n\n` +
+                  `Tienes ${ev.asignadas} evaluación(es) asignada(s) en este período.`,
+        });
+        if (ok) encoladas += 1;
+      }
+
       await client.query(
         `INSERT INTO bitacora (usuario, accion, detalle)
          VALUES ($1,'activar_periodo',$2)`,
         [usuario, JSON.stringify({ periodo: etiqueta, evaluaciones_generadas: insertadas,
                                     sin_formato: sinFormato.total,
                                     formato_inactivo: formatoInactivo.total,
-                                    sin_evaluador: sinEvaluador.total })]);
-      // Notificación de lanzamiento a evaluadores: se registra el evento;
-      // el envío SMTP real se integra en la Fase 4.
-      await client.query(
-        `INSERT INTO bitacora (usuario, accion, detalle)
-         VALUES ('sistema','notificar_lanzamiento',$1)`,
-        [JSON.stringify({ periodo_id: id, mensaje: periodo.mensaje_lanzamiento })]);
+                                    sin_evaluador: sinEvaluador.total,
+                                    notificaciones_encoladas: encoladas })]);
 
       return {
-        periodo: etiqueta, generadas: insertadas,
+        periodo: etiqueta, generadas: insertadas, notificaciones_encoladas: encoladas,
         no_evaluables: {
           total: noEvaluables.length,
           sin_formato: sinFormato,

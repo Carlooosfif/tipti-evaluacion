@@ -86,4 +86,22 @@ module.exports = {
 
   // URL del microservicio analítico (Fase 5)
   ANALYTICS_URL: process.env.ANALYTICS_URL || 'http://127.0.0.1:8000',
+
+  // M-15 — transporte de correo. Sin SMTP_HOST el envío es SIMULADO (modo
+  // consola), cosa que solo se admite fuera de producción: ahí la validación
+  // de arranque lo exige. En desarrollo apunta a Mailpit (docker-compose.yml).
+  SMTP_HOST: (process.env.SMTP_HOST || '').trim(),
+  SMTP_PORT: parseInt(process.env.SMTP_PORT || '587', 10),
+  SMTP_USER: process.env.SMTP_USER || '',
+  SMTP_PASS: process.env.SMTP_PASS || '',
+  SMTP_FROM: process.env.SMTP_FROM || 'evaluaciones@tipti.market',
+
+  // M-15 — consumidor de la outbox (services/outbox.consumidor.js).
+  OUTBOX_INTERVALO_SEGUNDOS: parseInt(process.env.OUTBOX_INTERVALO_SEGUNDOS || '10', 10),
+  OUTBOX_LOTE: parseInt(process.env.OUTBOX_LOTE || '20', 10),
+  OUTBOX_MAX_INTENTOS: parseInt(process.env.OUTBOX_MAX_INTENTOS || '5', 10),
+  // Cuánto dura el reclamo de UNA fila 'enviando'. Debe holgar sobre el peor
+  // envío posible (los timeouts de correo.service suman 45 s): si vence, la
+  // fila se da por abandonada y otro ciclo la vuelve a intentar.
+  OUTBOX_PLAZO_RECLAMO_SEGUNDOS: parseInt(process.env.OUTBOX_PLAZO_RECLAMO_SEGUNDOS || '120', 10),
 };
