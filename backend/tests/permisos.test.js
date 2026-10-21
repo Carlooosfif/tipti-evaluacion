@@ -18,8 +18,10 @@ const rolesDe = (r) => (r.permiso ? PERMISOS[r.permiso].roles : []);
 const etiqueta = (r) => `${r.metodo} ${r.ruta}`;
 
 // Lo ÚNICO que puede hacer el superadministrador (más ver su propia sesión).
+// 'identidad.desvincular' (H1): qué cuenta de Google entra como cada cuenta es,
+// como los dominios, una decisión sobre QUIÉN entra — de Sistemas, no de RRHH.
 const PERMISOS_SUPERADMIN = ['marca.editar', 'dominios.editar',
-  'administradores.gestionar', 'infra.diagnostico', 'sesion.ver'];
+  'administradores.gestionar', 'infra.diagnostico', 'identidad.desvincular', 'sesion.ver'];
 
 // ----------------------------------------------------------------------------
 describe('mecanismo: denegado por defecto', () => {
@@ -66,7 +68,7 @@ describe('mecanismo: denegado por defecto', () => {
 
 // ----------------------------------------------------------------------------
 describe('superadministrador: SOLO configura la instalación', () => {
-  test('sus permisos son exactamente marca, dominios, administradores, diagnóstico y su sesión', () => {
+  test('sus permisos son exactamente marca, dominios, administradores, diagnóstico, identidad y su sesión', () => {
     const suyos = Object.entries(PERMISOS)
       .filter(([, d]) => d.roles.includes('superadministrador')).map(([n]) => n).sort();
     expect(suyos).toEqual([...PERMISOS_SUPERADMIN].sort());

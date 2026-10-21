@@ -8,12 +8,12 @@
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
-const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
-const { PORT, NODE_ENV, esProduccion, CORS_ORIGINS,
-        LOGIN_MAX_INTENTOS, LOGIN_VENTANA_MINUTOS } = require('./config/env');
+const { PORT, NODE_ENV, esProduccion, CORS_ORIGINS } = require('./config/env');
 const routes = require('./routes');
 const { errorHandler } = require('./middleware/error');
-const { correoSinVerificar } = require('./utils/tokenGoogle.util');
+const limitadores = require('./middleware/limitadores');
+
+const { limitadorAuth, limitadorAuthPorIP } = limitadores;
 
 const app = express();
 
@@ -60,43 +60,11 @@ app.get('/api/health', (_req, res) => res.json({ ok: true }));
 
 // --- H12: límite de intentos de autenticación ------------------------------
 // Solo sobre /api/auth: es el único punto donde se pueden probar credenciales
-// sin tener ya un token válido.
-//
-// Se limita por (IP + cuenta) y no solo por IP porque en una empresa todo el
-// mundo sale por la misma IP pública: un límite por IP a secas es, en la
-// práctica, una denegación de servicio contra los propios colaboradores. Con
-// la clave compuesta, insistir sobre UNA cuenta la bloquea a ella, sin afectar
-// a quien entra con normalidad desde la misma oficina.
-const ventanaMs = LOGIN_VENTANA_MINUTOS * 60 * 1000;
-// La cuenta que agrupa los intentos:
-//   * en /auth/google, SOLO el correo del ID token. El `correo` del cuerpo se
-//     ignora: ese login no lo usa, y si contara, bastaría con mandar un `correo`
-//     distinto en cada intento para estrenar contador sobre la misma cuenta.
-//   * en el resto (login de desarrollo), el `correo` del cuerpo.
-// `req.path` es relativo al montaje en /api/auth.
-const cuentaDe = (req) => (req.path === '/google'
-  ? correoSinVerificar(req.body?.id_token)
-  : String(req.body?.correo || '')).toLowerCase();
-const limitadorAuth = rateLimit({
-  windowMs: ventanaMs,
-  max: LOGIN_MAX_INTENTOS,
-  standardHeaders: true,
-  legacyHeaders: false,
-  keyGenerator: (req) => `${ipKeyGenerator(req.ip)}:${cuentaDe(req)}`,
-  message: { error: 'Demasiados intentos de autenticación para esta cuenta. Espera unos minutos.' },
-});
-
-// Techo por IP, muy por encima del uso normal: no estorba a una oficina entera
-// entrando a la vez, pero corta el escaneo que va rotando correos para esquivar
-// el límite por cuenta.
-const limitadorAuthPorIP = rateLimit({
-  windowMs: ventanaMs,
-  max: LOGIN_MAX_INTENTOS * 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'Demasiados intentos de autenticación. Espera unos minutos.' },
-});
-
+// sin tener ya un token válido. No se limita solo por IP porque en una empresa
+// todo el mundo sale por la misma IP pública: un límite por IP a secas es, en
+// la práctica, una denegación de servicio contra los propios colaboradores.
+// Las claves de cada limitador están en middleware/limitadores.js; el de
+// /auth/google se monta en la propia ruta, tras verificar el token (H2).
 app.use('/api/auth', limitadorAuthPorIP, limitadorAuth);
 
 app.use('/api', routes);
@@ -114,5 +82,5 @@ if (require.main === module) {
 module.exports = app; // exportado para pruebas con supertest
 // Los almacenes en memoria de los limitadores mantienen un temporizador de
 // limpieza; las pruebas los cierran al terminar para que Jest pueda salir.
-module.exports.limitadores = [limitadorAuth, limitadorAuthPorIP];
-module.exports.cuentaDe = cuentaDe; // para probar la clave del limitador
+module.exports.limitadores = limitadores.todos;
+module.exports.cuentaDe = limitadores.cuentaDe; // para probar la clave del limitador

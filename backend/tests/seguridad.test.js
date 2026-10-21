@@ -2,11 +2,25 @@
 // Pruebas de la frontera HTTP (H2/H12): cabeceras de seguridad, límite de
 // intentos de autenticación y health sin datos de configuración.
 //
-// Se ejercita la app real con supertest (sin base de datos: ninguna de estas
-// rutas la toca).
+// Se ejercita la app real con supertest, SIN base de datos (B-03). El login de
+// desarrollo busca la cuenta por correo: esa consulta se simula (ninguna cuenta
+// existe -> 401), y la base queda simulada además por si algo más la tocara.
+// Antes la consulta iba a PostgreSQL de verdad: con la base caída o en pausa
+// los tests se colgaban, y el pool abierto impedía a Jest terminar limpio
+// ("A worker process has failed to exit gracefully").
+//
+// Cada aserción exige el código EXACTO (401 / 429). Antes algunas eran
+// "distinto de 429": con la base caída pasaban aceptando un 500.
 // ============================================================================
+jest.mock('../src/config/db');
+jest.mock('../src/repositories/colaboradores.repo', () => ({
+  SUJETO_EVALUACION: 'TRUE',
+  porCorreo: jest.fn(async () => null),
+}));
+
 const request = require('supertest');
 const app = require('../src/index');
+const colaboradoresRepo = require('../src/repositories/colaboradores.repo');
 
 // Los almacenes de los limitadores dejan un temporizador vivo: sin esto Jest
 // no sale.
@@ -57,12 +71,16 @@ describe('H12 — límite de intentos en /api/auth', () => {
   const { LOGIN_MAX_INTENTOS } = require('../src/config/env');
   const intentar = (correo) => request(app).post('/api/auth/dev-login').send({ correo });
 
-  test('insistir sobre UNA cuenta acaba en 429', async () => {
-    let ultimo = 0;
+  test('insistir sobre UNA cuenta: 401 en cada intento permitido y 429 al siguiente', async () => {
+    const estados = [];
     for (let i = 0; i <= LOGIN_MAX_INTENTOS; i += 1) {
-      ultimo = (await intentar('victima@tipti.market')).status;
+      estados.push((await intentar('victima@tipti.market')).status);
     }
-    expect(ultimo).toBe(429);
+    expect(estados.slice(0, LOGIN_MAX_INTENTOS)).toEqual(Array(LOGIN_MAX_INTENTOS).fill(401));
+    expect(estados[LOGIN_MAX_INTENTOS]).toBe(429);
+    // Los intentos llegaron de verdad al login (no los cortó otra cosa), y el
+    // 429 ya no: el limitador responde antes de consultar la cuenta.
+    expect(colaboradoresRepo.porCorreo).toHaveBeenCalledTimes(LOGIN_MAX_INTENTOS);
   });
 
   test('bloquear una cuenta NO bloquea a otra desde la misma IP', async () => {
@@ -72,8 +90,8 @@ describe('H12 — límite de intentos en /api/auth', () => {
     for (let i = 0; i <= LOGIN_MAX_INTENTOS; i += 1) await intentar('bloqueada@tipti.market');
     expect((await intentar('bloqueada@tipti.market')).status).toBe(429);
 
-    const otra = await intentar('otra.persona@tipti.market');
-    expect(otra.status).not.toBe(429);
+    // Exactamente 401 (cuenta inexistente), no "cualquier cosa menos 429".
+    expect((await intentar('otra.persona@tipti.market')).status).toBe(401);
   });
 
   test('el límite NO se aplica al resto de la API', async () => {

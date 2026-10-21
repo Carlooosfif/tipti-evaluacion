@@ -2,6 +2,7 @@
 // repositories/colaboradores.repo.js — Acceso a datos de la réplica local
 // ============================================================================
 const db = require('../config/db');
+const { cuentaPublica } = require('../utils/identidadGoogle.util');
 
 // SUJETO DE EVALUACIÓN: colaborador al que el sistema puede llegar a
 // evaluar. Excluye las cuentas de SISTEMA (administrador/superadministrador),
@@ -19,15 +20,51 @@ const SUJETO_EVALUACION = `c.activo_app
   AND c.rol IS DISTINCT FROM 'administrador'::rol_acceso
   AND c.rol IS DISTINCT FROM 'superadministrador'::rol_acceso`;
 
+// Toda fila COMPLETA (SELECT * / RETURNING *) sale de este repositorio por
+// cuentaPublica(): google_sub nunca llega a una respuesta (ver
+// utils/identidadGoogle.util.js). porCorreo es la excepción deliberada: solo
+// lo usa el login, que necesita el sub para exigirlo, y selecciona columnas.
 module.exports = {
   SUJETO_EVALUACION,
 
   porCorreo: async (correo) => {
     const { rows } = await db.query(
       `SELECT cedula, nombre_completo, correo, cargo, area, nivel,
-              formato_codigo, rol, correo_evaluador, activo_app
+              formato_codigo, rol, correo_evaluador, activo_app, google_sub
          FROM colaboradores WHERE lower(correo) = lower($1)`, [correo]);
     return rows[0] || null;
+  },
+
+  // --- Vínculo con la cuenta de Google (H1), en la transacción del login -----
+  // Las dos funciones reciben el `client` de la transacción de
+  // auth.service::autorizarGoogle, que además inserta la auditoría con ese
+  // mismo client: vínculo y evento se confirman o se revierten JUNTOS (H4 de
+  // la revisión 2026-10-21). Antes el UPDATE se confirmaba solo y, si el
+  // INSERT de bitácora fallaba, el vínculo quedaba fijado sin rastro — y el
+  // reintento ya no lo auditaba porque lo encontraba hecho.
+
+  // Bloquea la cuenta y la RELEE dentro de la transacción: estado de
+  // autorización y vínculo se deciden sobre esta lectura, no sobre la del
+  // inicio del login. Un segundo login simultáneo de la misma cuenta espera
+  // aquí hasta que el primero confirme, y entonces ve su resultado.
+  cuentaParaLogin: async (client, cedula) => {
+    const { rows } = await client.query(
+      `SELECT cedula, nombre_completo, correo, rol, activo_app, google_sub
+         FROM colaboradores WHERE cedula = $1 FOR UPDATE`, [cedula]);
+    return rows[0] || null;
+  },
+
+  // Fija el vínculo si la cuenta todavía no lo tiene. Devuelve TRUE solo si
+  // ESTA llamada lo creó: es lo que decide si hay que auditar (dos logins
+  // simultáneos con el mismo sub -> uno crea, el otro no, un solo evento).
+  // `google_sub IS NULL` se conserva aunque la fila ya esté bloqueada y
+  // releída: no cuesta nada y no depende de que el llamador la haya bloqueado.
+  // Lanza 23505 si ESA cuenta de Google ya está vinculada a otra cédula.
+  vincularGoogleSub: async (client, cedula, sub) => {
+    const { rowCount } = await client.query(
+      `UPDATE colaboradores SET google_sub = $2
+        WHERE cedula = $1 AND google_sub IS NULL`, [cedula, sub]);
+    return rowCount === 1;
   },
 
   // Estado de autorización VIVO de una cuenta (H4). Lo consulta el middleware
@@ -50,7 +87,7 @@ module.exports = {
   porCedula: async (cedula) => {
     const { rows } = await db.query(
       `SELECT * FROM colaboradores WHERE cedula = $1`, [cedula]);
-    return rows[0] || null;
+    return cuentaPublica(rows[0]) || null;
   },
 
   // Base maestra. Excluye al superadministrador: es una cuenta de Sistemas, no
@@ -96,7 +133,8 @@ module.exports = {
     const { rows } = await db.query(
       `SELECT cedula, nombre_completo, correo, cargo, area, nivel, formato_codigo,
               rol, jefe_reporte, correo_evaluador, activo_app, origen,
-              fecha_ingreso, sincronizado_en
+              fecha_ingreso, sincronizado_en,
+              (google_sub IS NOT NULL) AS vinculado_google
          FROM colaboradores
         WHERE ${cond.join(' AND ')}
         ORDER BY nombre_completo
@@ -120,7 +158,7 @@ module.exports = {
        RETURNING *`,
       [cedula, nombre_completo, correo, cargo, area, nivel, formato_codigo,
        rol, correo_evaluador, jefe_reporte]);
-    return rows[0];
+    return cuentaPublica(rows[0]);
   },
 
   // Actualización dinámica: `cambios` es un objeto { columna: valor } ya
@@ -136,14 +174,14 @@ module.exports = {
     const { rows } = await cliente.query(
       `UPDATE colaboradores SET ${set} WHERE cedula = $1 RETURNING *`,
       [cedula, ...campos.map((c) => cambios[c])]);
-    return rows[0];
+    return cuentaPublica(rows[0]);
   },
 
   cambiarEstado: async (cedula, activo) => {
     const { rows } = await db.query(
       `UPDATE colaboradores SET activo_app = $2 WHERE cedula = $1 RETURNING *`,
       [cedula, activo]);
-    return rows[0];
+    return cuentaPublica(rows[0]);
   },
 
   // --- Asignación de formato y evaluador (Fase 4) --------------------------
@@ -195,7 +233,7 @@ module.exports = {
     const { rows } = await client.query(
       `UPDATE colaboradores SET formato_codigo = $2 WHERE cedula = $1 RETURNING *`,
       [cedula, formatoCodigo || null]);
-    return rows[0];
+    return cuentaPublica(rows[0]);
   },
 
   // Cuentas que pueden ser evaluadoras: las que tienen el permiso de editar

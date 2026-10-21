@@ -326,10 +326,11 @@ describe('consumidor — ciclo de estados', () => {
 
   test('error de envío -> vuelve a pendiente con espera, y se reintenta al vencer', async () => {
     const s = almacen([{}]);
-    correo.enviar.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+    correo.enviar.mockRejectedValueOnce(Object.assign(
+      new Error('connect ECONNREFUSED 10.0.0.5:587'), { code: 'ECONNECTION' }));
     await consumidor.procesarLote();
 
-    expect(s.filas[0]).toMatchObject({ estado: 'pendiente', intentos: 1, ultimo_error: 'ECONNREFUSED' });
+    expect(s.filas[0]).toMatchObject({ estado: 'pendiente', intentos: 1, ultimo_error: 'smtp:ECONNECTION' });
     expect(s.filas[0].proximo_intento).toBe(s.reloj + 30_000);
     expect(accionesDe(s)).toEqual([]); // un error transitorio no es un fallo definitivo
 
@@ -349,20 +350,59 @@ describe('consumidor — ciclo de estados', () => {
     expect(consumidor.esperaTrasIntento(20)).toBe(3600);
   });
 
-  test('agotar max_intentos -> fallido, con bitácora correo_fallido y el error', async () => {
+  test('agotar max_intentos -> fallido, con bitácora correo_fallido y el código del error', async () => {
     const s = almacen([{ max_intentos: 3 }]);
-    correo.enviar.mockRejectedValue(new Error('550 buzón inexistente'));
+    correo.enviar.mockRejectedValue(Object.assign(
+      new Error('Can\'t send mail - all recipients were rejected: 550 5.1.1 <p1@x>: buzón inexistente'),
+      { code: 'EENVELOPE', responseCode: 550 }));
     for (let i = 0; i < 3; i += 1) {
       await consumidor.procesarLote();
       s.reloj += 3600_000;
     }
-    expect(s.filas[0]).toMatchObject({ estado: 'fallido', intentos: 3, ultimo_error: '550 buzón inexistente' });
+    expect(s.filas[0]).toMatchObject({ estado: 'fallido', intentos: 3, ultimo_error: 'smtp:EENVELOPE:550' });
     expect(accionesDe(s)).toEqual(['correo_fallido']);
-    expect(s.bitacora[0].detalle).toMatchObject({ clave: 'clave-1', intentos: 3, error: '550 buzón inexistente' });
+    expect(s.bitacora[0].detalle).toMatchObject({ clave: 'clave-1', intentos: 3, error: 'smtp:EENVELOPE:550' });
 
     // Un fallido no se vuelve a reclamar.
     await consumidor.procesarLote();
     expect(correo.enviar).toHaveBeenCalledTimes(3);
+  });
+});
+
+// H5 (revisión 2026-10-21) — el error SMTP se guarda como código, nunca su texto.
+describe('consumidor — ultimo_error sin datos personales', () => {
+  beforeEach(() => correo.enviar.mockReset());
+
+  test.each([
+    [{ code: 'EENVELOPE', responseCode: 550,
+       message: '550 5.1.1 <ana.perez@tipti.market>: Recipient address rejected' }, 'smtp:EENVELOPE:550'],
+    [{ code: 'EAUTH', responseCode: 535, message: '535 Authentication failed for usuario@smtp' }, 'smtp:EAUTH:535'],
+    [{ code: 'ETIMEDOUT', message: 'Connection timeout to smtp.interno:587' }, 'smtp:ETIMEDOUT'],
+    [{ message: 'Error sin código que menciona a ana.perez@tipti.market' }, 'smtp:DESCONOCIDO'],
+    [{ code: 'no es un código <ana@x>', responseCode: 'x', message: 'raro' }, 'smtp:DESCONOCIDO'],
+  ])('%j -> %s', async (props, esperado) => {
+    const s = almacen([{ para: 'ana.perez@tipti.market' }]);
+    correo.enviar.mockRejectedValueOnce(Object.assign(new Error(props.message), props));
+    await consumidor.procesarLote();
+    expect(s.filas[0].ultimo_error).toBe(esperado);
+    expect(s.filas[0].ultimo_error).not.toMatch(/@|ana|smtp\.interno|usuario/);
+  });
+
+  test('el log de un fallo al registrar el éxito lleva el código SQL, no el mensaje', async () => {
+    almacen([{}]);
+    correo.enviar.mockResolvedValue({ modo: 'smtp' });
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const txOriginal = db.tx;
+    db.tx = jest.fn()
+      .mockImplementationOnce(async () => 0)                                   // recuperarAgotados
+      .mockImplementation(async () => { throw Object.assign(
+        new Error('duplicate key: Key (para)=(ana.perez@tipti.market) already exists'), { code: '23505' }); });
+    await consumidor.procesarLote();
+    db.tx = txOriginal;
+    const texto = log.mock.calls.map((a) => a.join(' ')).join('\n');
+    log.mockRestore();
+    expect(texto).toContain('"codigo":"23505"');
+    expect(texto).not.toMatch(/ana\.perez|duplicate key/);
   });
 });
 

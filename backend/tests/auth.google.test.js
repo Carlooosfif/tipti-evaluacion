@@ -20,22 +20,68 @@ jest.mock('google-auth-library', () => {
 });
 jest.mock('../src/repositories/colaboradores.repo');
 jest.mock('../src/repositories/empresa.repo');
+jest.mock('../src/config/db');
 
 const jwt = require('jsonwebtoken');
 const google = require('google-auth-library');
+const db = require('../src/config/db');
 const repo = require('../src/repositories/colaboradores.repo');
 const empresaRepo = require('../src/repositories/empresa.repo');
 const auth = require('../src/services/auth.service');
 const { JWT_SECRET } = require('../src/config/env');
+const { huellaSub } = require('../src/utils/identidadGoogle.util');
 
 const verify = google.__verifyIdToken;
 const ahora = () => Math.floor(Date.now() / 1000);
+const SUB = '112233445566778899001';
 const payloadValido = (extra = {}) => ({
-  iss: 'https://accounts.google.com', aud: CLIENT_ID, exp: ahora() + 600,
+  iss: 'https://accounts.google.com', aud: CLIENT_ID, exp: ahora() + 600, sub: SUB,
   email: 'carlos@gmail.com', email_verified: true, ...extra });
 const googleDevuelve = (payload) => verify.mockResolvedValue({ getPayload: () => payload });
 const CUENTA = { cedula: 'MDEV00001', correo: 'carlos@gmail.com', nombre_completo: 'Carlos',
-  rol: 'administrador', activo_app: true };
+  rol: 'administrador', activo_app: true, google_sub: null };
+
+// Eventos de identidad que el servicio deja en bitácora (solo los CONFIRMADOS:
+// lo que se escribió dentro de una transacción revertida no cuenta).
+let auditoria;
+const auditado = (accion) => auditoria.find((a) => a.accion === accion);
+// Estado de la cuenta "en la base", tal como la relee cuentaParaLogin dentro
+// de la transacción del login (H4). Cada test lo ajusta.
+let enBase;
+// Si se define, el INSERT de bitácora de esa acción falla (para H4).
+let fallaAuditoriaDe;
+
+// Transacción simulada con semántica real: las escrituras se aplican solo si
+// la función termina sin lanzar (COMMIT); si lanza, se descartan (ROLLBACK).
+function instalarBase() {
+  const registrarInsert = (destino) => async (sql, params) => {
+    if (/INSERT INTO bitacora/.test(sql)) {
+      if (params[1] === fallaAuditoriaDe) throw Object.assign(new Error('check violado'), { code: '23514' });
+      destino.push({ usuario: params[0], accion: params[1], detalle: JSON.parse(params[2]), crudo: params[2] });
+    }
+    return { rows: [] };
+  };
+  db.query = jest.fn(registrarInsert(auditoria));
+  db.tx = jest.fn(async (fn) => {
+    const pendiente = [];
+    const vinculoAntes = enBase?.google_sub ?? null;
+    const client = { query: jest.fn(registrarInsert(pendiente)) };
+    try {
+      const r = await fn(client);
+      auditoria.push(...pendiente);
+      return r;
+    } catch (e) {
+      if (enBase) enBase.google_sub = vinculoAntes;   // el UPDATE del vínculo se revierte
+      throw e;
+    }
+  });
+  repo.cuentaParaLogin.mockImplementation(async () => (enBase ? { ...enBase } : null));
+  repo.vincularGoogleSub.mockImplementation(async (_client, _cedula, sub) => {
+    if (!enBase || enBase.google_sub) return false;
+    enBase.google_sub = sub;
+    return true;
+  });
+}
 
 // El servicio registra diagnósticos: se espían (y se silencian) para poder
 // comprobar QUÉ registra — en concreto, que nunca registra el token.
@@ -48,6 +94,10 @@ beforeEach(() => {
   auth._reiniciarCliente();
   empresaRepo.obtener.mockResolvedValue({ dominios_correo: ['tipti.market', 'gmail.com'] });
   repo.porCorreo.mockResolvedValue(CUENTA);
+  auditoria = [];
+  enBase = { ...CUENTA };            // primer login: todavía sin vínculo
+  fallaAuditoriaDe = null;
+  instalarBase();
   googleDevuelve(payloadValido());
 });
 
@@ -145,31 +195,60 @@ describe('fallo de RED al verificar (503) frente a token INVÁLIDO (401)', () =>
       { response: { status: 503 } })],
     ['timeout de red', Object.assign(new Error('network timeout at: https://www.googleapis.com/oauth2/v1/certs'),
       { code: 'ETIMEDOUT' })],
-  ])('%s -> 503 y diagnóstico en el log', async (_n, errorLibreria) => {
+  ])('%s -> 503; el log lleva código "red", la causa cerrada y el id de petición', async (_n, errorLibreria) => {
     verify.mockRejectedValue(errorLibreria);
-    const e = await falla(auth.googleLogin(TOKEN));
+    const e = await falla(auth.verificarIdentidadGoogle(TOKEN, { peticion: 'pet-1' }));
     expect(e.status).toBe(503);
     expect(e.message).toMatch(/No se pudo contactar con Google/);
-    expect(logError).toHaveBeenCalled();
-    expect(registrado(logError)).toMatch(/servicio no disponible/);
+    expect(e.detalle).toEqual({ peticion: 'pet-1' });
+    const log = JSON.parse(logError.mock.calls[0][1]);
+    expect(log).toEqual({ evento: 'google_no_disponible', peticion: 'pet-1', codigo: 'red',
+                          causa: errorLibreria.code || 'http_503' });
+    // H5: nada del mensaje de la librería, ni el token, ni la URL.
     expect(registrado(logError)).not.toContain(TOKEN);
+    expect(registrado(logError)).not.toMatch(/Failed to retrieve|googleapis|network timeout/);
   });
 
-  test('token inválido -> 401, con diagnóstico en el log pero SIN el token', async () => {
+  test('token inválido -> 401; el log lleva SOLO código e id de petición, nunca el mensaje', async () => {
     // Mensaje real de la librería: incluye el token completo.
     verify.mockRejectedValue(new Error(`Invalid token signature: ${TOKEN}`));
-    const e = await falla(auth.googleLogin(TOKEN));
+    const e = await falla(auth.verificarIdentidadGoogle(TOKEN, { peticion: 'pet-2' }));
     expect(e.status).toBe(401);
-    expect(registrado(logWarn)).toMatch(/Invalid token signature: \[token\]/);
+    expect(e.detalle).toEqual({ peticion: 'pet-2' });
+    expect(logWarn.mock.calls).toHaveLength(1);
+    expect(JSON.parse(logWarn.mock.calls[0][1]))
+      .toEqual({ evento: 'token_rechazado', peticion: 'pet-2', codigo: 'firma_invalida' });
     expect(registrado(logWarn)).not.toContain(TOKEN);
-    expect(registrado(logWarn)).not.toContain('firmaFalsa');
+    expect(registrado(logWarn)).not.toMatch(/Invalid token signature/);
     expect(logError).not.toHaveBeenCalled();
   });
 
-  test('un token con forma de JWT se oculta aunque no sea el recibido', async () => {
-    verify.mockRejectedValue(new Error(`Wrong number of segments in token: ${TOKEN}`));
-    await falla(auth.googleLogin('otro-valor'));
-    expect(registrado(logWarn)).not.toContain(TOKEN);
+  // H5 — el caso que el saneado anterior dejaba pasar: mensajes con el PAYLOAD
+  // decodificado en JSON, no con el token. Mensajes literales de la librería.
+  const PAYLOAD = JSON.stringify({ email: 'ana.perez@tipti.market', sub: '998877665544', name: 'Ana Pérez' });
+  test.each([
+    [`Token used too late, 1760000000 > 1759000000: ${PAYLOAD}`, 'token_caducado'],
+    [`Token used too early, 1760000000 < 1761000000: ${PAYLOAD}`, 'token_futuro'],
+    [`No expiration time in token: ${PAYLOAD}`, 'tiempos_invalidos'],
+    [`Expiration time too far in future: ${PAYLOAD}`, 'caducidad_excesiva'],
+    ['No pem found for envelope: {"alg":"RS256","kid":"abc"}', 'clave_desconocida'],
+    ['Wrong recipient, payload audience != requiredAudience', 'audiencia_invalida'],
+    ['Invalid issuer, expected one of [accounts.google.com], but got evil', 'emisor_invalido'],
+    [`Wrong number of segments in token: ${TOKEN}`, 'token_mal_formado'],
+    ["Can't parse token envelope: abc", 'token_mal_formado'],
+    ['algo nuevo de una versión futura de la librería', 'otro'],
+  ])('%s -> código %s, sin datos del payload', async (mensaje, codigo) => {
+    verify.mockRejectedValue(new Error(mensaje));
+    await falla(auth.googleLogin(TOKEN));
+    expect(JSON.parse(logWarn.mock.calls[0][1]).codigo).toBe(codigo);
+    const log = registrado(logWarn);
+    expect(log).not.toMatch(/ana\.perez|998877665544|Ana Pérez|abc|evil/);
+  });
+
+  test('sin id de petición explícito se genera uno', async () => {
+    verify.mockRejectedValue(new Error('Invalid token signature: x'));
+    const e = await falla(auth.googleLogin('t'));
+    expect(e.detalle.peticion).toMatch(/^[0-9a-f-]{36}$/);
   });
 });
 
@@ -201,10 +280,145 @@ describe('claim hd: cuenta corporativa de Google Workspace', () => {
     expect((await falla(auth.googleLogin('t'))).status).toBe(403);
   });
 
+  test('hd de otro dominio PERMITIDO (dominio secundario del mismo Workspace) -> entra', async () => {
+    // Un Workspace con dominio principal tipti.market y secundario tipti.com:
+    // las cuentas @tipti.com traen hd=tipti.market. Lo que se exige es que hd
+    // sea un dominio permitido, no que coincida con el del correo.
+    empresaRepo.obtener.mockResolvedValue({ dominios_correo: ['tipti.market', 'tipti.com'] });
+    googleDevuelve(payloadValido({ email: 'ana@tipti.com', hd: 'tipti.market' }));
+    await expect(auth.googleLogin('t')).resolves.toHaveProperty('token');
+  });
+
+  test('hd vacío o con espacios cuenta como AUSENTE -> 403', async () => {
+    googleDevuelve(payloadValido({ email: 'ana@tipti.market', hd: '   ' }));
+    expect((await falla(auth.googleLogin('t'))).status).toBe(403);
+  });
+
   test('gmail.com SIN hd -> entra (cuentas propiedad de Google, nunca lo traen)', async () => {
     repo.porCorreo.mockResolvedValue(CUENTA);
     googleDevuelve(payloadValido({ email: 'carlos@gmail.com', hd: undefined }));
     await expect(auth.googleLogin('t')).resolves.toHaveProperty('token');
+  });
+
+  test('gmail.com solo entra si está en dominios_correo (instalación de cliente: no)', async () => {
+    empresaRepo.obtener.mockResolvedValue({ dominios_correo: ['tipti.market'] });
+    googleDevuelve(payloadValido({ email: 'carlos@gmail.com' }));
+    expect((await falla(auth.googleLogin('t'))).status).toBe(403);
+  });
+});
+
+// ----------------------------------------------------------------------------
+// H1 — el sub de Google manda sobre el correo.
+describe('vínculo con el sub de Google', () => {
+  test('primer login: fija el vínculo y lo audita con la HUELLA del sub, en la transacción', async () => {
+    await expect(auth.googleLogin('t')).resolves.toHaveProperty('token');
+    const [client] = repo.cuentaParaLogin.mock.calls[0];
+    expect(repo.vincularGoogleSub).toHaveBeenCalledWith(client, 'MDEV00001', SUB);
+    const a = auditado('vincular_google');
+    expect(a.detalle).toEqual({ cedula: 'MDEV00001', sub: huellaSub(SUB) });
+    expect(a.crudo).not.toContain(SUB);
+    // El INSERT de bitácora fue por el MISMO client de la transacción, no por db.
+    expect(client.query).toHaveBeenCalledWith(expect.stringMatching(/INSERT INTO bitacora/), expect.anything());
+    expect(db.query).not.toHaveBeenCalled();
+  });
+
+  test('logins siguientes con el MISMO sub: entra sin volver a escribir', async () => {
+    enBase.google_sub = SUB;
+    await expect(auth.googleLogin('t')).resolves.toHaveProperty('token');
+    expect(repo.vincularGoogleSub).not.toHaveBeenCalled();
+    expect(auditoria).toEqual([]);
+  });
+
+  test('la decisión se toma sobre la fila RELEÍDA, no sobre la lectura inicial', async () => {
+    // La lectura sin bloqueo del inicio decía "activa, sin vínculo"; cuando se
+    // bloquea y relee, ya está desactivada: no hay vínculo ni sesión.
+    enBase.activo_app = false;
+    const e = await falla(auth.googleLogin('t'));
+    expect(e.status).toBe(403);
+    expect(repo.vincularGoogleSub).not.toHaveBeenCalled();
+    expect(enBase.google_sub).toBeNull();
+  });
+
+  // H4 — vínculo y auditoría atómicos.
+  test('si la AUDITORÍA falla, el vínculo se revierte y no hay sesión', async () => {
+    fallaAuditoriaDe = 'vincular_google';
+    const e = await falla(auth.googleLogin('t'));
+    expect(e.code).toBe('23514');                 // el error real, no un 403 ni una sesión
+    expect(enBase.google_sub).toBeNull();
+    expect(auditoria).toEqual([]);
+  });
+
+  test('reintento tras una auditoría fallida: vínculo + exactamente un evento', async () => {
+    fallaAuditoriaDe = 'vincular_google';
+    await falla(auth.googleLogin('t'));
+    fallaAuditoriaDe = null;
+    await expect(auth.googleLogin('t')).resolves.toHaveProperty('token');
+    expect(enBase.google_sub).toBe(SUB);
+    expect(auditoria.filter((a) => a.accion === 'vincular_google')).toHaveLength(1);
+  });
+
+  test('si esta operación NO creó el vínculo, no lo audita (dos logins con el mismo sub)', async () => {
+    // Otro login confirmó el vínculo con el MISMO sub entre la lectura y el UPDATE.
+    repo.vincularGoogleSub.mockImplementation(async () => { enBase.google_sub = SUB; return false; });
+    await expect(auth.googleLogin('t')).resolves.toHaveProperty('token');
+    expect(auditado('vincular_google')).toBeUndefined();
+  });
+
+  test('la sesión se emite DESPUÉS del commit: si la transacción falla al confirmar, no hay token', async () => {
+    db.tx = jest.fn(async (fn) => { await fn({ query: jest.fn(async () => ({ rows: [] })) });
+                                    throw new Error('fallo en COMMIT'); });
+    await expect(auth.googleLogin('t')).rejects.toThrow('fallo en COMMIT');
+  });
+
+  test('OTRA cuenta de Google con el mismo correo -> 403 auditado (correo reasignado)', async () => {
+    enBase.google_sub = 'sub-del-titular-original';
+    const e = await falla(auth.googleLogin('t'));
+    expect(e.status).toBe(403);
+    expect(e.message).toMatch(/vinculada a otra cuenta de Google/);
+    const a = auditado('login_google_sub_discrepante');
+    expect(a.detalle).toEqual({ cedula: 'MDEV00001', sub_presentado: huellaSub(SUB),
+                                sub_vinculado: huellaSub('sub-del-titular-original') });
+    // Ni el sub en claro ni el token.
+    expect(a.crudo).not.toContain(SUB);
+    expect(a.crudo).not.toContain('sub-del-titular-original');
+    expect(a.crudo).not.toContain('token');
+  });
+
+  test('carrera de dos primeros logins con subs DISTINTOS: el que pierde se compara -> 403', async () => {
+    repo.vincularGoogleSub.mockImplementation(async () => {
+      enBase.google_sub = 'sub-que-gano-la-carrera'; return false; });
+    const e = await falla(auth.googleLogin('t'));
+    expect(e.status).toBe(403);
+    expect(auditado('login_google_sub_discrepante')).toBeDefined();
+    expect(auditado('vincular_google')).toBeUndefined();
+  });
+
+  test('ESA cuenta de Google ya está vinculada a otra cédula (UNIQUE) -> 403 auditado', async () => {
+    repo.vincularGoogleSub.mockRejectedValue(Object.assign(new Error('duplicate key'), { code: '23505' }));
+    const e = await falla(auth.googleLogin('t'));
+    expect(e.status).toBe(403);
+    expect(e.message).toMatch(/ya está vinculada a otra cuenta del sistema/);
+    // La transacción se revirtió entera: el evento va en una escritura propia.
+    expect(db.query).toHaveBeenCalledWith(expect.stringMatching(/INSERT INTO bitacora/), expect.anything());
+    expect(auditado('login_google_sub_en_otra_cuenta').detalle)
+      .toEqual({ cedula: 'MDEV00001', sub_presentado: huellaSub(SUB) });
+  });
+
+  test('cualquier otro error de base al vincular NO se disfraza de 403', async () => {
+    repo.vincularGoogleSub.mockRejectedValue(new Error('conexión perdida'));
+    await expect(auth.googleLogin('t')).rejects.toThrow('conexión perdida');
+  });
+
+  test.each([[undefined], [''], [12345]])('token sin sub válido (%p) -> 401: no identifica a nadie', async (sub) => {
+    googleDevuelve(payloadValido({ sub }));
+    expect((await falla(auth.googleLogin('t'))).status).toBe(401);
+    expect(repo.porCorreo).not.toHaveBeenCalled();
+  });
+
+  test('una cuenta INACTIVA no llega a vincularse', async () => {
+    repo.porCorreo.mockResolvedValue({ ...CUENTA, activo_app: false });
+    expect((await falla(auth.googleLogin('t'))).status).toBe(403);
+    expect(repo.vincularGoogleSub).not.toHaveBeenCalled();
   });
 });
 
@@ -219,7 +433,13 @@ describe('GOOGLE_CLIENT_ID se normaliza una sola vez', () => {
       authEspacios = require('../src/services/auth.service');
       // El mock se recrea en este registro aislado: hay que usar SU instancia.
       g = require('google-auth-library');
-      require('../src/repositories/colaboradores.repo').porCorreo.mockResolvedValue(CUENTA);
+      const repoAislado = require('../src/repositories/colaboradores.repo');
+      repoAislado.porCorreo.mockResolvedValue(CUENTA);
+      repoAislado.cuentaParaLogin.mockResolvedValue({ ...CUENTA });
+      repoAislado.vincularGoogleSub.mockResolvedValue(true);
+      const dbAislada = require('../src/config/db');
+      dbAislada.query = jest.fn(async () => ({ rows: [] }));
+      dbAislada.tx = jest.fn(async (fn) => fn({ query: jest.fn(async () => ({ rows: [] })) }));
       require('../src/repositories/empresa.repo').obtener
         .mockResolvedValue({ dominios_correo: ['gmail.com'] });
     });

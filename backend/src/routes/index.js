@@ -12,6 +12,7 @@
 // ============================================================================
 const { Router } = require('express');
 const { permitir, publica } = require('../middleware/rbac');
+const { limitadorGoogle } = require('../middleware/limitadores');
 const { NODE_ENV, esProduccion, AUTH_MODE } = require('../config/env');
 const db = require('../config/db');
 
@@ -30,6 +31,7 @@ const administradores = require('../controllers/administradores.controller');
 const empresa = require('../controllers/empresa.controller');
 const datosMuestra = require('../controllers/datosMuestra.controller');
 const asignaciones = require('../controllers/asignaciones.controller');
+const identidad = require('../controllers/identidad.controller');
 
 const router = Router();
 
@@ -43,7 +45,11 @@ const router = Router();
 if (!esProduccion && AUTH_MODE === 'dev') {
   router.post('/auth/dev-login', publica('login simulado; solo existe en desarrollo'), auth.devLogin);
 }
-router.post('/auth/google', publica('es la propia puerta de entrada'), auth.googleLogin);
+// Verificar -> limitar -> autorizar (H2): el limitador va EN MEDIO para que su
+// clave salga de lo que Google ha probado (el `sub`) o, si no hay prueba, de
+// la IP. Nunca del cuerpo ni de un token sin verificar.
+router.post('/auth/google', publica('es la propia puerta de entrada'),
+  auth.googleVerificar, limitadorGoogle, auth.googleAutorizar);
 router.get('/auth/me', ...permitir('sesion.ver'), auth.me);
 
 // H2: diagnóstico técnico. Es información de INFRAESTRUCTURA (entorno, modo de
@@ -73,6 +79,12 @@ router.get('/administradores', ...permitir('administradores.gestionar'), adminis
 router.post('/administradores', ...permitir('administradores.gestionar'), administradores.crear);
 router.put('/administradores/:cedula', ...permitir('administradores.gestionar'), administradores.actualizar);
 router.patch('/administradores/:cedula/estado', ...permitir('administradores.gestionar'), administradores.cambiarEstado);
+
+// --- Identidad: vínculo de una cuenta con su cuenta de Google (H1) ---
+// De Sistemas, como los dominios: decide QUIÉN entra. Por cédula, con motivo
+// obligatorio y bitácora. Aplica a cualquier cuenta del sistema.
+router.post('/identidad/:cedula/desvincular-google', ...permitir('identidad.desvincular'),
+  identidad.desvincularGoogle);
 
 // --- Cuentas de evaluador y lectura: exclusivas del administrador ---
 router.get('/usuarios', ...permitir('usuarios.gestionar'), usuarios.listar);

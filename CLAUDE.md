@@ -47,7 +47,7 @@ docker compose build backend frontend && docker compose --profile dev up -d
 docker compose --profile dev down -v && docker compose --profile dev up --build
 
 # Verificación obligatoria antes de cerrar cualquier tarea
-npm test          # backend  (475/475 al momento de escribir esto)
+npm test          # backend  (677/677 al momento de escribir esto)
 npm run build     # frontend
 
 # Si cambias permisos o rutas
@@ -259,6 +259,12 @@ analíticos para decisiones humanas.
   registros que hoy sí se procesan), decirlo antes de aplicarla.
 - **Commitear al cerrar cada tarea verificada.** Mensajes descriptivos, sin
   tildes en el mensaje de commit.
+- **Bitácora técnica antes del commit.** Al cerrar cada tarea verificada, antes
+  del commit, añade su entrada al final de `docs/bitacora-tecnica.md` con el
+  formato de las anteriores: Problema, Decisiones tomadas (tabla Decisión |
+  Resuelto como | Por qué), Alternativas descartadas, Contrapartidas,
+  Verificación (cifras reales) y Hallazgos no buscados. Commit '(este)'. Si hubo
+  revisión independiente, incluye sus veredictos y qué quedó pendiente.
 - Interfaz y mensajes al usuario **en español**.
 
 ## Estado actual
@@ -283,23 +289,39 @@ comprobar sobre el payload), exige `email_verified`, dominio permitido y cuenta
 local activa con rol, y emite la sesión con el mismo `emitirSesion()` del login
 de desarrollo. **Nunca crea cuentas.** 401 si el token no prueba la identidad;
 403 si la identidad es válida pero no tiene acceso (mismo mensaje para cuenta
-inexistente, inactiva o sin rol). Exige el claim `hd` igual al dominio del
-correo, salvo en `gmail.com` (cuentas propiedad de Google, que nunca lo traen);
-la vinculación por `sub` queda como mejora futura. Fallo de red al verificar
-→ 503 (timeout de 4 s y un reintento); token inválido → 401. Quitar un dominio no
+inexistente, inactiva o sin rol). Exige el claim `hd` presente y perteneciente
+a `dominios_correo`, salvo en `gmail.com` (cuentas propiedad de Google, que
+nunca lo traen; solo para demostración, ver `docs/despliegue.md`). Fallo de red
+al verificar → 503 (timeout de 4 s y un reintento, con una sola descarga de
+certificados en vuelo compartida); token inválido → 401. Quitar un dominio no
 revoca sesiones abiertas: para cortar el acceso, se desactiva la cuenta.
+
+**Identidad anclada al `sub` de Google (R2-1).** El correo vincula la cuenta
+solo la primera vez: ese login fija `colaboradores.google_sub` y los siguientes
+exigen que coincida (`sub` distinto o ya vinculado a otra cédula → 403
+auditado, con huella del sub, nunca el sub). Solo el superadministrador lo
+desvincula (`identidad.desvincular`, motivo ≥ 10 caracteres; sin pantalla aún,
+procedimiento manual en `docs/despliegue.md`, pendiente de Fase 5). Ningún
+otro camino escribe `google_sub`: un test recorre `src/` y falla si aparece
+otro. Y ninguna respuesta lo expone: toda fila completa de `colaboradores` sale
+por `cuentaPublica()`, que lo cambia por `vinculado_google`; un test barre
+todas las rutas y el e2e inspecciona cada respuesta real.
+Los cinco hallazgos de la segunda revisión de OAuth, con veredicto y
+evidencia, están en el anexo de `docs/revision-codex-backend.md`.
 El client ID llega al frontend como build arg (Vite lo fija al construir) desde
 el mismo `GOOGLE_CLIENT_ID` del `.env` que usa el backend; el login de
 desarrollo ni siquiera se compila en un build con `AUTH_MODE=google`. En
 desarrollo, `DEV_ADMIN_CORREO` (en `.env`, fuera de git) hace que el seed cree
-esa cuenta como administrador y permita su dominio. La clave del limitador usa
-el correo del token sin verificar (solo para agrupar), para que los logins de
-una misma oficina no compartan contador.
+esa cuenta como administrador y permita su dominio. El limitador de
+`/auth/google` va EN la ruta, entre verificar y autorizar
+(`middleware/limitadores.js`): su clave es el `sub` verificado o, sin
+verificación, la IP — nunca el cuerpo ni un token sin verificar (R2-2).
 
 **Latente, no se dispara hoy:** `/api/auth/me` cuelga del limitador de intentos
-de login, cuya clave es IP + correo del cuerpo; un GET no lleva correo, así que
-todas las llamadas de una misma IP comparten contador y la undécima en 15 min
-daría 429 a toda la oficina. El frontend no llama hoy a `/auth/me`.
+de login por (IP + cuenta), y para cualquier ruta que no sea el login de
+desarrollo la cuenta es vacía; así que todas las llamadas de una misma IP
+comparten contador y la undécima en 15 min daría 429 a toda la oficina. El
+frontend no llama hoy a `/auth/me`.
 
 Antes de eso: asignación de **formato** por el admin, unificada con la del
 evaluador en `Asignaciones.jsx` (selector individual y masiva para ambos), y

@@ -39,6 +39,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { probarVinculoAtomico } from './vinculo.pg.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const RAIZ = path.resolve(AQUI, '..', '..', '..');
@@ -46,6 +47,9 @@ const COMPOSE = path.join(RAIZ, 'docker-compose.e2e.yml');
 const PROYECTO = 'tipti-rbac-e2e';
 const BASE_ESPERADA = 'tipti_eval_e2e';
 const PUERTO = parseInt(process.env.E2E_PUERTO || '4099', 10);
+// Base desechable publicada en loopback (docker-compose.e2e.yml), solo para
+// la prueba de atomicidad del vínculo Google (vinculo.pg.mjs).
+const PUERTO_DB = parseInt(process.env.E2E_PUERTO_DB || '4098', 10);
 const API = `http://127.0.0.1:${PUERTO}/api`;
 
 // --- Lista de rutas: la del enrutador real -----------------------------------
@@ -86,6 +90,8 @@ const CUERPO_VACIO_INOCUO = new Set([
   'POST /api/asignaciones/masiva', 'POST /api/asignaciones/formato-masiva',
   'POST /api/analitica/correccion',
   'PUT /api/usuarios/:cedula', 'PUT /api/administradores/:cedula',
+  'POST /api/identidad/:cedula/desvincular-google',   // 400: falta el motivo
+
   'PATCH /api/asignaciones/:cedula', 'PATCH /api/asignaciones/:cedula/formato',
   'PUT /api/formatos/:codigo', 'PATCH /api/formatos/:codigo/estado',
   'PUT /api/formatos/:codigo/ponderaciones', 'PUT /api/formatos/:codigo/competencias',
@@ -132,6 +138,18 @@ function docker(args, { silencioso = false } = {}) {
   if (r.error) abortar(`no se pudo ejecutar docker (${r.error.message})`);
   return r;
 }
+// H1: google_sub no puede aparecer en NINGUNA respuesta. Cada respuesta de la
+// prueba (todas las rutas, todos los perfiles, contra PostgreSQL real) se
+// inspecciona aquí; el resumen falla si alguna lo trajo.
+const fugasGoogleSub = [];
+function contieneClave(valor, nombre) {
+  if (Array.isArray(valor)) return valor.some((v) => contieneClave(v, nombre));
+  if (valor && typeof valor === 'object') {
+    return Object.keys(valor).some((k) => k === nombre || contieneClave(valor[k], nombre));
+  }
+  return false;
+}
+let respuestasInspeccionadas = 0;
 async function api(ruta, { token, method = 'GET', body } = {}) {
   const r = await fetch(`${API}${ruta}`, {
     method,
@@ -139,7 +157,13 @@ async function api(ruta, { token, method = 'GET', body } = {}) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const ct = r.headers.get('content-type') || '';
-  const data = ct.includes('json') ? await r.json().catch(() => null) : null;
+  const texto = await r.text();
+  let data = null;
+  if (ct.includes('json')) { try { data = JSON.parse(texto); } catch { data = null; } }
+  respuestasInspeccionadas += 1;
+  if (contieneClave(data, 'google_sub') || texto.includes('google_sub')) {
+    fugasGoogleSub.push(`${method} ${ruta} -> ${r.status}`);
+  }
   return { status: r.status, data };
 }
 async function responde() {
@@ -268,9 +292,17 @@ async function main() {
   const nuevo = await api('/administradores', { token: T.superadministrador, method: 'POST',
     body: { correo: 'rrhh.e2e@tipti.market', nombre_completo: 'RRHH E2E' } });
   ok(nuevo.status === 201 && nuevo.data?.rol === 'administrador', `crea un administrador (${nuevo.status})`);
+  ok(nuevo.data?.vinculado_google === false && !('google_sub' in (nuevo.data || {})),
+    'la cuenta creada informa vinculado_google=false y no expone google_sub');
   const ced = nuevo.data?.cedula;
-  ok((await api(`/administradores/${ced}`, { token: T.superadministrador, method: 'PUT',
-    body: { cargo: 'Analista RRHH' } })).status === 200, 'edita al administrador');
+  const editado = await api(`/administradores/${ced}`, { token: T.superadministrador, method: 'PUT',
+    body: { cargo: 'Analista RRHH' } });
+  ok(editado.status === 200, 'edita al administrador');
+  ok(editado.data?.vinculado_google === false, 'la edición devuelve vinculado_google, no google_sub');
+  const lista = await api('/administradores', { token: T.superadministrador });
+  ok(Array.isArray(lista.data) && lista.data.length > 0
+     && lista.data.every((c) => typeof c.vinculado_google === 'boolean'),
+    'el listado de cuentas trae vinculado_google (boolean) en cada fila');
   ok((await api(`/administradores/${ced}/estado`, { token: T.superadministrador, method: 'PATCH',
     body: { activo: false } })).status === 200, 'desactiva al administrador');
   ok((await api(`/administradores/${ced}/estado`, { token: T.superadministrador, method: 'PATCH',
@@ -368,6 +400,10 @@ async function main() {
   ok((await api('/bitacora', { token: T.superadministrador })).status === 403,
     'el superadmin no puede ver la auditoría');
 
+  // ---- H4: atomicidad del vínculo Google, con el código real contra esta base ------
+  // Antes de los diferidos: la sincronización puede dar de baja cuentas.
+  await probarVinculoAtomico({ ok, puertoDb: PUERTO_DB, abortar });
+
   // ---- 3. Diferidos: actúan sobre datos que la prueba ya no necesita ----------------
   console.log('\n=== Diferidos ===');
   for (const k of DIFERIDOS) {
@@ -386,6 +422,10 @@ async function main() {
       }
     }
   }
+
+  console.log('\n=== google_sub en las respuestas ===');
+  ok(fugasGoogleSub.length === 0,
+    `ninguna de las ${respuestasInspeccionadas} respuestas expone google_sub`, fugasGoogleSub.join('; '));
 
   console.log(`\n=== RESUMEN: ${comprobaciones - fallos.length}/${comprobaciones} comprobaciones OK `
     + `(${enMatriz} de matriz sobre ${RUTAS.length} rutas, ${comprobaciones - enMatriz} de reglas) ===`);

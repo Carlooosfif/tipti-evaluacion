@@ -25,6 +25,7 @@ Separación de funciones y mínimo privilegio: ningún rol hereda de otro.
 | `dominios.editar` | Dominios de Google con los que se puede iniciar sesión | ✅ | — | — | — |
 | `administradores.gestionar` | Crear, editar y desactivar cuentas de administrador | ✅ | — | — | — |
 | `infra.diagnostico` | Diagnóstico técnico: entorno, modo de autenticación y base de datos | ✅ | — | — | — |
+| `identidad.desvincular` | Desvincular la cuenta de Google de una cuenta del sistema (cambio de cuenta de un empleado) | ✅ | — | — | — |
 | `ciclo.configurar` | Frecuencia del ciclo de evaluación | — | ✅ | — | — |
 | `usuarios.gestionar` | Crear, editar y desactivar cuentas de evaluador y de lectura | — | ✅ | — | — |
 | `colaboradores.ver` | Consultar la base maestra de colaboradores | — | ✅ | — | — |
@@ -67,6 +68,7 @@ alguien puede editar una evaluación que no tiene asignada).
 | POST | `/api/administradores` | `administradores.gestionar` | ✅ | — | — | — |
 | PUT | `/api/administradores/:cedula` | `administradores.gestionar` | ✅ | — | — | — |
 | PATCH | `/api/administradores/:cedula/estado` | `administradores.gestionar` | ✅ | — | — | — |
+| POST | `/api/identidad/:cedula/desvincular-google` | `identidad.desvincular` | ✅ | — | — | — |
 | GET | `/api/usuarios` | `usuarios.gestionar` | — | ✅ | — | — |
 | POST | `/api/usuarios` | `usuarios.gestionar` | — | ✅ | — | — |
 | PUT | `/api/usuarios/:cedula` | `usuarios.gestionar` | — | ✅ | — | — |
@@ -146,9 +148,11 @@ ruta no pública responde 401.
   token y exige un dominio permitido); una sesión ya emitida sigue valiendo
   hasta que caduca (`JWT_EXPIRES`, 8 h por defecto). Para cortar el acceso de
   inmediato se **desactiva la cuenta**: eso sí se comprueba en cada petición.
-- **La cuenta local se identifica por correo, no por el `sub` de Google.**
-  El login exige correo verificado y, salvo en `gmail.com`, el claim `hd` del
-  Workspace del dominio. Mejora futura, no implementada: guardar el `sub`
-  (identificador inmutable de la cuenta de Google) en el primer inicio de
-  sesión y exigir que coincida en los siguientes, para que un correo
-  reasignado a otra persona no herede la cuenta de quien lo tenía antes.
+- **El correo vincula la cuenta solo la primera vez; después manda el `sub`.**
+  El primer inicio de sesión con Google fija `colaboradores.google_sub`
+  (identificador inmutable de la cuenta de Google) y los siguientes exigen
+  que coincida: un correo reasignado a otra persona no hereda la cuenta. Es
+  confianza en el primer uso: quien entre primero con ese correo queda
+  vinculado. Si un empleado cambia de cuenta de Google, el superadministrador
+  desvincula la anterior (`identidad.desvincular`, con motivo y bitácora).
+  Desvincular no revoca las sesiones ya abiertas, igual que quitar un dominio.

@@ -9,9 +9,9 @@
 #   * base con OTRO nombre (tipti_eval_e2e): la prueba lo comprueba vía
 #     /api/health/detalle antes de escribir nada, y se niega a seguir si no
 #     coincide;
-#   * sin los puertos del entorno de desarrollo (5432, 8080): solo el backend
-#     se publica, en 127.0.0.1 y en un puerto propio. Puede convivir con la
-#     pila de desarrollo levantada;
+#   * sin los puertos del entorno de desarrollo (5432, 8080): el backend y la
+#     base se publican solo en 127.0.0.1 y en puertos propios (4099 y 4098).
+#     Puede convivir con la pila de desarrollo levantada;
 #   * sin SMTP: los recordatorios no pueden salir a ningún buzón real.
 # ============================================================================
 name: tipti-rbac-e2e
@@ -25,6 +25,12 @@ services:
     volumes:
       - pgdata_e2e:/var/lib/postgresql/data
       - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    # Publicada SOLO en loopback y en un puerto propio (no el 5432 de
+    # desarrollo): la prueba de atomicidad del vínculo Google (H4) ejecuta el
+    # código real del login contra ESTA base desechable, y necesita además una
+    # conexión de superusuario para inyectar el fallo de auditoría.
+    ports:
+      - "127.0.0.1:${E2E_PUERTO_DB:-4098}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d tipti_eval_e2e"]
       interval: 3s

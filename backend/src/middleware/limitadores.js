@@ -1,0 +1,69 @@
+// ============================================================================
+// middleware/limitadores.js — Límite de intentos de autenticación (H12, H2)
+// ----------------------------------------------------------------------------
+// Tres limitadores, con claves distintas a propósito:
+//
+//  * limitadorAuthPorIP — techo por IP sobre todo /api/auth, muy por encima del
+//    uso normal: no estorba a una oficina entera entrando a la vez, pero corta
+//    el escaneo masivo.
+//
+//  * limitadorAuth — por (IP + cuenta) para el login de DESARROLLO, cuya
+//    cuenta es el `correo` del cuerpo. No se aplica a /auth/google.
+//
+//  * limitadorGoogle — para /auth/google, montado EN LA RUTA, después de
+//    verificar el token y antes de autorizar (ver routes/index.js). Su clave
+//    sale solo de lo que Google ha PROBADO:
+//      - token verificado    -> `sub:<sub>` (una cuenta de Google, inmutable);
+//      - token inverificable -> `ip:<ip>`.
+//    Nunca del cuerpo ni de un token sin verificar. Antes la clave era el
+//    correo leído de un token SIN verificar: bastaba con fabricar tokens sin
+//    firma, con un correo distinto cada vez, para estrenar contador en cada
+//    intento (solo frenaba el techo por IP, 20 veces más alto).
+//    Los intentos fallidos de un atacante cuentan contra SU IP y nunca contra
+//    el `sub` de nadie, así que no pueden dejar fuera a un usuario legítimo de
+//    la misma oficina.
+//    Un 503 (Google no disponible) no cuenta: no es un intento del usuario.
+// ============================================================================
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
+const { LOGIN_MAX_INTENTOS, LOGIN_VENTANA_MINUTOS } = require('../config/env');
+
+const ventanaMs = LOGIN_VENTANA_MINUTOS * 60 * 1000;
+const comunes = { windowMs: ventanaMs, standardHeaders: true, legacyHeaders: false };
+
+// Cuenta del login de DESARROLLO: el `correo` del cuerpo. `req.path` es
+// relativo al montaje en /api/auth. Cualquier otra ruta de /api/auth no
+// aporta cuenta (y /google ni pasa por este limitador).
+const cuentaDe = (req) => (req.path === '/dev-login' ? String(req.body?.correo || '').toLowerCase() : '');
+
+const limitadorAuth = rateLimit({
+  ...comunes,
+  max: LOGIN_MAX_INTENTOS,
+  skip: (req) => req.path === '/google',
+  keyGenerator: (req) => `${ipKeyGenerator(req.ip)}:${cuentaDe(req)}`,
+  message: { error: 'Demasiados intentos de autenticación para esta cuenta. Espera unos minutos.' },
+});
+
+const limitadorAuthPorIP = rateLimit({
+  ...comunes,
+  max: LOGIN_MAX_INTENTOS * 20,
+  message: { error: 'Demasiados intentos de autenticación. Espera unos minutos.' },
+});
+
+// La clave que usa limitadorGoogle. Exportada para probarla sin HTTP.
+const claveGoogle = (req) => (req.identidadGoogle
+  ? `sub:${req.identidadGoogle.sub}`
+  : `ip:${ipKeyGenerator(req.ip)}`);
+
+const limitadorGoogle = rateLimit({
+  ...comunes,
+  max: LOGIN_MAX_INTENTOS,
+  keyGenerator: claveGoogle,
+  message: { error: 'Demasiados intentos de inicio de sesión. Espera unos minutos.' },
+});
+
+module.exports = {
+  limitadorAuth, limitadorAuthPorIP, limitadorGoogle, cuentaDe, claveGoogle,
+  // Los almacenes en memoria mantienen un temporizador de limpieza; las
+  // pruebas los cierran al terminar para que Jest pueda salir.
+  todos: [limitadorAuth, limitadorAuthPorIP, limitadorGoogle],
+};

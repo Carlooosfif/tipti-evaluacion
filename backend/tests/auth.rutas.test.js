@@ -2,15 +2,42 @@
 // A-01 — Lo que rodea al login con Google a nivel HTTP y de arranque:
 //   * con AUTH_MODE=google el login de desarrollo NO EXISTE (404);
 //   * /auth/google sigue montado en desarrollo (se pueden usar los dos);
-//   * la clave del limitador distingue cuentas también en el login con Google;
+//   * H2: la clave del limitador de /auth/google sale SOLO de lo que Google
+//     probó (el sub) o, sin prueba, de la IP — nunca del cuerpo ni de un token
+//     sin verificar;
 //   * en producción, un client ID con forma de ejemplo impide arrancar.
+//
+// La verificación de Google se simula: un token 'valido:<sub>' la supera y
+// cualquier otro la falla con el error real de firma de la librería. Las
+// cuentas locales no existen (403), así que nada toca la base.
 // ============================================================================
+const CID = '123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com';
+
+jest.mock('google-auth-library', () => ({
+  OAuth2Client: jest.fn().mockImplementation(() => ({
+    verifyIdToken: jest.fn(async ({ idToken }) => {
+      if (!idToken.startsWith('valido:')) throw new Error('Invalid token signature');
+      const sub = idToken.slice('valido:'.length);
+      return { getPayload: () => ({
+        iss: 'https://accounts.google.com', aud: CID, exp: Math.floor(Date.now() / 1000) + 600,
+        sub, email: `${sub}@tipti.market`, email_verified: true, hd: 'tipti.market' }) };
+    }),
+  })),
+}));
+jest.mock('../src/repositories/empresa.repo', () => ({
+  obtener: async () => ({ dominios_correo: ['tipti.market'] }),
+}));
+jest.mock('../src/repositories/colaboradores.repo', () => ({
+  SUJETO_EVALUACION: 'TRUE',
+  porCorreo: async () => null,          // sin cuenta local: 403, sin base
+}));
+
 const request = require('supertest');
 const { validarConfiguracion, clientIdGoogleValido, normalizarClientIdGoogle } =
   require('../src/config/validar');
-const { correoSinVerificar } = require('../src/utils/tokenGoogle.util');
 
-// Un ID token falso con el payload dado (sin firma válida: solo para la clave).
+// Un ID token falso con el payload dado (sin firma válida). Antes bastaba con
+// cambiar el correo de su payload para estrenar contador: ese es el ataque.
 const tokenCon = (payload) =>
   ['e30', Buffer.from(JSON.stringify(payload)).toString('base64url'), 'firma'].join('.');
 
@@ -41,60 +68,73 @@ describe('qué rutas de login existen según AUTH_MODE', () => {
   });
 });
 
-describe('clave del limitador de intentos', () => {
-  const app = appCon({ AUTH_MODE: 'dev' });
-  afterAll(() => cerrar(app));
+describe('clave de los limitadores (sin HTTP)', () => {
+  const { claveGoogle, cuentaDe } = require('../src/middleware/limitadores');
 
-  // `path` relativo al montaje en /api/auth, como lo ve el limitador.
-  const google = (body) => ({ path: '/google', body });
-
-  test('login con Google: la cuenta sale del correo del token', () => {
-    expect(app.cuentaDe(google({ id_token: tokenCon({ email: 'Ana@Tipti.Market' }) })))
-      .toBe('ana@tipti.market');
+  test('/auth/google con identidad verificada: la clave es su sub', () => {
+    expect(claveGoogle({ identidadGoogle: { sub: '42', email: 'a@tipti.market' }, ip: '10.0.0.1' }))
+      .toBe('sub:42');
   });
 
-  test('login con Google: el `correo` del cuerpo se IGNORA', () => {
-    const req = google({ id_token: tokenCon({ email: 'ana@tipti.market' }), correo: 'otro@tipti.market' });
-    expect(app.cuentaDe(req)).toBe('ana@tipti.market');
-    // Sin token legible, tampoco cae en el correo del cuerpo.
-    expect(app.cuentaDe(google({ correo: 'otro@tipti.market' }))).toBe('');
+  test('/auth/google sin identidad verificada: la clave es la IP, aunque haya correo y token', () => {
+    const req = { ip: '10.0.0.1', body: { correo: 'victima@tipti.market',
+                                           id_token: tokenCon({ email: 'victima@tipti.market' }) } };
+    expect(claveGoogle(req)).toBe('ip:10.0.0.1');
   });
 
-  test('dos personas de la misma oficina NO comparten contador', () => {
-    const a = app.cuentaDe(google({ id_token: tokenCon({ email: 'a@tipti.market' }) }));
-    const b = app.cuentaDe(google({ id_token: tokenCon({ email: 'b@tipti.market' }) }));
-    expect(a).not.toBe(b);
+  test('el limitador por cuenta solo lee el correo del cuerpo en el login de DESARROLLO', () => {
+    expect(cuentaDe({ path: '/dev-login', body: { correo: 'X@tipti.market' } })).toBe('x@tipti.market');
+    expect(cuentaDe({ path: '/google', body: { correo: 'x@tipti.market' } })).toBe('');
   });
-
-  test('login de desarrollo: sigue usando el correo del cuerpo', () => {
-    expect(app.cuentaDe({ path: '/dev-login', body: { correo: 'X@tipti.market' } })).toBe('x@tipti.market');
-  });
-
-  test.each([['basura'], ['a.b'], [undefined], [12], [tokenCon({ sub: '1' })]])(
-    'token ilegible o sin correo (%p): clave vacía, sin lanzar', (t) => {
-      expect(correoSinVerificar(t)).toBe('');
-    });
 });
 
-describe('limitador por HTTP: /auth/google con `correo` y `id_token` a la vez', () => {
-  // Sin GOOGLE_CLIENT_ID el servicio responde 503 sin salir a la red: así cada
-  // petición cuenta para el limitador sin depender de Google.
-  const app = appCon({ AUTH_MODE: 'dev', GOOGLE_CLIENT_ID: '', LOGIN_MAX_INTENTOS: '3' });
-  afterAll(() => cerrar(app));
-  const intento = (email, correo) => request(app).post('/api/auth/google')
-    .send({ id_token: tokenCon({ email }), correo });
+describe('H2 — limitador por HTTP en /auth/google', () => {
+  const intento = (app, idToken, correo) => request(app).post('/api/auth/google')
+    .send({ id_token: idToken, correo });
 
-  test('cambiar `correo` en cada intento NO estrena contador: cuenta el del token', async () => {
-    const estados = [];
-    for (let i = 0; i < 4; i += 1) {
-      estados.push((await intento('victima@tipti.market', `distinto${i}@tipti.market`)).status);
-    }
-    expect(estados.slice(0, 3)).toEqual([503, 503, 503]);
-    expect(estados[3]).toBe(429);
+  test('token sin verificar con `correo` Y correo del token rotando: 10 x 401 y 429 al 11', async () => {
+    const app = appCon({ AUTH_MODE: 'dev', GOOGLE_CLIENT_ID: CID, LOGIN_MAX_INTENTOS: '10' });
+    try {
+      const estados = [];
+      for (let i = 0; i < 11; i += 1) {
+        // Cada intento estrena correo en el cuerpo Y en el payload del token:
+        // con la clave antigua (correo del token sin verificar) eran 11 contadores.
+        const r = await intento(app, tokenCon({ email: `rota${i}@tipti.market` }), `cuerpo${i}@tipti.market`);
+        estados.push(r.status);
+      }
+      expect(estados.slice(0, 10)).toEqual(Array(10).fill(401));
+      expect(estados[10]).toBe(429);
+    } finally { cerrar(app); }
   });
 
-  test('otra cuenta (otro correo en el token) desde la misma IP sigue pudiendo', async () => {
-    expect((await intento('otra.persona@tipti.market', 'victima@tipti.market')).status).toBe(503);
+  test('los fallos de un atacante NO bloquean a un usuario verificado de la misma IP', async () => {
+    const app = appCon({ AUTH_MODE: 'dev', GOOGLE_CLIENT_ID: CID, LOGIN_MAX_INTENTOS: '3' });
+    try {
+      for (let i = 0; i < 4; i += 1) await intento(app, tokenCon({ email: 'x@tipti.market' }));
+      expect((await intento(app, 'basura')).status).toBe(429);      // la IP, para tokens falsos
+      // Identidad probada: cuenta aparte, por su sub. 403 = sin cuenta local.
+      expect((await intento(app, 'valido:ana')).status).toBe(403);
+    } finally { cerrar(app); }
+  });
+
+  test('cada identidad verificada tiene su propio contador', async () => {
+    const app = appCon({ AUTH_MODE: 'dev', GOOGLE_CLIENT_ID: CID, LOGIN_MAX_INTENTOS: '3' });
+    try {
+      const ana = [];
+      for (let i = 0; i < 4; i += 1) ana.push((await intento(app, 'valido:ana', `otro${i}@tipti.market`)).status);
+      expect(ana).toEqual([403, 403, 403, 429]);
+      expect((await intento(app, 'valido:beto')).status).toBe(403);
+    } finally { cerrar(app); }
+  });
+
+  test('503 (servidor sin configurar / Google caído) y 400 no cuentan como intentos', async () => {
+    const app = appCon({ AUTH_MODE: 'dev', GOOGLE_CLIENT_ID: '', LOGIN_MAX_INTENTOS: '2' });
+    try {
+      const estados = [];
+      for (let i = 0; i < 4; i += 1) estados.push((await intento(app, tokenCon({ email: 'a@tipti.market' }))).status);
+      for (let i = 0; i < 4; i += 1) estados.push((await request(app).post('/api/auth/google').send({})).status);
+      expect(estados).toEqual([503, 503, 503, 503, 400, 400, 400, 400]);
+    } finally { cerrar(app); }
   });
 });
 

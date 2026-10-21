@@ -55,6 +55,14 @@ const PERMISOS = {
     roles: [SUPERADMIN],
     descripcion: 'Diagnóstico técnico: entorno, modo de autenticación y base de datos',
   },
+  // La identidad (qué cuenta de Google entra como cada cuenta del sistema) es
+  // de Sistemas, igual que los dominios: decide QUIÉN entra. RRHH no puede
+  // tocarla — si pudiera, podría desvincular a alguien y dejar que el nuevo
+  // titular de su correo heredara la cuenta.
+  'identidad.desvincular': {
+    roles: [SUPERADMIN],
+    descripcion: 'Desvincular la cuenta de Google de una cuenta del sistema (cambio de cuenta de un empleado)',
+  },
 
   // --- Operación del proceso de evaluación (RRHH) -------------------------
   'ciclo.configurar': {

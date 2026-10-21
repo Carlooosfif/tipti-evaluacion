@@ -139,12 +139,14 @@ function generarMatriz() {
   L.push('  token y exige un dominio permitido); una sesión ya emitida sigue valiendo');
   L.push('  hasta que caduca (`JWT_EXPIRES`, 8 h por defecto). Para cortar el acceso de');
   L.push('  inmediato se **desactiva la cuenta**: eso sí se comprueba en cada petición.');
-  L.push('- **La cuenta local se identifica por correo, no por el `sub` de Google.**');
-  L.push('  El login exige correo verificado y, salvo en `gmail.com`, el claim `hd` del');
-  L.push('  Workspace del dominio. Mejora futura, no implementada: guardar el `sub`');
-  L.push('  (identificador inmutable de la cuenta de Google) en el primer inicio de');
-  L.push('  sesión y exigir que coincida en los siguientes, para que un correo');
-  L.push('  reasignado a otra persona no herede la cuenta de quien lo tenía antes.');
+  L.push('- **El correo vincula la cuenta solo la primera vez; después manda el `sub`.**');
+  L.push('  El primer inicio de sesión con Google fija `colaboradores.google_sub`');
+  L.push('  (identificador inmutable de la cuenta de Google) y los siguientes exigen');
+  L.push('  que coincida: un correo reasignado a otra persona no hereda la cuenta. Es');
+  L.push('  confianza en el primer uso: quien entre primero con ese correo queda');
+  L.push('  vinculado. Si un empleado cambia de cuenta de Google, el superadministrador');
+  L.push('  desvincula la anterior (`identidad.desvincular`, con motivo y bitácora).');
+  L.push('  Desvincular no revoca las sesiones ya abiertas, igual que quitar un dominio.');
   L.push('');
   return L.join('\n');
 }

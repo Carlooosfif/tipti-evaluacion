@@ -34,6 +34,7 @@ const { AppError } = require('../middleware/error');
 const { GOOGLE_ALLOWED_DOMAIN } = require('../config/env');
 const { SUPERADMIN, ADMIN, EVALUADOR, LECTURA } = require('../config/permisos');
 const { correoPermitido } = require('../utils/dominios.util');
+const { cuentaPublica } = require('../utils/identidadGoogle.util');
 const repo = require('../repositories/colaboradores.repo');
 const empresaRepo = require('../repositories/empresa.repo');
 const sesion = require('./sesion.service');
@@ -226,7 +227,7 @@ module.exports = {
         if (!Object.keys(cambios).length) {
           const { rows: r } = await client.query(
             'SELECT * FROM colaboradores WHERE cedula = $1', [cedula]);
-          return r[0];
+          return cuentaPublica(r[0]);
         }
         return repo.actualizar(cedula, cambios, client);
       });

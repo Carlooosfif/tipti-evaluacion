@@ -16,6 +16,7 @@
 // ============================================================================
 const outboxRepo = require('../repositories/outbox.repo');
 const correo = require('./correo.service');
+const { codigoErrorSmtp, codigoErrorInterno } = require('../utils/errorSmtp.util');
 const { OUTBOX_INTERVALO_SEGUNDOS, OUTBOX_LOTE,
         OUTBOX_PLAZO_RECLAMO_SEGUNDOS } = require('../config/env');
 
@@ -32,7 +33,9 @@ async function procesarFila(fila) {
     ({ modo } = await correo.enviar({ para: fila.para, asunto: fila.asunto,
                                       cuerpo: fila.cuerpo, clave: fila.clave_idempotencia }));
   } catch (e) {
-    const estado = await outboxRepo.registrarError(fila, e.message || String(e),
+    // H5: se persiste un código normalizado (utils/errorSmtp.util.js), nunca el
+    // mensaje: los del SMTP suelen citar al destinatario.
+    const estado = await outboxRepo.registrarError(fila, codigoErrorSmtp(e),
                                                    esperaTrasIntento(fila.intentos));
     return estado || 'perdido_reclamo';
   }
@@ -43,7 +46,8 @@ async function procesarFila(fila) {
     const ok = await outboxRepo.registrarExito(fila, modo);
     return ok ? (modo === 'smtp' ? 'enviado' : 'simulado') : 'perdido_reclamo';
   } catch (e) {
-    console.error(`[outbox] enviado pero sin registrar (id=${fila.id}):`, e.message);
+    console.error('[outbox]', JSON.stringify({ evento: 'enviado_sin_registrar', id: fila.id,
+                                               codigo: codigoErrorInterno(e) }));
     return 'sin_registrar';
   }
 }
@@ -79,7 +83,7 @@ function iniciar({ intervaloSegundos = OUTBOX_INTERVALO_SEGUNDOS } = {}) {
       const r = await procesarLote();
       if (r.procesadas || r.agotadas) console.log('[outbox]', JSON.stringify(r));
     } catch (e) {
-      console.error('[outbox] error procesando la cola:', e.message);
+      console.error('[outbox]', JSON.stringify({ evento: 'error_cola', codigo: codigoErrorInterno(e) }));
     } finally {
       ocupado = false;
     }

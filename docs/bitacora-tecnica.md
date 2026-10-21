@@ -571,3 +571,127 @@ operación de negocio a la disponibilidad del servidor SMTP: si el correo falla,
   vuelve a ejecutar el seed y borra los datos. Junto con los cambios de esquema vía
   `-v`, es un bloqueante de producción: requiere migraciones versionadas y seed solo
   en desarrollo.
+
+## 2026-10-21 — Endurecimiento de OAuth (segunda revisión independiente)
+**Commit:** (este)  **Sección del documento:** 7.1 (diseño), 7.3 (pruebas), 7.4 (resultados)
+
+### Problema
+Una segunda revisión independiente, centrada solo en A-01 (commit `41db394`), dejó
+cinco hallazgos (R2-1 a R2-5) que no figuraban en `docs/revision-codex-backend.md`.
+El de fondo: la cuenta local se resolvía únicamente por correo, así que un correo
+corporativo reasignado a otra persona heredaba la cuenta de quien lo tuvo antes. El
+propio código y la matriz RBAC lo declaraban como "mejora futura". Antes de corregir
+nada, cada hallazgo se confirmó o se refutó contra el código de `41db394`. El detalle
+y la evidencia de cada uno están en el anexo de ese documento.
+
+### Veredictos
+| # | Hallazgo | Veredicto | Corrección |
+|---|---|---|---|
+| R2-1 | El correo verificado no garantiza la identidad corporativa actual | **Parcialmente confirmado:** `hd` ya se comprobaba, pero faltaba el vínculo con `sub` | `hd` presente y perteneciente a `dominios_correo`; vínculo con `sub`; desvinculación por superadmin |
+| R2-2 | Evasión del limitador rotando un correo arbitrario | **Refutado el vector citado** (el `correo` del cuerpo ya se ignoraba); **confirmado el de fondo** (la clave salía de un token sin verificar) | Verificar → limitar → autorizar; clave `sub:<sub>` verificado o `ip:<ip>`; se elimina `tokenGoogle.util.js` |
+| R2-3 | Fallos de red de Google presentados como credenciales inválidas | **Refutado:** ya respondía 503 | Ninguna en el código; prueba nueva con un error de red real de la librería |
+| R2-4 | Descarga de certificados sin plazo y sin compartir | **Refutado el plazo** (4 s y un reintento sí se aplican en gaxios 6.7.1); **confirmada la concurrencia** | `ClienteGoogle` comparte la descarga en curso |
+| R2-5 | La validación acepta espacios que luego rompen la audiencia | **Refutado:** el client ID se normaliza una sola vez y ese valor es la audiencia | Ninguna |
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Ancla de identidad | El `sub` de Google. El primer login fija `colaboradores.google_sub` (`UPDATE … WHERE google_sub IS NULL`, columna `UNIQUE` y NULLABLE); los siguientes exigen que coincida | El `sub` es inmutable y el correo no: un correo reasignado ya no hereda la cuenta |
+| Exención de `hd` | Solo `gmail.com`, y solo si figura en `dominios_correo`. `docs/despliegue.md` restringe su uso a demostraciones: una instalación de cliente no debe incluirlo | Las cuentas propiedad de Google nunca traen `hd`; con el vínculo por `sub`, la exención deja de ser una puerta abierta |
+| `hd` ausente o `sub` discrepante | **403**, auditado (`login_google_sub_discrepante`, `login_google_sub_en_otra_cuenta`) con una huella SHA-256 truncada del `sub`, nunca el `sub` en claro. Un token sin `sub` da 401 | La identidad está probada y lo que falta es acceso: se respeta la convención 401/403 de A-01 |
+| Desvinculación | `POST /api/identidad/:cedula/desvincular-google`, permiso `identidad.desvincular` (solo superadmin), motivo de ≥ 10 caracteres; 404 si no existe, 409 si no tiene vínculo; `FOR UPDATE`, NULL y bitácora en una sola transacción | Cambiar quién entra al sistema es función de Sistemas; queda trazado y con motivo |
+| Un solo camino de escritura | Ningún otro camino escribe `google_sub`; un test recorre `src/` y falla si aparece otro | La gestión de cuentas y la sincronización no deben poder fijar ni borrar el vínculo |
+| `google_sub` nunca en respuestas | Toda fila completa de `colaboradores` sale por `cuentaPublica()`, que lo cambia por `vinculado_google` (boolean); el listado lo calcula en SQL | La pantalla solo necesita saber si hay vínculo; exponer el `sub` permitiría correlacionar cuentas |
+| Primer vínculo atómico (H4) | Bloquear y releer la cuenta, vincular y auditar en una transacción; auditar solo si esta operación creó el vínculo; sesión después del COMMIT | Ya no puede quedar un vínculo sin el evento que lo explica |
+| Logs sin datos personales (H5) | Se elimina `sanear()`; el log de un rechazo es `{evento, peticion, codigo}` con un código de una lista cerrada; `ultimo_error` del outbox guarda `smtp:<CÓDIGO>[:<status>]` | La librería mete en sus mensajes el payload decodificado (correo, nombre, `sub`), no solo el JWT |
+
+### Alternativas descartadas
+- **Runbook SQL para desvincular:** habría sido una escritura manual en la base de
+  producción, con la auditoría también escrita a mano y sin comprobación de rol ni
+  de motivo.
+- **Lista de correos exactos exentos de `hd`:** una segunda configuración de acceso
+  paralela a `dominios_correo`, que se desincroniza; el vínculo por `sub` ya cubre
+  el riesgo que justificaba la lista.
+- **401 para `hd` ausente:** rompe la convención 401/403 del login, porque el token
+  sí prueba la identidad.
+
+### Contrapartidas
+- **Confianza en el primer uso:** quien entre primero con un correo queda vinculado,
+  también en la ventana que sigue a una desvinculación.
+- **Desvincular no cierra las sesiones abiertas:** un JWT anterior sigue valiendo
+  hasta que caduca (H1 de la revisión posterior, pendiente).
+- **Sin pantalla de desvinculación:** de momento es solo endpoint, con el
+  procedimiento documentado en `docs/despliegue.md`. Pendiente de Fase 5.
+- Cambia `db/schema.sql` (columna `google_sub`); en la base existente se aplicó un
+  `ALTER` puntual. Sin migraciones versionadas, cada base ya creada necesita ese
+  `ALTER` manual; bloqueante conocido para producción.
+
+### Verificación
+- `npm test`: 677/677 en 23 suites, sin el aviso de Jest «A worker process has
+  failed to exit gracefully».
+- `npm run test:rbac`, sobre la pila desechable: 326/326 comprobaciones. De ellas,
+  270 son de la matriz de 57 rutas y 56 de reglas, incluidas 12 de H4 contra
+  PostgreSQL real. Ninguna respuesta de la pila real expone `google_sub`.
+- `npm run docs:rbac`: matriz regenerada.
+- **Prueba de mutación de `cuentaPublica`:** con la función desactivada, fallan 6
+  pruebas. La barrida de `respuestas.google_sub.test.js` detecta la fuga de verdad;
+  no pasa en vacío.
+- **H4 contra PostgreSQL real** (`tests/e2e/vinculo.pg.mjs`), sobre las tablas reales
+  de la base desechable, con triggers, `UNIQUE` y bitácora append-only, como `app_rw`:
+  - (A) con un CHECK temporal que rechaza `vincular_google`, el login falla con
+    `23514`, sin sesión, con `google_sub` en NULL y 0 eventos; el reintento sin el
+    CHECK deja exactamente 1 evento;
+  - (B) tres logins simultáneos con el mismo `sub` dejan un solo evento;
+  - (C) con dos `sub` distintos simultáneos, entra uno y el otro recibe 403.
+- Criptografía real para H5 (`auth.certificados.test.js`): un token caducado y bien
+  firmado da 401, y su log no contiene el correo, el `sub` ni el nombre. Como
+  control, el mismo token vigente se acepta.
+
+### Revisión independiente posterior (Codex, 2026-10-21)
+Informe en `docs/revisiones/2026-10-21-outbox-oauth.md`, sobre esta copia de trabajo
+y el commit `4768f68` (M-15). **7 hallazgos: 3 altos y 4 medios.** Se corrigieron
+H4 y H5 aquí, antes del commit (detalle en el anexo del informe). El resto queda
+pendiente, cada uno como tarea propia:
+- **H1 (alto):** desvincular, desactivar o quitar el rol no invalida el JWT, y
+  restaurar el acceso revive las sesiones anteriores. Requiere una generación de
+  sesión por cédula.
+- **H2 (alto):** una lectura en curso puede volver a cachear el estado antiguo
+  después de invalidar la caché. La sincronización invalida antes del COMMIT.
+- **H3 (alto):** el outbox envía a `fila.para` sin volver a comprobar el estado, el
+  rol ni el contacto vigente del destinatario.
+- **H6 (medio):** SMTP no exige TLS: permite autenticarse y transmitir en claro.
+- **H7 (medio):** no hay un plazo total por envío; un SMTP que gotea puede detener
+  la cola.
+
+**Lección de proceso:** M-15 se commiteó sin revisión independiente, y H3 y H7 se
+originan en ese commit (`4768f68`). H6 tenía antecedente en el transporte anterior y,
+como dice el informe, no se atribuye solo al outbox. Desde ahora, cada cambio
+sensible se revisa de forma independiente antes del commit, no después.
+
+### Hallazgos no buscados
+- **Causa real del aviso de Jest:** `seguridad.test.js` abría conexiones reales a
+  PostgreSQL desde el login de desarrollo y nunca cerraba el pool. El aviso aparecía
+  en el 100 % de las corridas completas y desaparecía al quitar esa suite. Importar
+  `index.js` no lo provocaba, porque el consumidor del outbox solo arranca con
+  `require.main`. Ahora la consulta se simula y cada aserción exige el código exacto
+  (401 o 429), en vez de «distinto de 429», que con la base caída aceptaba un 500.
+- **Afirmaciones falsas corregidas:**
+  - `CLAUDE.md` decía que la clave del limitador era el correo del token sin
+    verificar (era justo el defecto de R2-2) y que la de `/auth/me` era IP + correo
+    del cuerpo (en realidad es IP + cuenta, vacía fuera del login de desarrollo).
+    También citaba 475 tests.
+  - El generador de la matriz (`scripts/generar-matriz-rbac.js`) presentaba el
+    vínculo por `sub` como mejora no implementada. Como `docs/matriz-rbac.md` se
+    genera, el error estaba en el script y no en el documento.
+- **Incidente de codificación en PowerShell 5.1:** en la prueba de mutación,
+  `Get-Content -Raw` leyó como ANSI un archivo UTF-8 sin BOM
+  (`identidadGoogle.util.js`), y al reescribirlo destrozó las tildes y añadió un BOM.
+  Se reescribió el archivo, se quitó el BOM para igualarlo al resto del proyecto y
+  se comprobó que quedaban 0 caracteres corruptos. Para editar archivos en este
+  entorno, hay que usar las herramientas de edición o Node, no los cmdlets de
+  contenido de PowerShell 5.1.
+- **Reactivar una cuenta revive los tokens vigentes:** la sesión va ligada a la
+  cédula. Un JWT emitido antes de una desactivación vuelve a funcionar si la cuenta
+  se reactiva antes de su `exp`. Está documentado en `docs/despliegue.md`
+  (mantenerla desactivada durante `JWT_EXPIRES` o rotar `JWT_SECRET`), la revisión
+  posterior lo confirmó ejecutándolo y su solución de fondo es la de H1.

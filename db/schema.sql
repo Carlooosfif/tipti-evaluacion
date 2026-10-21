@@ -294,7 +294,15 @@ CREATE TABLE colaboradores (
     -- ejemplo de Tipti), no la sincronización real ni un usuario manual del
     -- admin — mismo patrón que formatos.es_muestra.
     es_muestra       BOOLEAN NOT NULL DEFAULT FALSE,
-    sincronizado_en  TIMESTAMPTZ NOT NULL DEFAULT now()
+    sincronizado_en  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- Identificador INMUTABLE de la cuenta de Google (claim `sub`) que entra
+    -- como esta cuenta. NULL = todavía no ha entrado con Google. El correo
+    -- vincula la PRIMERA vez; después manda el sub: si el correo pasa a otra
+    -- persona (o a otra cuenta de Google), esa otra cuenta no hereda el acceso.
+    -- UNIQUE: una cuenta de Google no puede ser dos cuentas del sistema.
+    -- Ningún camino de la API lo escribe salvo el login (que lo fija) y la
+    -- desvinculación del superadministrador (que lo vacía, con bitácora).
+    google_sub       VARCHAR(255) UNIQUE
 );
 CREATE INDEX ix_colab_evaluador ON colaboradores (correo_evaluador);
 -- Unicidad de correo SIN distinguir mayúsculas. La restricción UNIQUE de la
