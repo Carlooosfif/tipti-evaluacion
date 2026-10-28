@@ -262,6 +262,17 @@ CREATE TABLE intervencion_competencias (
 --     rol, o rol sin ser usuario): tener rol ES ser usuario, un solo campo
 --     basta. Ver auth.service.js (login rechaza rol NULL) y
 --     usuarios.service.js (gestión de usuarios solo opera sobre rol NOT NULL).
+
+-- Generaciones de sesión (H1, revisión 2026-10-21). GLOBAL y no por fila a
+-- propósito: un valor nunca se reutiliza, ni siquiera si una fila se borra y
+-- se recrea con la misma cédula (con un DEFAULT 0, el token anterior
+-- reviviría). AS integer: pg devuelve BIGINT como cadena y la comparación con
+-- el número del JWT fallaría. Ver fn_revocar_sesiones más abajo.
+-- Todo el DDL de la revocación va calificado con esquema (S1, revisión
+-- 2026-10-28): un nombre sin esquema se resuelve por search_path, y ahí un rol
+-- puede interponer objetos propios en pg_temp.
+CREATE SEQUENCE public.seq_sesion_generacion AS integer START 1;
+
 CREATE TABLE colaboradores (
     cedula           VARCHAR(15) PRIMARY KEY,
     nombre_completo  VARCHAR(160) NOT NULL,
@@ -302,9 +313,59 @@ CREATE TABLE colaboradores (
     -- UNIQUE: una cuenta de Google no puede ser dos cuentas del sistema.
     -- Ningún camino de la API lo escribe salvo el login (que lo fija) y la
     -- desvinculación del superadministrador (que lo vacía, con bitácora).
-    google_sub       VARCHAR(255) UNIQUE
+    google_sub       VARCHAR(255) UNIQUE,
+    -- Generación de sesión: viaja en el JWT (claim `gen`) y requireAuth exige
+    -- que coincida. NO la escribe ningún código: la mantiene el trigger
+    -- trg_colaboradores_revocar_sesiones.
+    sesion_generacion INTEGER NOT NULL
+        DEFAULT pg_catalog.nextval('public.seq_sesion_generacion'::regclass)
 );
 CREATE INDEX ix_colab_evaluador ON colaboradores (correo_evaluador);
+
+-- REVOCACIÓN DE SESIONES (H1): toda sesión emitida antes de un cambio que
+-- decide acceso queda inútil, y NO revive aunque el cambio se deshaga
+-- (reactivar, restaurar el rol). Lo hace la BASE, en la misma sentencia que el
+-- cambio: es atómico por construcción, cubre todos los caminos —gestión de
+-- usuarios y de administradores, sincronización, desvinculación— y también un
+-- UPDATE a mano en psql. Mismo principio que la bitácora append-only: la
+-- integridad no depende de que el código se porte bien.
+--   * INSERT: siempre una generación nueva (ignora cualquier valor dado).
+--   * UPDATE que revoca: baja (activo_app TRUE -> FALSE), rol distinto, correo
+--     distinto, o google_sub que cambia cuando YA tenía valor (desvincular).
+--     El primer vínculo (NULL -> sub) no revoca: no hay sesión ajena que
+--     cortar, y el login emite la suya con la generación releída.
+--   * Cualquier otro UPDATE conserva la de antes: nadie la baja ni la fija a
+--     mano, así que "nunca disminuye" es un hecho del motor.
+-- S1 (revisión 2026-10-28): la secuencia se nombra con esquema y como
+-- regclass. Antes era nextval('seq_sesion_generacion'), resuelto por el
+-- search_path de quien ejecuta: app_rw creaba pg_temp.seq_sesion_generacion,
+-- le hacía setval a una generación vieja y resucitaba un JWT revocado. El
+-- search_path propio de la función es una segunda barrera: pg_temp va
+-- EXPLÍCITO y al FINAL (si se omite, PostgreSQL lo busca PRIMERO). La tercera
+-- es que ningún rol de la aplicación puede crear objetos temporales (REVOKE
+-- TEMPORARY, al final de este archivo).
+CREATE OR REPLACE FUNCTION public.fn_revocar_sesiones() RETURNS TRIGGER
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, public, pg_temp
+AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        NEW.sesion_generacion := pg_catalog.nextval('public.seq_sesion_generacion'::regclass);
+    ELSIF (OLD.activo_app AND NOT NEW.activo_app)
+       OR NEW.rol IS DISTINCT FROM OLD.rol
+       OR NEW.correo IS DISTINCT FROM OLD.correo
+       OR (OLD.google_sub IS NOT NULL AND NEW.google_sub IS DISTINCT FROM OLD.google_sub) THEN
+        NEW.sesion_generacion := pg_catalog.nextval('public.seq_sesion_generacion'::regclass);
+    ELSE
+        NEW.sesion_generacion := OLD.sesion_generacion;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_colaboradores_revocar_sesiones BEFORE INSERT OR UPDATE ON public.colaboradores
+    FOR EACH ROW EXECUTE FUNCTION public.fn_revocar_sesiones();
+
 -- Unicidad de correo SIN distinguir mayúsculas. La restricción UNIQUE de la
 -- columna es sensible a mayúsculas, así que 'Ana@x.com' y 'ana@x.com' podían
 -- coexistir como dos cuentas distintas aunque el login las trate como una sola
@@ -651,5 +712,17 @@ GRANT UPDATE (modelo_version_id, etiqueta_modelo, probabilidad, features,
    ON clasificaciones_tendencia TO analytics_ro;
 GRANT UPDATE (activo) ON modelo_versiones TO analytics_ro;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO analytics_ro;
+
+-- Ningún rol de la aplicación crea objetos temporales (S1, revisión
+-- 2026-10-28). Ni el backend ni la analítica los usan, y un objeto en pg_temp
+-- puede interponerse en la resolución de nombres de cualquier función que no
+-- los califique. Es defensa adicional: fn_revocar_sesiones ya no depende de
+-- ella. PostgreSQL concede TEMPORARY a PUBLIC por defecto. El nombre de la
+-- base varía entre entornos (tipti_eval, tipti_eval_e2e), de ahí el DO.
+DO $$
+BEGIN
+    EXECUTE pg_catalog.format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC, app_rw, analytics_ro',
+                              pg_catalog.current_database());
+END $$;
 
 COMMIT;

@@ -22,9 +22,13 @@ function huellaSub(sub) {
 // está vinculada. Toda fila completa de colaboradores que pueda acabar en una
 // respuesta pasa por aquí; tests/respuestas.google_sub.test.js y la prueba e2e
 // fallan si alguna respuesta contiene la clave.
+// sesion_generacion tampoco sale: es estado interno de la revocación de
+// sesiones (H1). No es secreta —sin JWT_SECRET no sirve para firmar nada—,
+// pero ninguna pantalla la necesita.
 function cuentaPublica(fila) {
   if (!fila) return fila;
-  const { google_sub: sub, ...resto } = fila;
+  // eslint-disable-next-line no-unused-vars
+  const { google_sub: sub, sesion_generacion: _generacion, ...resto } = fila;
   return { ...resto, vinculado_google: sub !== null && sub !== undefined };
 }
 

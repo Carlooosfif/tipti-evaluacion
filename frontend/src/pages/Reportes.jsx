@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { api } from '../api.js';
+import { api, descargarAutenticado } from '../api.js';
 import { configEmpresa, cargarConfigEmpresa } from '../empresa.js';
 import { etiquetaPeriodo, etiquetaDesdeSnapshot, periodosPorAnio } from '../periodos.js';
 
@@ -99,8 +99,8 @@ export default function Reportes() {
 
   const descargar = async (ruta, nombre) => {
     setMsj(null);
-    const resp = await fetch(`/api${ruta}`, {
-      headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+    const resp = await descargarAutenticado(ruta);
+    if (!resp) return;   // sesión cerrada: ya se redirige al login
     if (!resp.ok) {
       const e = await resp.json().catch(() => ({}));
       return setMsj({ tipo: 'error', texto: e.error || `Error ${resp.status}` });

@@ -100,15 +100,21 @@ const registrar = (nivel, datos) => console[nivel]('[auth.google]', JSON.stringi
 const SIN_ACCESO = 'Tu cuenta de Google no tiene acceso a este sistema. '
   + 'Pide al administrador que te dé de alta o reactive tu cuenta.';
 
+// El token lleva la GENERACIÓN de sesión de la cuenta tal como estaba en la
+// fila leída (H1). requireAuth exige que siga siendo la vigente: si entre la
+// lectura y la primera petición la cuenta se desactivó, cambió de rol, de
+// correo o se desvinculó de Google, el token nace muerto. `gen` no se devuelve
+// en `usuario`: el frontend no la necesita.
 function emitirSesion(colab) {
-  const payload = {
+  const usuario = {
     correo: colab.correo,
     nombre: colab.nombre_completo,
     rol: colab.rol,
     cedula: colab.cedula,
   };
-  const token = jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES });
-  return { token, usuario: payload };
+  const token = jwt.sign({ ...usuario, gen: colab.sesion_generacion }, JWT_SECRET,
+    { expiresIn: JWT_EXPIRES });
+  return { token, usuario };
 }
 
 // H4 — una sola descarga de certificados en vuelo. La librería (9.x) cachea

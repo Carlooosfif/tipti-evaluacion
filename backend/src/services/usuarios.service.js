@@ -168,6 +168,9 @@ module.exports = {
         correo_evaluador: politica.admiteAsignaciones ? (correo_evaluador || null) : null,
         jefe_reporte: jefeNombre,
       });
+      // S2 (revisión 2026-10-28): el INSERT ya está confirmado (autocommit).
+      // Si algo cacheó la ausencia de esta cédula, deja de valer ya.
+      sesion.invalidar(creado.cedula);
       await bitacora(actor.correo, politica.acciones.crear,
         { cedula: creado.cedula, correo: creado.correo, rol: creado.rol, origen: 'manual' });
       return creado;
@@ -233,6 +236,8 @@ module.exports = {
       });
       // H4: tira la caché de autorización de esta cuenta (rol, activo_app y
       // correo deciden acceso). Sin esto, el cambio tardaría hasta el TTL.
+      // Va DESPUÉS del COMMIT (H2). Un cambio de rol o de correo, además,
+      // revoca las sesiones abiertas: lo hace el trigger de colaboradores.
       sesion.invalidar(cedula);
       await bitacora(actor.correo, politica.acciones.editar, { cedula, cambios });
       return actualizado;
@@ -270,7 +275,9 @@ module.exports = {
 
     const actualizado = await repo.cambiarEstado(cedula, activo);
     // H4: desactivar debe dejar INÚTIL el token ya emitido en la siguiente
-    // petición, no cuando caduque la caché ni cuando expire el JWT.
+    // petición, no cuando caduque la caché ni cuando expire el JWT. Y para
+    // siempre: la baja incrementa la generación de sesión (trigger), así que
+    // reactivar la cuenta no revive ese token (H1).
     sesion.invalidar(cedula);
     await bitacora(actor.correo, activo ? politica.acciones.activar : politica.acciones.desactivar,
       { cedula, correo: actual.correo, evaluaciones_pendientes_afectadas: !!advertencia });

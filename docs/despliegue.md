@@ -67,8 +67,11 @@ en la bitácora.
   con una huella del `sub` anterior. El siguiente inicio de sesión con el
   correo de la cuenta fija el vínculo nuevo. Mientras no exista pantalla, se
   invoca a mano: ver el procedimiento de abajo.
-- **Desvincular no revoca las sesiones ya abiertas**, igual que quitar un
-  dominio. Para cortar el acceso de inmediato, se desactiva la cuenta.
+- **Desvincular revoca todas las sesiones abiertas de la cuenta**, en la
+  petición siguiente, y no reviven aunque luego se vincule otra cuenta de
+  Google. Ver «Revocación de sesiones», abajo.
+- **Quitar un dominio NO revoca sesiones abiertas**: decide quién entra a
+  partir de ahora. Para cortar el acceso de inmediato, se desactiva la cuenta.
 - **El administrador (RRHH) no puede desvincular.** Si pudiera, podría soltar
   una cuenta y dejar que el nuevo titular de su correo la heredara.
 - **La API nunca devuelve el `sub`.** Las respuestas de gestión de cuentas
@@ -136,13 +139,49 @@ pantalla de Usuarios o en `GET /api/usuarios`, junto con `vinculado_google`.
    inicia sesión con su cuenta de Google nueva, y eso fija el vínculo nuevo
    (acción `vincular_google` en la bitácora).
 
-**Si hay que cortar sesiones abiertas.** Desvincular no revoca las sesiones
-ya emitidas. Si la cuenta de Google anterior podría tener una sesión abierta
-en manos de otra persona:
+**Sesiones abiertas.** La desvinculación ya las corta: la sesión que tuviera
+abierta la cuenta de Google anterior recibe 401 en su petición siguiente.
 
-- **Lo correcto:** desactivar la cuenta del sistema y mantenerla desactivada
-  durante `JWT_EXPIRES` (8 h por defecto) antes de reactivarla. La sesión va
-  ligada a la cédula, no a la cuenta de Google: si se reactiva antes, un token
-  anterior todavía vigente vuelve a funcionar.
-- **Si no se puede esperar:** rotar `JWT_SECRET`. Esto invalida las sesiones
-  de **todos** los usuarios.
+## Revocación de sesiones
+
+Cada sesión (JWT) lleva la **generación de sesión** que tenía la cuenta al
+emitirse, y el backend exige en cada petición que siga siendo la vigente. La
+base la incrementa sola (trigger `trg_colaboradores_revocar_sesiones`) cuando
+la cuenta:
+
+- se **desactiva**, desde la gestión de usuarios o de administradores o por la
+  sincronización con la fuente corporativa;
+- **cambia de rol**, también si se asciende o se le quita el rol;
+- **cambia de correo**;
+- se **desvincula** de su cuenta de Google.
+
+Las sesiones anteriores al cambio quedan inútiles **para siempre**: reactivar
+la cuenta o devolverle el rol no las revive. Quien estaba conectado vuelve a
+la pantalla de inicio de sesión con el aviso «Tu sesión ya no es válida.
+Vuelve a iniciar sesión.» y entra de nuevo. Es el mismo aviso, y la misma
+respuesta del servidor, que para una sesión caducada: no revela que hubo un
+cambio sobre la cuenta.
+
+**Cortar las sesiones de una sola cuenta** (por ejemplo, un token que pudo
+quedar en manos de otra persona): desactivar la cuenta y reactivarla. Basta
+con hacerlo seguido; ya no hace falta esperar `JWT_EXPIRES`.
+
+**Cortar todas las sesiones a la vez:** rotar `JWT_SECRET`.
+
+**Límites:**
+
+- Un cambio hecho **directamente en la base** (`psql`, una restauración)
+  también incrementa la generación, pero el backend no se entera hasta que
+  caduca su caché de autorización: hasta `SESION_CACHE_SEGUNDOS` (15 s por
+  defecto) de margen. Pasado ese tiempo, la sesión anterior tampoco revive.
+- La caché vive en la memoria del proceso: con varias réplicas del backend,
+  cada una tiene la suya. Hoy hay un solo proceso por instalación.
+- **Al actualizar a esta versión**, todas las sesiones abiertas dejan de valer
+  una vez (no traen la generación) y cada persona vuelve a iniciar sesión. Las
+  migraciones son `db/migraciones/2026-10-27-sesion-generacion.sql` y
+  `2026-10-28-revocar-temporary.sql`.
+- **Los roles de la aplicación no pueden crear objetos temporales.** La segunda
+  migración (y `schema.sql`) quita `TEMPORARY` sobre la base a `PUBLIC`,
+  `app_rw` y `analytics_ro`. Si alguna vez una herramienta conectada con esos
+  roles necesitara tablas temporales, fallará con «permission denied»: es
+  intencionado. El seed y las migraciones corren como `postgres`.

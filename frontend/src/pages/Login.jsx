@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, sesion } from '../api.js';
+import { api, sesion, tomarAvisoSesion } from '../api.js';
 import { cargarConfigEmpresa, configEmpresa } from '../empresa.js';
 import { inicioPara } from '../roles.js';
 
@@ -47,6 +47,9 @@ function cargarGoogle() {
 export default function Login() {
   const [correo, setCorreo] = useState('');
   const [error, setError] = useState('');
+  // Si se volvió al login porque la sesión dejó de valer: un solo aviso, sin
+  // decir por qué (S3). Se lee una sola vez: recargar ya no lo repite.
+  const [avisoSesion] = useState(tomarAvisoSesion);
   const [empresa, setEmpresa] = useState(configEmpresa());
   const contenedorGoogle = useRef(null);
   const nav = useNavigate();
@@ -109,6 +112,7 @@ export default function Login() {
             <div className="aviso error">El inicio de sesión con Google no está configurado.</div>
           )}
 
+        {avisoSesion && !error && <div className="aviso" role="status">{avisoSesion}</div>}
         {error && <div className="aviso error" role="alert">{error}</div>}
 
         {LOGIN_DESARROLLO && (

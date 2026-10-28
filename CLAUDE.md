@@ -47,7 +47,7 @@ docker compose build backend frontend && docker compose --profile dev up -d
 docker compose --profile dev down -v && docker compose --profile dev up --build
 
 # Verificación obligatoria antes de cerrar cualquier tarea
-npm test          # backend  (677/677 al momento de escribir esto)
+npm test          # backend  (712/712 al momento de escribir esto)
 npm run build     # frontend
 
 # Si cambias permisos o rutas
@@ -59,6 +59,12 @@ npm run test:rbac # backend: e2e de RBAC sobre una pila Docker DESECHABLE
 
 **Regla:** si tocas `db/schema.sql` o `db/seed/seed.py`, avísalo explícitamente
 en el resumen final, porque obliga a reconstruir con `-v`.
+
+**Migraciones (`db/migraciones/`):** para llevar una base EXISTENTE al esquema
+nuevo sin `-v`. `AAAA-MM-DD-descripcion.sql`, idempotentes, aplicadas a mano
+(ver su README). `schema.sql` sigue siendo el estado completo para bases
+nuevas: todo cambio va primero ahí y, si hay bases que conservar, también como
+migración.
 
 ---
 
@@ -104,6 +110,26 @@ instante desde gestión de usuarios y sincronización) y sobrescriben lo que
 venga en el JWT. Antes el rol se leía del token: desactivar una cuenta la
 dejaba operando y escribiendo hasta 8 horas. `sesion.service.js` documenta la
 ventana real y de qué NO protege (cambios hechos directamente en psql).
+
+**Revocar una sesión es para siempre (H1/H2, revisión 2026-10-21).** El JWT
+lleva la generación de sesión de la cuenta (`gen`) y `requireAuth` exige que
+sea la vigente (`colaboradores.sesion_generacion`). La incrementa **la base**,
+con el trigger `trg_colaboradores_revocar_sesiones`, al desactivar, cambiar el
+rol (también ascender), cambiar el correo o desvincular Google. Sale de una
+secuencia global y ningún código la escribe (un test lo vigila), así que
+reactivar o devolver el rol no revive nada, y recrear una cédula tampoco. La
+caché descarta una lectura que estaba en curso al invalidar, y todo productor
+invalida **después** del COMMIT. Regla práctica: un camino nuevo que cambie
+esos campos, o que cree una cuenta, no tiene que hacer nada para revocar; solo
+`sesion.invalidar(cedula)` tras su COMMIT.
+
+**Las funciones y triggers de la base nombran todo con esquema** (S1, revisión
+2026-10-28): `pg_catalog.nextval('public.seq'::regclass)`, nunca
+`nextval('seq')`, y `SET search_path = pg_catalog, public, pg_temp` en la
+función, con `pg_temp` explícito y al final. Un nombre sin calificar se
+resolvía por el `search_path` de quien ejecuta, y `app_rw` interponía su
+propia secuencia en `pg_temp` para resucitar un JWT revocado. Además, los roles
+de la aplicación no tienen `TEMPORARY` sobre la base.
 
 **El arranque falla antes que arrancar inseguro.** En producción, el proceso no
 levanta si `AUTH_MODE` no es `google`, si falta un secreto, si mide menos de 32
@@ -269,7 +295,13 @@ analíticos para decisiones humanas.
 
 ## Estado actual
 
-Sistema funcionalmente completo. Último trabajo cerrado: **separación de
+Sistema funcionalmente completo. Último trabajo: **revocación de sesiones**
+(H1 y H2 de `docs/revisiones/2026-10-21-outbox-oauth.md`, ver la decisión de
+arquitectura), con la primera migración versionada. De esa revisión siguen
+pendientes H3 (el outbox no revalida al destinatario al enviar), H6 (TLS de
+SMTP) y H7 (plazo total por envío).
+
+Antes: **separación de
 funciones entre superadmin y admin** (ver la decisión de arquitectura),
 con autorización por permisos explícitos, dominios de acceso múltiples
 (`config_empresa.dominios_correo TEXT[]`) y RBAC verificado de punta a punta

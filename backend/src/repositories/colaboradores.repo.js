@@ -30,7 +30,8 @@ module.exports = {
   porCorreo: async (correo) => {
     const { rows } = await db.query(
       `SELECT cedula, nombre_completo, correo, cargo, area, nivel,
-              formato_codigo, rol, correo_evaluador, activo_app, google_sub
+              formato_codigo, rol, correo_evaluador, activo_app, google_sub,
+              sesion_generacion
          FROM colaboradores WHERE lower(correo) = lower($1)`, [correo]);
     return rows[0] || null;
   },
@@ -49,7 +50,7 @@ module.exports = {
   // aquí hasta que el primero confirme, y entonces ve su resultado.
   cuentaParaLogin: async (client, cedula) => {
     const { rows } = await client.query(
-      `SELECT cedula, nombre_completo, correo, rol, activo_app, google_sub
+      `SELECT cedula, nombre_completo, correo, rol, activo_app, google_sub, sesion_generacion
          FROM colaboradores WHERE cedula = $1 FOR UPDATE`, [cedula]);
     return rows[0] || null;
   },
@@ -74,10 +75,11 @@ module.exports = {
   // (lookup por índice primario, que es lo que permite hacer esto en cada
   // petición sin coste apreciable), y el correo puede cambiar — un token
   // emitido antes del cambio traería el anterior y no encontraría la fila.
-  // Selecciona solo lo que decide permisos, nada más.
+  // Selecciona solo lo que decide permisos, nada más: incluida la generación
+  // de sesión, que requireAuth compara con la del token (H1).
   estadoAutorizacion: async (cedula) => {
     const { rows } = await db.query(
-      `SELECT cedula, correo, nombre_completo, rol, activo_app
+      `SELECT cedula, correo, nombre_completo, rol, activo_app, sesion_generacion
          FROM colaboradores WHERE cedula = $1`, [cedula]);
     return rows[0] || null;
   },

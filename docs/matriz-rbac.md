@@ -147,7 +147,8 @@ ruta no pública responde 401.
   deciden quién puede *iniciar* sesión (`POST /api/auth/google` verifica el
   token y exige un dominio permitido); una sesión ya emitida sigue valiendo
   hasta que caduca (`JWT_EXPIRES`, 8 h por defecto). Para cortar el acceso de
-  inmediato se **desactiva la cuenta**: eso sí se comprueba en cada petición.
+  inmediato se **desactiva la cuenta**: eso sí se comprueba en cada petición,
+  y revoca para siempre las sesiones emitidas antes (reactivarla no las revive).
 - **El correo vincula la cuenta solo la primera vez; después manda el `sub`.**
   El primer inicio de sesión con Google fija `colaboradores.google_sub`
   (identificador inmutable de la cuenta de Google) y los siguientes exigen
@@ -155,4 +156,5 @@ ruta no pública responde 401.
   confianza en el primer uso: quien entre primero con ese correo queda
   vinculado. Si un empleado cambia de cuenta de Google, el superadministrador
   desvincula la anterior (`identidad.desvincular`, con motivo y bitácora).
-  Desvincular no revoca las sesiones ya abiertas, igual que quitar un dominio.
+  Desvincular sí revoca las sesiones ya abiertas de esa cuenta, igual que
+  desactivarla o cambiarle el rol o el correo (generación de sesión, H1).

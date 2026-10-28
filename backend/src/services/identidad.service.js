@@ -50,8 +50,12 @@ module.exports = {
                                         sub_anterior: huellaSub(cuenta.google_sub) })]);
       return { cedula, correo: cuenta.correo, vinculada: false };
     });
-    // No cambia rol ni activo_app, pero se invalida igual: la caché de
-    // autorización no debe sobrevivir a un cambio de identidad de la cuenta.
+    // El UPDATE de arriba REVOCA todas las sesiones de la cuenta: el trigger
+    // de colaboradores incrementa su generación de sesión al vaciar un
+    // google_sub (H1, revisión 2026-10-21). Antes, el JWT del titular anterior
+    // seguía operando, incluso después de vincular otra cuenta de Google.
+    // Invalidar la caché, DESPUÉS del COMMIT, hace que eso aplique en la
+    // siguiente petición y no al vencer el TTL.
     sesion.invalidar(cedula);
     return resultado;
   },

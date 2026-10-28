@@ -22,6 +22,14 @@ const { JWT_SECRET } = require('../config/env');
 const { AppError } = require('./error');
 const sesion = require('../services/sesion.service');
 
+// UN SOLO MENSAJE para toda sesión que deja de valer (S3, revisión
+// 2026-10-28): firma inválida, token caducado, cuenta desactivada o sin rol, o
+// generación revocada. Antes la revocación llevaba su propio texto y un
+// `detalle.motivo`, y quien presentaba el token sabía que hubo una
+// intervención sobre la cuenta y no una caducidad. El frontend muestra este
+// mismo texto.
+const SESION_NO_VALIDA = 'Tu sesión ya no es válida. Vuelve a iniciar sesión.';
+
 // Middleware async: en Express 4 una promesa rechazada NO llega al manejador
 // de errores por sí sola, así que todo va dentro de un try/catch con next(e).
 async function requireAuth(req, _res, next) {
@@ -33,23 +41,29 @@ async function requireAuth(req, _res, next) {
   try {
     payload = jwt.verify(token, JWT_SECRET);
   } catch {
-    return next(new AppError(401, 'Token inválido o expirado'));
+    return next(new AppError(401, SESION_NO_VALIDA));
   }
 
   try {
-    const vivo = await sesion.estadoActual(payload.cedula);
+    const vivo = await sesion.estadoActual(payload.cedula, payload.gen);
     // Cuenta borrada, desactivada, o que dejó de ser usuario (rol NULL =
     // colaborador evaluado, que nunca inicia sesión — ver auth.service.js).
-    // El mensaje es el mismo en los tres casos: no hay motivo para decirle a
-    // quien presenta un token muerto cuál de las tres cosas ocurrió.
-    if (!vivo || !vivo.activo_app || !vivo.rol) {
-      return next(new AppError(401,
-        'La sesión ya no es válida: la cuenta fue desactivada o dejó de tener acceso'));
+    // O bien la sesión es de una GENERACIÓN anterior (H1): desde que se emitió
+    // el token, la cuenta se desactivó, cambió de rol o de correo o se
+    // desvinculó de Google — aunque después se haya deshecho. Un token sin
+    // `gen` (emitido antes de esta regla) tampoco vale: denegado por defecto.
+    // El mensaje es el mismo en todos los casos, y el mismo que el de un token
+    // caducado (S3): no hay motivo para decirle a quien presenta un token muerto
+    // qué ocurrió.
+    // Number.isInteger: si faltara en los dos lados, `undefined === undefined`
+    // dejaría pasar un token sin generación.
+    if (!vivo || !vivo.activo_app || !vivo.rol
+        || !Number.isInteger(payload.gen) || payload.gen !== vivo.sesion_generacion) {
+      return next(new AppError(401, SESION_NO_VALIDA));
     }
-    // El rol y el correo VIGENTES pisan los del token. El correo importa
-    // tanto como el rol: el filtrado de filas del evaluador se hace por correo
-    // (evaluaciones.repo.js, evaluaciones.service.js), así que un token con el
-    // correo anterior a un cambio dejaría de casar con sus asignaciones.
+    // El rol, el correo y la cédula VIGENTES pisan los del token. La identidad
+    // de evaluador y su filtrado van por cédula; el correo vigente es el de
+    // contacto y el que se registra como autor en bitácora.
     req.user = { ...payload, rol: vivo.rol, correo: vivo.correo, cedula: vivo.cedula };
     return next();
   } catch (e) {
@@ -57,4 +71,4 @@ async function requireAuth(req, _res, next) {
   }
 }
 
-module.exports = { requireAuth };
+module.exports = { requireAuth, SESION_NO_VALIDA };

@@ -40,6 +40,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { probarVinculoAtomico } from './vinculo.pg.mjs';
+import { probarRevocacion } from './revocacion.pg.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const RAIZ = path.resolve(AQUI, '..', '..', '..');
@@ -48,7 +49,8 @@ const PROYECTO = 'tipti-rbac-e2e';
 const BASE_ESPERADA = 'tipti_eval_e2e';
 const PUERTO = parseInt(process.env.E2E_PUERTO || '4099', 10);
 // Base desechable publicada en loopback (docker-compose.e2e.yml), solo para
-// la prueba de atomicidad del vínculo Google (vinculo.pg.mjs).
+// las pruebas contra PostgreSQL real: atomicidad del vínculo Google
+// (vinculo.pg.mjs) y revocación de sesiones (revocacion.pg.mjs).
 const PUERTO_DB = parseInt(process.env.E2E_PUERTO_DB || '4098', 10);
 const API = `http://127.0.0.1:${PUERTO}/api`;
 
@@ -404,7 +406,19 @@ async function main() {
   // Antes de los diferidos: la sincronización puede dar de baja cuentas.
   await probarVinculoAtomico({ ok, puertoDb: PUERTO_DB, abortar });
 
+  // ---- H1/H2: revocación de sesiones, por HTTP y contra PostgreSQL real -----------
+  // Sobre cuentas propias: no toca a ninguna de las de T, cuyos tokens siguen
+  // haciendo falta abajo.
+  await probarRevocacion({ ok, api, abortar, puertoDb: PUERTO_DB, T });
+
   // ---- 3. Diferidos: actúan sobre datos que la prueba ya no necesita ----------------
+  // Desde H1 la sincronización REVOCA las sesiones de quien da de baja o cambia
+  // de rol o correo. Por eso va lo último: después de ella ninguna petición usa
+  // un token de T, solo el informe final.
+  for (const rol of Object.keys(T)) {
+    ok((await api('/evaluaciones/999999', { token: T[rol] })).status !== 401,
+      `la sesión de ${rol} sigue viva antes de los diferidos (nada de lo anterior la revocó)`);
+  }
   console.log('\n=== Diferidos ===');
   for (const k of DIFERIDOS) {
     const r = RUTAS.find((x) => clave(x) === k);

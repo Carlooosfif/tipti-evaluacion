@@ -34,7 +34,8 @@ const SUB = 'sub-secreto-118877665544332211';
 afterAll(() => (app.limitadores || []).forEach((l) => l.store?.shutdown?.()));
 
 const CUENTAS = Object.fromEntries(ROLES.map((rol, i) => [rol, {
-  cedula: `T00${i}`, correo: `${rol}@tipti.market`, nombre_completo: rol, rol, activo_app: true }]));
+  cedula: `T00${i}`, correo: `${rol}@tipti.market`, nombre_completo: rol, rol, activo_app: true,
+  sesion_generacion: 1 }]));
 beforeEach(() => {
   sesion.estadoActual.mockImplementation(async (cedula) =>
     Object.values(CUENTAS).find((c) => c.cedula === cedula) || null);
@@ -47,7 +48,7 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 const token = (rol) => jwt.sign(
-  { cedula: CUENTAS[rol].cedula, correo: CUENTAS[rol].correo, rol }, JWT_SECRET, { expiresIn: '1h' });
+  { cedula: CUENTAS[rol].cedula, correo: CUENTAS[rol].correo, rol, gen: 1 }, JWT_SECRET, { expiresIn: '1h' });
 const concreta = (ruta) => ruta.replace(/:([a-z]+)/gi, (_m, p) => (p === 'id' ? '1' : 'C-1'));
 
 // Todo el texto de la respuesta, sea JSON, texto o binario (PDF/XLSX).

@@ -138,7 +138,8 @@ function generarMatriz() {
   L.push('  deciden quién puede *iniciar* sesión (`POST /api/auth/google` verifica el');
   L.push('  token y exige un dominio permitido); una sesión ya emitida sigue valiendo');
   L.push('  hasta que caduca (`JWT_EXPIRES`, 8 h por defecto). Para cortar el acceso de');
-  L.push('  inmediato se **desactiva la cuenta**: eso sí se comprueba en cada petición.');
+  L.push('  inmediato se **desactiva la cuenta**: eso sí se comprueba en cada petición,');
+  L.push('  y revoca para siempre las sesiones emitidas antes (reactivarla no las revive).');
   L.push('- **El correo vincula la cuenta solo la primera vez; después manda el `sub`.**');
   L.push('  El primer inicio de sesión con Google fija `colaboradores.google_sub`');
   L.push('  (identificador inmutable de la cuenta de Google) y los siguientes exigen');
@@ -146,7 +147,8 @@ function generarMatriz() {
   L.push('  confianza en el primer uso: quien entre primero con ese correo queda');
   L.push('  vinculado. Si un empleado cambia de cuenta de Google, el superadministrador');
   L.push('  desvincula la anterior (`identidad.desvincular`, con motivo y bitácora).');
-  L.push('  Desvincular no revoca las sesiones ya abiertas, igual que quitar un dominio.');
+  L.push('  Desvincular sí revoca las sesiones ya abiertas de esa cuenta, igual que');
+  L.push('  desactivarla o cambiarle el rol o el correo (generación de sesión, H1).');
   L.push('');
   return L.join('\n');
 }

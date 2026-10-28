@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, sesion } from '../api.js';
+import { api, sesion, descargarAutenticado } from '../api.js';
 import { etiquetaDesdeSnapshot } from '../periodos.js';
 
 // Color por rango — mismos umbrales semánticos que el resto de la app
@@ -74,8 +74,8 @@ export default function PanelEvaluador() {
     e.stopPropagation();
     setDescargando(id);
     try {
-      const resp = await fetch(`/api/evaluaciones/${id}/pdf`,
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+      const resp = await descargarAutenticado(`/evaluaciones/${id}/pdf`);
+      if (!resp) return;   // sesión cerrada: ya se redirige al login
       if (!resp.ok) throw new Error('No se pudo generar el PDF');
       const url = URL.createObjectURL(await resp.blob());
       const a = Object.assign(document.createElement('a'), { href: url, download: `evaluacion_${nombre}.pdf` });

@@ -695,3 +695,195 @@ sensible se revisa de forma independiente antes del commit, no después.
   se reactiva antes de su `exp`. Está documentado en `docs/despliegue.md`
   (mantenerla desactivada durante `JWT_EXPIRES` o rotar `JWT_SECRET`), la revisión
   posterior lo confirmó ejecutándolo y su solución de fondo es la de H1.
+
+## 2026-10-28 — Revocación de sesiones: generación por cuenta y caché coherente (H1/H2)
+**Commit:** (este)  **Sección del documento:** 7.1 (diseño), 7.3 (pruebas), 7.4 (resultados)
+
+### Problema
+Dos hallazgos altos de la revisión independiente del 2026-10-21
+(`docs/revisiones/2026-10-21-outbox-oauth.md`):
+- **H1.** El JWT solo identificaba la cédula. `requireAuth` leía el estado vivo
+  (`activo_app`, `rol`), pero no comparaba nada del token con la base. Con un mismo
+  token, la revisión obtuvo `200 → 401 → 200 → 200 → 200 → 401 → 200 → 200` a lo largo
+  de activa → desactivada → reactivada → desvinculada → otro sub → rol quitado → rol
+  restaurado → correo cambiado. Reactivar, devolver el rol o vincular otra cuenta de
+  Google resucitaba la sesión, y una promoción le concedía el permiso nuevo al
+  portador del token viejo.
+- **H2.** `sesion.service::estadoActual` hacía `cache.set` al volver del `await` sin
+  comprobar si mientras tanto hubo una invalidación: una lectura que empezó antes de
+  una baja la volvía a cachear como activa hasta el TTL. Además, la sincronización
+  invalidaba **dentro** de su transacción, antes del COMMIT.
+
+Se hizo primero el diagnóstico y el plan (archivo:línea de la emisión, del middleware,
+de la caché y de los nueve caminos que escriben `activo_app`, `rol`, `correo` o
+`google_sub`) y se implementó tras su aprobación.
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Versión de sesión | `colaboradores.sesion_generacion INTEGER NOT NULL`, en el JWT como claim `gen`; `requireAuth` exige `Number.isInteger(gen)` y la igualdad estricta con la vigente | Revocar un token es cambiar algo que el token no puede cambiar. `INTEGER` y no `BIGINT`: `pg` devuelve `BIGINT` como cadena y la comparación con el número del JWT fallaría siempre |
+| Valor inicial | **Secuencia global** `seq_sesion_generacion` (`AS integer`), no `DEFAULT 0` | Con `DEFAULT 0`, borrar y recrear la misma cédula devolvía la generación a 0 y revivía el token (fila «borrar y recrear» del informe). Con la secuencia, una generación nunca se reutiliza |
+| Quién incrementa | **Trigger** `trg_colaboradores_revocar_sesiones` (`BEFORE INSERT OR UPDATE`), no código en cada servicio | Atómico por construcción (misma sentencia que el cambio). Cubre los nueve caminos, los futuros y un `UPDATE` en psql. El `ELSE` fuerza conservar el valor anterior: «nunca disminuye» lo garantiza el motor. Mismo principio que la bitácora append-only |
+| Qué revoca | Baja (`activo_app` TRUE→FALSE), cualquier cambio de rol (también ascender o quitarlo), cambio de correo, `google_sub` que cambia cuando ya tenía valor | Reactivar no incrementa (la baja ya lo hizo). El primer vínculo NULL→sub no revoca: no hay sesión ajena que cortar |
+| Tokens sin `gen` | 401 | Denegado por defecto. Las fixtures de las pruebas no traían la generación en ningún lado, y `undefined === undefined` las dejaba pasar: de ahí el `Number.isInteger` |
+| Carrera de H2 | Versión por cédula en memoria (más una época para `invalidarTodo`). Si cambió durante la lectura: no se cachea y se relee **una** vez | La relectura empezó después de un `invalidar()`, que va tras el COMMIT: ya ve ese cambio. Si vuelve a cambiar, se usa sin cachear. Las entradas de versión no se borran (borrarlas reiniciaría a 0); hay como mucho una por cuenta |
+| Generación en caché | Un token de generación más **vieja** se rechaza sin ir a la base; uno **más nueva** que la cacheada fuerza una relectura | Tras un cambio en psql (incrementa sin invalidar), quien vuelve a entrar trae una generación salida de la base: la atrasada es la caché. Seguro porque la secuencia solo crece |
+| Invalidación tras el COMMIT | La sincronización junta las cédulas en un `Set` y las invalida en un `finally` cuando `db.tx` termina | Invalidar de más tras un fallo solo cuesta una consulta; invalidar dentro dejaba la ventana de H2. Los otros tres productores ya invalidaban después |
+| Endpoint «cerrar todas mis sesiones» | Fuera | Exigía un permiso nuevo (cambio de RBAC). Con H1, desactivar y reactivar revoca al instante y sin esperar `JWT_EXPIRES` |
+| Qué ve el usuario | 401 con un único mensaje, «Tu sesión ya no es válida. Vuelve a iniciar sesión.», sin `detalle`, igual para una sesión revocada, caducada o con firma inválida; el frontend vuelve al login con ese mismo aviso (tras S3 de la revisión; ver abajo) | Las descargas de PDF/Excel tenían su propio `fetch` y una sesión revocada solo mostraba «No se pudo generar el PDF»; ahora comparten la regla de `api.js` (`descargarAutenticado`) |
+| Nombres en el DDL (S1) | La función usa `pg_catalog.nextval('public.seq_sesion_generacion'::regclass)` y fija `SET search_path = pg_catalog, public, pg_temp`; todo el DDL de la tarea va calificado con esquema; `TEMPORARY` revocado a `PUBLIC`, `app_rw` y `analytics_ro` | Un nombre sin esquema se resolvía por el `search_path` de quien ejecuta, y `app_rw` interponía su propia secuencia en `pg_temp`. Tres barreras independientes; la primera basta por sí sola |
+| Exposición | `sesion_generacion` no sale en `usuario` ni en ninguna fila de respuesta (`cuentaPublica` la quita) | No es secreta, pero ninguna pantalla la necesita |
+| Migraciones | Se abre `db/migraciones/` con `AAAA-MM-DD-descripcion.sql` idempotentes y un README; `schema.sql` sigue siendo el estado completo | Es la primera vez que una base existente necesita algo más que un `ALTER` suelto. Sin runner automático, por decisión |
+
+### Alternativas descartadas
+- **Incremento en el código de cada servicio:** cuatro caminos a mantener y ninguno
+  que cubra psql; se puede olvidar en el quinto.
+- **`sesiones_validas_desde TIMESTAMPTZ` comparado con el `iat`:** también resistía a
+  recrear la fila, pero depende de dos relojes (base y backend) y de la granularidad
+  de segundos del `iat`. Un contador es exacto.
+- **Bucle de relecturas en H2:** innecesario por el argumento de arriba; una basta.
+- **Revocar al quitar un dominio:** no se pidió y cambia la semántica documentada
+  (los dominios deciden quién *entra*).
+
+### Contrapartidas
+- **Al desplegar, todas las sesiones abiertas caen una vez** (tokens sin `gen`) y
+  ven el aviso neutral de sesión no válida.
+- **Sin `TEMPORARY` para los roles de la aplicación:** cualquier herramienta futura
+  conectada como `app_rw` o `analytics_ro` que necesite tablas temporales fallará.
+  Hoy ninguna las usa (comprobado en el código y ejecutando la analítica en la e2e).
+- **Ascender a alguien le cierra la sesión.** Es lo que pide H1, pero la persona
+  ascendida tiene que volver a entrar.
+- **Una sincronización que cambie correos en masa** desconecta a todas esas personas.
+- **Cambios en psql:** hasta `SESION_CACHE_SEGUNDOS` (15 s) de margen antes de que el
+  backend lo note; pasado ese margen, no revive.
+- **Una sola réplica:** la caché y las versiones viven en la memoria del proceso.
+- **La regla vive en SQL:** las pruebas con base simulada no la ven. Por eso la
+  prueba decisiva va contra PostgreSQL real, y un test comprueba que el trigger de
+  `schema.sql` y el de su migración son idénticos.
+- **Cambia `db/schema.sql`** (secuencia, columna, función, trigger y `REVOKE
+  TEMPORARY`). La base de desarrollo se migró sin `-v`; una base nueva lo toma de
+  `schema.sql`.
+
+### Verificación
+Cifras finales, tras las correcciones de la revisión: `npm test` **712/712 en 24
+suites** y `npm run test:rbac` **380/380** (270 de matriz y 110 de reglas). El
+detalle de lo añadido por la revisión está en su sección, abajo. Primera entrega,
+antes de la revisión:
+- `npm test`: **706/706 en 24 suites** (antes, 677 en 23). Hay 29 pruebas nuevas:
+  - `sesion.test.js` (34; antes 15): la secuencia del informe con un mismo JWT
+    (`200, 401 ×7`), cada acción por separado, promoción, primer vínculo que no
+    revoca, motivo en el 401, tokens sin `gen` o con `gen` como cadena, la
+    generación en caché en los dos sentidos y la carrera de H2 con promesas
+    controladas (relectura, doble invalidación, `invalidarTodo`, otra cédula).
+  - `revocacion.test.js` (10, nuevo): invalidación después del COMMIT en los cuatro
+    productores (en la sincronización también tras un ROLLBACK), `gen` desde la fila
+    releída bajo bloqueo en el login con Google, `cuentaPublica`, ningún código de
+    `src/` escribe `sesion_generacion`, y trigger idéntico en esquema y migración.
+- **Pruebas de mutación:** con el `sesion.service.js` anterior fallan 5 de 34 (H2 y
+  token más nuevo que la caché); con el `sincronizacion.service.js` anterior fallan
+  los 2 tests de orden de la sincronización. No pasan en vacío.
+- `npm run test:rbac`, sobre la pila desechable: **367/367** (270 de matriz sobre 57
+  rutas y 97 de reglas; antes, 326). Las 41 nuevas, en `tests/e2e/revocacion.pg.mjs`:
+  - **Secuencia del informe por HTTP** contra el backend real, con un mismo JWT:
+    `activa:200 desactivada:401 reactivada:401 desvinculada:401 otro sub:401 rol
+    quitado:401 rol restaurado:401 rol cambiado:401 correo cambiado:401`. En cada
+    estado válido, un login nuevo sí entra. El rol NULL y los `sub` se fijaron por
+    SQL de superusuario, así que el trigger quedó probado también fuera del backend.
+    Además, tras los cambios en SQL, el login nuevo entró aunque la caché del
+    backend estuviera atrasada. Un cambio de cargo no revocó.
+  - **Atomicidad:** dentro de la transacción (`app_rw`), baja e incremento juntos;
+    otra conexión no ve ninguno antes del COMMIT; tras un ROLLBACK, ninguno. El
+    servicio real de desvinculación, con un CHECK temporal que hace fallar su
+    bitácora, da `23514` sin desvincular ni incrementar; el reintento hace las dos
+    cosas. `app_rw` no puede bajar ni fijar la generación. Un INSERT ignora el valor
+    que se le dé, y borrar y recrear la misma cédula da una generación nueva
+    (607 → 608).
+  - Las cuatro sesiones de `T` siguen vivas antes de los diferidos.
+- `npm run build` (frontend): correcto.
+- `npm run docs:rbac`: regenerada. Solo cambia el texto de las notas; ningún permiso.
+- **Base de desarrollo**, migrada con `db/migraciones/2026-10-27-sesion-generacion.sql`
+  dos veces: la primera numera 295 filas con 295 generaciones distintas; la segunda
+  no cambia nada. Backend y frontend reconstruidos sin `--profile dev`. Prueba de
+  humo: el login emite `gen`, el token entra (200) y un token sin `gen` recibe 401.
+
+### Hallazgos no buscados
+- **Riesgo de los diferidos de `test:rbac`:** desde H1, la sincronización revoca
+  sesiones. Se revisó el orden y no hace falta reordenar: la sincronización es la
+  última petición con un token de `T`. Se añadió una comprobación de que esas
+  sesiones siguen vivas justo antes. Hoy la sincronización aborta con el 500
+  conocido (correo duplicado), así que en la e2e no llega a revocar nada.
+- **Afirmaciones falsas corregidas:**
+  - El comentario de `sesion.service.js` decía que todos los productores invalidaban
+    «dentro de su propia transacción»: tres lo hacían después y la sincronización
+    dentro, que era justo lo incorrecto.
+  - El de `middleware/auth.js` decía que el filtrado del evaluador va por correo; va
+    por cédula.
+  - `docs/despliegue.md` y el generador de la matriz decían que desvincular no
+    revoca, y recomendaban esperar `JWT_EXPIRES` antes de reactivar.
+- **El login de desarrollo leía la cuenta sin bloqueo** y podía firmar un token justo
+  después de una baja. Ya no importa: el token nace con la generación leída y es
+  rechazado en su primera petición.
+- **Fallo intermitente reproducido en `auth.google.test.js`:** anterior a esta
+  tarea, causado por el patrón `abc` frente al UUID aleatorio. El fallo observado
+  en `auth.rutas.test.js` no se reprodujo en 45 corridas; un timeout en frío sigue
+  siendo una hipótesis, no una causa confirmada.
+- **PowerShell 5.1 y migraciones:** redirigir un `.sql` con `Get-Content |` a `psql`
+  lo recodifica y estropea las tildes. El README de migraciones usa
+  `docker compose cp` + `psql -f`.
+
+### Revisión independiente (Codex, 2026-10-28)
+Informe en `docs/revisiones/2026-10-28-sesiones.md`, sobre esta copia de trabajo.
+**3 hallazgos: 1 alto y 2 bajos.** Los tres se corrigieron antes del commit; el
+detalle está en el anexo del informe.
+
+| ID | Hallazgo | Veredicto | Corrección |
+|---|---|---|---|
+| S1 (alto) | `app_rw` creaba `pg_temp.seq_sesion_generacion`, le hacía `setval` a una generación vieja y el trigger la usaba: un JWT revocado revivía (`200 → 401 → 200`) | **Confirmado**, ejecutándolo: con la función anterior la e2e nueva obtiene exactamente `200,401,200` | Secuencia calificada y como `regclass` en las dos ramas y en el DEFAULT; `search_path` fijo con `pg_temp` explícito y al final; DDL calificado; `REVOKE TEMPORARY` en `schema.sql` y en la migración nueva `2026-10-28-revocar-temporary.sql` |
+| S2 (bajo) | Un `null` cacheado rechazaba hasta el TTL una sesión nueva de una cuenta creada o recreada después | **Confirmado** | Con un JWT que trae generación entera y un `null` en caché, se relee. Se invalida también tras las altas (sincronización y alta manual) |
+| S3 (bajo) | El aviso distinguía revocación de caducidad y revelaba que hubo un cambio sobre la cuenta | **Confirmado** | Un único mensaje en el backend y el frontend; sin `detalle.motivo` |
+
+**Verificación de las correcciones.**
+- **S1 contra PostgreSQL real** (`revocacion.pg.mjs`, 12 comprobaciones nuevas):
+  - Catálogo: la función tiene `search_path=pg_catalog, public, pg_temp`, y la
+    secuencia calificada en las dos ramas; el DEFAULT depende de la secuencia
+    pública (`pg_depend`); ni `app_rw` ni `analytics_ro` tienen `TEMPORARY`.
+  - **Barrera 1:** `CREATE TEMP SEQUENCE` como `app_rw` falla con `42501`.
+  - **Barrera 2**, probada por separado: se concede `TEMPORARY` a `app_rw` solo
+    durante la prueba y se reproduce la secuencia SQL exacta del informe en una
+    conexión `app_rw`. La generación no retrocede (610 → 611 → 612), un INSERT
+    tampoco usa la secuencia temporal (que queda sin consumir), y el JWT original,
+    comprobado con `requireAuth` y `sesion.service` reales, da `200,401,401`.
+- **Mutación de S1:** con la función anterior en `schema.sql` (nombre sin esquema y
+  sin `search_path`), `test:rbac` da 375/380 y la prueba obtiene `200,401,200`. Esa
+  corrida destapó que el chequeo del INSERT pasaba con el mutante (611 > 610): se
+  endureció a «mayor que todas las generaciones vistas» y se volvió a ejecutar.
+- **S2:** `null cacheado → fila creada → JWT nuevo → acceso`, el token viejo de la
+  cuenta recreada sigue rechazado, y un token sin `gen` no fuerza la relectura.
+  Con la condición anterior, la primera falla. Invalidación tras las altas, en
+  `revocacion.test.js`.
+- **S3:** revocada, caducada y con firma ajena dan el mismo mensaje y `detalle`
+  nulo (unitaria y e2e por HTTP).
+- **Migraciones en la base de desarrollo**, cada una dos veces: la de 2026-10-27
+  (versión corregida) deja `search_path` fijado y la secuencia calificada sin
+  renumerar (295 filas, máximo 295, igual antes y después). La de 2026-10-28 deja
+  a `app_rw` y `analytics_ro` sin `TEMPORARY`. Con eso, la base de desarrollo, que
+  había aplicado la versión vulnerable, queda corregida.
+- **Sin `TEMPORARY` todo sigue funcionando:** en la e2e, entrenar y clasificar
+  (analítica como `analytics_ro`) pasan sin 5xx. En desarrollo, bitácora,
+  colaboradores y tendencias responden 200.
+
+**Qué quedó pendiente.** Las decisiones que el informe deja abiertas y que no forman
+parte de esta corrección:
+- retirar un dominio no revoca sesiones;
+- una suspensión en Google no se consulta;
+- cambios hechos en psql tienen la ventana del TTL;
+- una sola réplica;
+- una petición ya en curso puede autorizarse con la lectura de antes de una
+  segunda invalidación (no se garantiza linealizabilidad).
+
+H3, H6 y H7 de la revisión del 2026-10-21 siguen pendientes.
+
+**Hallazgo no buscado:** en Git Bash, `docker compose exec ... -f /tmp/m.sql`
+falla porque MSYS convierte `/tmp/...` en una ruta de Windows. Hace falta
+`MSYS_NO_PATHCONV=1`. En PowerShell, como indica el README de migraciones, no
+pasa.

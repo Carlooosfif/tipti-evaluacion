@@ -17,17 +17,18 @@ jest.mock('../src/repositories/colaboradores.repo', () => ({
 const jwt = require('jsonwebtoken');
 const repo = require('../src/repositories/colaboradores.repo');
 const sesion = require('../src/services/sesion.service');
-const { requireAuth } = require('../src/middleware/auth');
+const { requireAuth, SESION_NO_VALIDA } = require('../src/middleware/auth');
 const { requireRole } = require('../src/middleware/rbac');
 const { JWT_SECRET } = require('../src/config/env');
 
 const CEDULA = '1710001659';
 const activa = (rol = 'administrador') => ({
-  cedula: CEDULA, correo: 'alguien@tipti.market', nombre_completo: 'Alguien', rol, activo_app: true });
+  cedula: CEDULA, correo: 'alguien@tipti.market', nombre_completo: 'Alguien', rol, activo_app: true,
+  sesion_generacion: 1 });
 
 // Token emitido CUANDO la cuenta era administradora y estaba activa.
 const tokenAdmin = jwt.sign(
-  { cedula: CEDULA, correo: 'alguien@tipti.market', nombre: 'Alguien', rol: 'administrador' },
+  { cedula: CEDULA, correo: 'alguien@tipti.market', nombre: 'Alguien', rol: 'administrador', gen: 1 },
   JWT_SECRET, { expiresIn: '8h' });
 
 function peticion(token = tokenAdmin) {
@@ -168,7 +169,7 @@ describe('token ausente o inválido', () => {
   });
 
   test('firma inválida -> 401 sin tocar la base', async () => {
-    const falso = jwt.sign({ cedula: CEDULA, rol: 'administrador' }, 'otro-secreto');
+    const falso = jwt.sign({ cedula: CEDULA, rol: 'administrador', gen: 1 }, 'otro-secreto');
     const { err } = await autenticar(falso);
     expect(err.status).toBe(401);
     expect(repo.estadoAutorizacion).not.toHaveBeenCalled();
@@ -179,5 +180,275 @@ describe('token ausente o inválido', () => {
     const { req, err } = await autenticar();
     expect(err).toBeTruthy();
     expect(req.user).toBeUndefined();
+  });
+});
+
+// ============================================================================
+// H1 (revisión 2026-10-21) — GENERACIÓN DE SESIÓN: revocar es para siempre.
+//
+// La regla real la aplica el trigger trg_colaboradores_revocar_sesiones en
+// PostgreSQL, y la prueba decisiva va contra la base real
+// (tests/e2e/revocacion.pg.mjs, en npm run test:rbac). Aquí el repositorio
+// simulado aplica la MISMA regla para ejercitar el middleware y la caché
+// reales en cada transición del informe.
+// ============================================================================
+describe('H1 — la secuencia del informe, con UN mismo JWT', () => {
+  let fila;
+  let secuencia;
+  // Réplica de fn_revocar_sesiones (db/schema.sql), para el repositorio simulado.
+  function cambiar(cambios) {
+    const antes = fila;
+    fila = { ...fila, ...cambios };
+    if ((antes.activo_app && !fila.activo_app) || fila.rol !== antes.rol
+        || fila.correo !== antes.correo
+        || (antes.google_sub != null && fila.google_sub !== antes.google_sub)) {
+      secuencia += 1;
+      fila.sesion_generacion = secuencia;
+    }
+    sesion.invalidar(CEDULA);   // lo que hace cada productor tras su COMMIT
+  }
+  const tokenDe = (gen) => jwt.sign({ cedula: CEDULA, rol: 'evaluador', gen }, JWT_SECRET, { expiresIn: '1h' });
+  // Un token recién emitido funciona: el rechazo del viejo no es trivial.
+  const loginNuevoEntra = async () => (await autenticar(tokenDe(fila.sesion_generacion))).err === null;
+
+  beforeEach(() => {
+    secuencia = 7;
+    fila = { cedula: CEDULA, correo: 'alguien@tipti.market', nombre_completo: 'Alguien',
+             rol: 'evaluador', activo_app: true, google_sub: 'sub-A', sesion_generacion: 7 };
+    repo.estadoAutorizacion.mockImplementation(async () => ({ ...fila }));
+  });
+
+  test('rechazado desde la primera acción sensible y no revive nunca', async () => {
+    const original = tokenDe(7);
+    const resultados = [];
+    const paso = async (nombre, cambios) => {
+      if (cambios) cambiar(cambios);
+      const { err } = await autenticar(original);
+      resultados.push([nombre, err ? err.status : 200]);
+    };
+
+    await paso('activa');
+    await paso('desactivada', { activo_app: false });
+    await paso('reactivada', { activo_app: true });
+    expect(await loginNuevoEntra()).toBe(true);
+    await paso('desvinculada', { google_sub: null });
+    await paso('otro sub', { google_sub: 'sub-B' });
+    expect(await loginNuevoEntra()).toBe(true);
+    await paso('rol quitado', { rol: null });
+    await paso('rol restaurado', { rol: 'evaluador' });
+    expect(await loginNuevoEntra()).toBe(true);
+    await paso('correo cambiado', { correo: 'otro@tipti.market' });
+    expect(await loginNuevoEntra()).toBe(true);
+
+    expect(resultados).toEqual([
+      ['activa', 200], ['desactivada', 401], ['reactivada', 401], ['desvinculada', 401],
+      ['otro sub', 401], ['rol quitado', 401], ['rol restaurado', 401], ['correo cambiado', 401]]);
+  });
+
+  test.each([
+    ['desactivar', { activo_app: false }],
+    ['desvincular', { google_sub: null }],
+    ['degradar el rol', { rol: 'lectura' }],
+    ['quitar el rol', { rol: null }],
+    ['cambiar el correo', { correo: 'otro@tipti.market' }],
+  ])('%s, por sí solo, revoca un token que estaba en regla', async (_n, cambios) => {
+    const vigente = tokenDe(7);
+    expect((await autenticar(vigente)).err).toBeNull();
+    cambiar(cambios);
+    expect((await autenticar(vigente)).err.status).toBe(401);
+  });
+
+  test('promover el rol también revoca: el ascenso no se le concede al token anterior', async () => {
+    const vigente = tokenDe(7);
+    cambiar({ rol: 'administrador' });
+    expect((await autenticar(vigente)).err.status).toBe(401);
+  });
+
+  test('lo que no decide acceso no revoca: el primer vínculo con Google', async () => {
+    fila.google_sub = null;
+    const vigente = tokenDe(7);
+    cambiar({ google_sub: 'sub-nuevo' });
+    expect((await autenticar(vigente)).err).toBeNull();
+  });
+
+  test('S3 — revocada, caducada o con firma ajena: el MISMO mensaje y sin detalle', async () => {
+    const vigente = tokenDe(7);
+    cambiar({ activo_app: false });
+    const revocada = (await autenticar(vigente)).err;
+    const caducada = (await autenticar(jwt.sign({ cedula: CEDULA, gen: 8, exp: 1 }, JWT_SECRET))).err;
+    const ajena = (await autenticar(jwt.sign({ cedula: CEDULA, gen: 8 }, 'otro-secreto'))).err;
+    for (const err of [revocada, caducada, ajena]) {
+      expect(err.status).toBe(401);
+      expect(err.message).toBe(SESION_NO_VALIDA);
+      expect(err.detalle).toBeNull();
+    }
+  });
+});
+
+// ============================================================================
+// S2 (revisión 2026-10-28) — la caché también guarda la AUSENCIA de una
+// cuenta (`null`). Si después la cuenta se crea o se recrea, un token con
+// generación —que solo puede haber salido de esa fila— relee en vez de
+// rechazarse hasta que caduque el TTL.
+// ============================================================================
+describe('S2 — un null cacheado no rechaza una sesión nueva', () => {
+  test('null cacheado -> fila creada -> JWT nuevo -> acceso', async () => {
+    repo.estadoAutorizacion.mockResolvedValueOnce(null);
+    expect((await autenticar(jwt.sign({ cedula: CEDULA, gen: 1 }, JWT_SECRET))).err.status).toBe(401);
+    repo.estadoAutorizacion.mockResolvedValueOnce({ ...activa(), sesion_generacion: 2 });
+    const { err, req } = await autenticar(jwt.sign({ cedula: CEDULA, gen: 2 }, JWT_SECRET));
+    expect(err).toBeNull();
+    expect(req.user.cedula).toBe(CEDULA);
+    expect(repo.estadoAutorizacion).toHaveBeenCalledTimes(2);
+  });
+
+  test('el token viejo de la cuenta recreada sigue rechazado (la generación es otra)', async () => {
+    repo.estadoAutorizacion.mockResolvedValue({ ...activa(), sesion_generacion: 2 });
+    expect((await autenticar(jwt.sign({ cedula: CEDULA, gen: 1 }, JWT_SECRET))).err.status).toBe(401);
+  });
+
+  test('un token SIN generación no fuerza la relectura de un null cacheado', async () => {
+    repo.estadoAutorizacion.mockResolvedValue(null);
+    const sinGen = jwt.sign({ cedula: CEDULA }, JWT_SECRET);
+    await autenticar(sinGen);
+    await autenticar(sinGen);
+    expect(repo.estadoAutorizacion).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('H1 — tokens sin generación', () => {
+  const sinGen = () => jwt.sign({ cedula: CEDULA, rol: 'administrador' }, JWT_SECRET, { expiresIn: '1h' });
+
+  test('un token emitido antes de la regla (sin `gen`) -> 401', async () => {
+    repo.estadoAutorizacion.mockResolvedValue(activa());
+    expect((await autenticar(sinGen())).err.status).toBe(401);
+  });
+
+  test('ni aunque a la fila también le faltara (undefined === undefined no autoriza)', async () => {
+    const { sesion_generacion: _g, ...sinGeneracion } = activa();
+    repo.estadoAutorizacion.mockResolvedValue(sinGeneracion);
+    expect((await autenticar(sinGen())).err.status).toBe(401);
+  });
+
+  test('`gen` como cadena tampoco vale (comparación estricta)', async () => {
+    repo.estadoAutorizacion.mockResolvedValue(activa());
+    const raro = jwt.sign({ cedula: CEDULA, rol: 'administrador', gen: '1' }, JWT_SECRET, { expiresIn: '1h' });
+    expect((await autenticar(raro)).err.status).toBe(401);
+  });
+});
+
+describe('H1 — la generación en caché', () => {
+  const conGen = (gen) => jwt.sign({ cedula: CEDULA, rol: 'administrador', gen }, JWT_SECRET);
+
+  test('un token de generación VIEJA se rechaza aunque la entrada esté en caché', async () => {
+    repo.estadoAutorizacion.mockResolvedValue({ ...activa(), sesion_generacion: 5 });
+    expect((await autenticar(conGen(5))).err).toBeNull();        // cachea la generación 5
+    expect((await autenticar(conGen(4))).err.status).toBe(401);
+    expect(repo.estadoAutorizacion).toHaveBeenCalledTimes(1);    // sin ir a la base
+  });
+
+  test('un token MÁS NUEVO que la caché la relee en vez de rechazarse', async () => {
+    // Un cambio hecho en psql incrementa la generación sin invalidar la caché.
+    // Quien vuelve a entrar trae una generación que salió de la base: la que
+    // está atrasada es la caché.
+    repo.estadoAutorizacion.mockResolvedValueOnce({ ...activa(), sesion_generacion: 5 });
+    expect((await autenticar(conGen(5))).err).toBeNull();
+    repo.estadoAutorizacion.mockResolvedValueOnce({ ...activa(), sesion_generacion: 6 });
+    expect((await autenticar(conGen(6))).err).toBeNull();
+    expect(repo.estadoAutorizacion).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ============================================================================
+// H2 (revisión 2026-10-21) — una lectura EN CURSO al invalidar no repuebla la
+// caché. Se reproduce con una promesa controlada, como en el informe.
+// ============================================================================
+describe('H2 — invalidar durante una lectura pendiente', () => {
+  function pendiente() {
+    let resolver;
+    const promesa = new Promise((r) => { resolver = r; });
+    return { promesa, resolver };
+  }
+  const esperarTurno = () => new Promise((r) => setImmediate(r));
+
+  test('la secuencia del informe: la lectura vieja no repuebla y la petición en curso relee', async () => {
+    let enBase = activa();
+    const vieja = pendiente();
+    repo.estadoAutorizacion
+      .mockImplementationOnce(() => vieja.promesa)             // lectura antigua
+      .mockImplementation(async () => ({ ...enBase }));        // las siguientes
+
+    const enCurso = autenticar();                               // 1. empieza la lectura
+    await esperarTurno();
+    enBase = { ...activa(), activo_app: false, sesion_generacion: 2 };  // 2. UPDATE + COMMIT
+    sesion.invalidar(CEDULA);                                   // 3. invalidar
+    vieja.resolver(activa());                                   // 4. termina la lectura vieja
+
+    // La petición en curso NO se autoriza con la lectura vieja: relee.
+    expect((await enCurso).err.status).toBe(401);
+    expect(repo.estadoAutorizacion).toHaveBeenCalledTimes(2);
+    // 5. Y la siguiente tampoco la encuentra en caché como activa.
+    // (Informe: {"dbActivo":false,"cacheActivo":true,"acceso":200}.)
+    expect((await autenticar()).err.status).toBe(401);
+  });
+
+  test('la relectura sí puebla la caché si nada cambió mientras tanto', async () => {
+    const vieja = pendiente();
+    repo.estadoAutorizacion
+      .mockImplementationOnce(() => vieja.promesa)
+      .mockResolvedValue(activa());
+    const enCurso = autenticar();
+    await esperarTurno();
+    sesion.invalidar(CEDULA);
+    vieja.resolver(activa());
+    expect((await enCurso).err).toBeNull();
+    await autenticar();
+    expect(repo.estadoAutorizacion).toHaveBeenCalledTimes(2);   // la tercera salió de la caché
+  });
+
+  test('si vuelve a invalidarse durante la relectura, se usa pero no se cachea', async () => {
+    const primera = pendiente();
+    const segunda = pendiente();
+    repo.estadoAutorizacion
+      .mockImplementationOnce(() => primera.promesa)
+      .mockImplementationOnce(() => segunda.promesa)
+      .mockResolvedValue({ ...activa(), activo_app: false });
+    const enCurso = autenticar();
+    await esperarTurno();
+    sesion.invalidar(CEDULA);
+    primera.resolver(activa());
+    await esperarTurno();
+    sesion.invalidar(CEDULA);
+    segunda.resolver(activa());
+    // La relectura empezó tras el primer invalidar (y su COMMIT): es válida
+    // para esta petición, pero no queda en caché.
+    expect((await enCurso).err).toBeNull();
+    expect((await autenticar()).err.status).toBe(401);
+    expect(repo.estadoAutorizacion).toHaveBeenCalledTimes(3);
+  });
+
+  test('invalidarTodo también descarta las lecturas en curso', async () => {
+    const vieja = pendiente();
+    repo.estadoAutorizacion
+      .mockImplementationOnce(() => vieja.promesa)
+      .mockResolvedValue({ ...activa(), rol: 'lectura' });
+    const enCurso = autenticar();
+    await esperarTurno();
+    sesion.invalidarTodo();
+    vieja.resolver(activa('administrador'));
+    expect((await enCurso).req.user.rol).toBe('lectura');
+    expect((await autenticar()).req.user.rol).toBe('lectura');
+  });
+
+  test('invalidar OTRA cédula no descarta la lectura en curso', async () => {
+    const vieja = pendiente();
+    repo.estadoAutorizacion.mockImplementationOnce(() => vieja.promesa);
+    const enCurso = autenticar();
+    await esperarTurno();
+    sesion.invalidar('OTRA-CEDULA');
+    vieja.resolver(activa());
+    expect((await enCurso).err).toBeNull();
+    await autenticar();
+    expect(repo.estadoAutorizacion).toHaveBeenCalledTimes(1);
   });
 });

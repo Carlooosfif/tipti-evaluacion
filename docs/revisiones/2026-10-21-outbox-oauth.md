@@ -235,8 +235,8 @@ Fecha: 2026-10-21. Alcance: **H4 y H5**. El resto queda pendiente, cada uno como
 
 | ID | Severidad | Estado | Corrección | Prueba que lo cubre |
 |---|---|---|---|---|
-| H1 | Alto | **Pendiente, tarea propia** | — | — |
-| H2 | Alto | **Pendiente, tarea propia** | — | — |
+| H1 | Alto | **Confirmado y corregido** (2026-10-28, ver «Anexo 2») | Generación de sesión por cuenta en el JWT, incrementada por un trigger en la misma sentencia que el cambio | `sesion.test.js`, `revocacion.test.js` y e2e con PostgreSQL real (`revocacion.pg.mjs`) |
+| H2 | Alto | **Confirmado y corregido** (2026-10-28, ver «Anexo 2») | Versión por cédula en la caché; la lectura vieja no repuebla y se relee; invalidación tras el COMMIT en todos los productores | `sesion.test.js` (promesa controlada) y `revocacion.test.js` |
 | H3 | Alto | **Pendiente, tarea propia** | — | — |
 | H4 | Medio | **Confirmado y corregido** | Vínculo y auditoría en una transacción, sobre la fila bloqueada y releída; solo se audita si esta operación creó el vínculo; sesión tras el COMMIT | e2e con PostgreSQL real (`vinculo.pg.mjs`) y `auth.google.test.js` |
 | H5 | Medio | **Confirmado y corregido** | Logs con código normalizado e id de petición; `ultimo_error` del outbox con código SMTP normalizado | `auth.certificados.test.js` (criptografía real), `auth.google.test.js` y `outbox.test.js` |
@@ -298,3 +298,74 @@ Fecha: 2026-10-21. Alcance: **H4 y H5**. El resto queda pendiente, cada uno como
   - el log de un fallo al registrar el éxito lleva el SQLSTATE, no el texto (que citaba la fila).
 
 **Fuera de alcance.** El modo consola de `correo.service.js` sigue imprimiendo destinatario y asunto. Solo existe fuera de producción, porque la validación de arranque exige `SMTP_HOST`. El manejador global de errores (`middleware/error.js`) sigue registrando el error completo de un 500 inesperado. La bitácora conserva destinatario y asunto de cada correo como auditoría con acceso de administrador, tal como describe la revisión. Ninguno de estos tres casos formaba parte del encargo.
+
+---
+
+## Anexo 2 — Corrección de H1 y H2 (revocación de sesiones)
+
+Fecha: 2026-10-28. Alcance: **H1 y H2**. Siguen pendientes H3, H6 y H7. **Sin commit.**
+
+> **Revisión independiente posterior** (`docs/revisiones/2026-10-28-sesiones.md`): encontró que `app_rw` podía eludir la secuencia con una secuencia temporal y resucitar un JWT (S1, alto), además de dos hallazgos bajos (S2, caché negativa; S3, aviso que revelaba la causa). Los tres se corrigieron antes del commit; detalle en el anexo de ese informe. **H1 queda cerrado con esa corrección**, no antes. Las cifras de abajo son las de la primera entrega. Las finales son `npm test` 712/712 y `test:rbac` 380/380.
+
+### H1 — Desvincular no invalidaba el JWT y restaurar el acceso resucitaba sesiones
+
+**Veredicto: confirmado.** Se reprodujo la causa leyendo el código: `emitirSesion` firmaba `{correo, nombre, rol, cedula}` sin ninguna versión (`auth.service.js:103-112` de HEAD), y `requireAuth` solo comprobaba `activo_app` y `rol` (`middleware/auth.js:45`). Con eso, la secuencia de la revisión es la esperada.
+
+**Corrección.**
+- **Generación de sesión por cuenta.** `colaboradores.sesion_generacion INTEGER NOT NULL`, tomada de una secuencia global `seq_sesion_generacion` (`AS integer`). Viaja en el JWT como claim `gen`, y `requireAuth` exige un entero igual al vigente. Un token sin `gen` da 401.
+- **El incremento lo hace la base**, con el trigger `trg_colaboradores_revocar_sesiones` (`BEFORE INSERT OR UPDATE`, `db/schema.sql`), en la misma sentencia que el cambio. Revoca:
+  - la baja (`activo_app` TRUE→FALSE);
+  - cualquier cambio de rol, también ascender o quitarlo;
+  - el cambio de correo;
+  - el cambio de `google_sub` cuando ya tenía valor (desvincular).
+
+  Reactivar y el primer vínculo NULL→sub no incrementan. Cualquier otro UPDATE conserva el valor: ningún código puede bajarlo ni fijarlo. Así quedan cubiertos los nueve caminos de escritura (gestión de usuarios y de administradores, sincronización con sus tres ramas, desvinculación, altas) y también un `UPDATE` en psql.
+- **No se usó `DEFAULT 0`**, como proponía el primer diseño: borrar y recrear la misma cédula habría vuelto a 0 y revivido el token (fila «borrar y recrear» de la tabla de sesiones). Con la secuencia, una generación nunca se reutiliza.
+- **El token nace con la generación de la fila con la que se decidió el acceso**: la releída bajo `FOR UPDATE` en el login con Google, y la leída en el login de desarrollo.
+
+**Tabla «Sesiones: otros casos», después de la corrección.**
+
+| Cambio | JWT vigente anterior |
+|---|---|
+| Desactivar | 401, y no revive |
+| Reactivar antes de `exp` | Sigue en 401 |
+| Desvincular Google | 401 |
+| Vincular otro sub a la misma cédula | Sigue en 401 |
+| Quitar el rol y restaurarlo | 401 en los dos pasos |
+| Degradar o promover el rol | 401 (ascender también revoca) |
+| Cambiar el correo | 401 |
+| Retirar un dominio permitido | **Sin cambios:** conserva la sesión (decisión documentada) |
+| Suspender la cuenta en Google | **Sin cambios:** no se consulta Google en cada petición |
+| Borrar la fila y recrear la misma cédula | 401: la generación nueva es otra |
+| Cambio hecho en psql | 401 en cuanto caduca la entrada de caché (≤ 15 s); no revive |
+
+### H2 — Invalidar la caché no cancelaba las lecturas en curso
+
+**Veredicto: confirmado.**
+- `estadoActual()` hacía `cache.set` tras el `await` sin comprobar si hubo una invalidación (`sesion.service.js:59-60` de HEAD).
+- La sincronización invalidaba dentro de su `db.tx`, antes del COMMIT (`sincronizacion.service.js:106`, `:130`, `:170` de HEAD).
+- Los otros tres productores ya invalidaban después del COMMIT.
+
+**Corrección.**
+- `sesion.service.js` lleva una **versión por cédula** (más una época para `invalidarTodo`). Si cambió mientras se leía, el resultado no se cachea y se relee una vez. Esa relectura empezó después de un `invalidar()`, que ocurre tras el COMMIT, así que ya ve el cambio. Si vuelve a cambiar durante la relectura, se usa su resultado sin cachearlo.
+- La caché guarda la generación:
+  - un token de generación más vieja se rechaza aunque la entrada esté cacheada;
+  - uno más nueva fuerza una relectura (la caché va atrasada, por ejemplo tras un cambio en psql).
+- La sincronización acumula las cédulas tocadas y las invalida en un `finally`, cuando la transacción ya terminó.
+
+### Pruebas
+
+- **Unitarias** (`npm test`: 706/706 en 24 suites):
+  - `sesion.test.js` reproduce la secuencia de esta revisión con un mismo JWT: `200, 401, 401, 401, 401, 401, 401, 401`, con un control de login nuevo en cada estado válido.
+  - También reproduce la carrera de H2 con una promesa controlada. El resultado de la revisión era `{"dbActivo":false,"cacheActivo":true,"acceso":200}`; ahora la petición en curso y la siguiente reciben 401.
+  - `revocacion.test.js` comprueba el orden COMMIT → invalidar en los cuatro productores.
+  - Con el `sesion.service.js` anterior fallan 5 de las 34 de sesión; con el `sincronizacion.service.js` anterior, las 2 de orden de la sincronización.
+- **PostgreSQL real y backend real** (`tests/e2e/revocacion.pg.mjs`, dentro de `npm run test:rbac`: 367/367):
+  - La secuencia por HTTP: `activa:200 desactivada:401 reactivada:401 desvinculada:401 otro sub:401 rol quitado:401 rol restaurado:401 rol cambiado:401 correo cambiado:401`.
+  - Atomicidad: otra conexión no ve ni el cambio ni el incremento antes del COMMIT, y un ROLLBACK deshace los dos. El servicio de desvinculación, con un fallo inyectado en su bitácora, ni desvincula ni incrementa. `app_rw` no puede tocar la generación. Recrear la cédula da una generación nueva.
+
+### Fuera de alcance
+
+- Varias réplicas del backend: la caché sigue en la memoria del proceso.
+- Revocar al retirar un dominio.
+- Un endpoint de «cerrar todas mis sesiones»: requería un permiso nuevo. Desactivar y reactivar la cuenta ya revoca al instante.
