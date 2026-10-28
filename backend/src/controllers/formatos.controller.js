@@ -1,5 +1,6 @@
 const configRepo = require('../repositories/config.repo');
 const { AppError } = require('../middleware/error');
+const { validarCatalogo } = require('../utils/catalogoCompetencias.util');
 
 const CODIGO_VALIDO = /^[A-Z0-9-]{2,10}$/;
 
@@ -122,20 +123,30 @@ module.exports = {
       res.json(agrupado);
     } catch (e) { next(e); }
   },
+  // Reemplazo completo, de todo o nada. La regla está en
+  // utils/catalogoCompetencias.util.js: textos recortados, y 400 con el campo
+  // exacto (índice, campo, ítem) para vacío, duplicado sin distinguir
+  // mayúsculas o nombre de más de 80 caracteres. La base impone lo mismo; si
+  // aun así rechazara la escritura (p. ej. una carrera con otro guardado), se
+  // traduce a 400, nunca a un 500.
   editarCompetencias: async (req, res, next) => {
     try {
-      const { competencias } = req.body;
-      if (!Array.isArray(competencias) || !competencias.length) {
-        throw new AppError(400, 'Debe enviar el arreglo de competencias');
-      }
-      for (const c of competencias) {
-        if (!c.competencia || !Array.isArray(c.items) || !c.items.length) {
-          throw new AppError(400, 'Cada competencia requiere un nombre y al menos un ítem');
+      const { catalogo, error } = validarCatalogo(req.body?.competencias);
+      if (error) throw new AppError(400, error.mensaje, error.detalle);
+      let ok;
+      try {
+        ok = await configRepo.reemplazarCompetencias(req.params.codigo, catalogo, req.user.correo);
+      } catch (e) {
+        // 22021: texto que PostgreSQL no puede almacenar (p. ej. NUL); el
+        // validador ya lo rechaza, esto es la red de seguridad (C3).
+        if (['23505', '23514', '22001', '22021'].includes(e.code)) {
+          throw new AppError(400, 'La base rechazó el catálogo: revisa que no haya nombres repetidos, ' +
+            'vacíos o demasiado largos', { motivo: 'rechazo_base', codigo: e.code });
         }
+        throw e;
       }
-      const ok = await configRepo.reemplazarCompetencias(req.params.codigo, competencias, req.user.correo);
       if (!ok) throw new AppError(404, `Formato ${req.params.codigo} no existe`);
-      res.json({ formato: req.params.codigo, competencias });
+      res.json({ formato: req.params.codigo, competencias: catalogo });
     } catch (e) { next(e); }
   },
 };

@@ -47,7 +47,7 @@ docker compose build backend frontend && docker compose --profile dev up -d
 docker compose --profile dev down -v && docker compose --profile dev up --build
 
 # Verificación obligatoria antes de cerrar cualquier tarea
-npm test          # backend  (790/790 al momento de escribir esto)
+npm test          # backend  (811/811 al momento de escribir esto)
 npm run build     # frontend
 
 # Si cambias permisos o rutas
@@ -254,6 +254,16 @@ y contradecía al enrutador, y la anterior a esta incluía al superadmin.
 - Nadie puede ser su propio evaluador.
 - La sección de "comportamientos" fue eliminada y consolidada en competencias,
   tras validarlo con el cliente.
+- **Una competencia se identifica por su nombre dentro del formato** (sin
+  distinguir mayúsculas ni espacios de los extremos): índice único y CHECK de no
+  vacío en la base, y la misma regla en `utils/catalogoCompetencias.util.js`
+  (400 con índice y campo) y en su espejo `frontend/src/competencias.js`. Un
+  catálogo vacío no se permite. Activar un período copia el catálogo solo a las
+  evaluaciones creadas en esa activación, sin `ON CONFLICT`: reactivar no altera
+  las evaluaciones en curso.
+- **En pantallas largas, el resultado de guardar se avisa junto al botón**
+  (`role="alert"`), no en el aviso general de arriba de la página: el usuario no
+  lo veía (bug del catálogo de competencias, 2026-10-29).
 
 ## Componente analítico
 
@@ -291,6 +301,20 @@ analíticos para decisiones humanas.
   Resuelto como | Por qué), Alternativas descartadas, Contrapartidas,
   Verificación (cifras reales) y Hallazgos no buscados. Commit '(este)'. Si hubo
   revisión independiente, incluye sus veredictos y qué quedó pendiente.
+- **Revisión independiente obligatoria antes del commit.** Al terminar una
+  tarea verificada (tests en verde), ejecuta `scripts/revisar-con-codex.ps1`
+  con el tema y un foco que liste QUÉ revisar, nunca qué concluir. Lee el
+  informe completo. Corrige los hallazgos de la tarea y ejecuta una segunda
+  pasada de Codex que solo verifique las correcciones. Máximo 2 rondas. Si tras
+  la segunda quedan hallazgos altos o críticos, o uno exige una decisión de
+  diseño, detente y preséntamelos. No modifiques la plantilla de revisión
+  (`docs/revisiones/PLANTILLA-REVISION.md`). No hagas commit hasta que yo lo
+  apruebe. En el resumen final incluye la tabla hallazgo → veredicto →
+  corrección → test.
+  Codex CLI no tiene Docker ni PostgreSQL. Si la tarea toca `db/schema.sql`,
+  migraciones, triggers o transacciones, después de las rondas automáticas
+  detente y pídeme una verificación manual en la app de Codex sobre los
+  hallazgos de base de datos; indícame qué debe reproducir.
 - Interfaz y mensajes al usuario **en español**.
 
 ## Estado actual

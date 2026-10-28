@@ -209,19 +209,51 @@ CREATE TABLE escalas_cumplimiento (
 );
 
 -- 1.4 Catálogo de competencias organizacionales e ítems, por formato
+-- Una competencia se identifica por su NOMBRE dentro del formato: así la lee
+-- el editor (agrupa por nombre) y así la copia la activación de un período a
+-- detalle_competencias, cuya unicidad es (evaluacion_id, competencia,
+-- orden_item). Antes la tabla solo impedía repetir el ORDEN: dos competencias
+-- con el mismo nombre se guardaban, el editor las mostraba fundidas en una y
+-- la activación perdía en silencio los ítems de la segunda. Ahora es
+-- imposible: único por nombre sin distinguir mayúsculas ni espacios de los
+-- extremos, y ni nombres ni ítems vacíos (ver el editor en
+-- formatos.controller.js, que da el error con el campo exacto antes de llegar
+-- aquí).
+--
+-- «Blanco» tiene UNA definición, explícita (revisión 2026-10-28-competencias,
+-- C1): btrim() a secas solo quita el espacio ordinario, y String.trim() de
+-- JavaScript quita además tabulaciones, saltos de línea, NBSP y el resto de
+-- espacios Unicode. Con dos definiciones, un nombre de solo tabuladores pasaba
+-- el CHECK, y dos nombres que solo difieren en un NBSP pasaban el índice.
+-- Esta lista es la de String.trim(); el backend
+-- (utils/catalogoCompetencias.util.js) y el frontend (competencias.js) usan
+-- la misma, y un test comprueba que las tres coinciden.
+CREATE OR REPLACE FUNCTION public.recortar_blancos(texto text) RETURNS text
+    LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+    SET search_path = pg_catalog, public, pg_temp
+AS $$
+    SELECT pg_catalog.btrim(texto, E' \t\n\u000B\f\r                 　﻿')
+$$;
+
 CREATE TABLE catalogo_competencias (
     id          SERIAL PRIMARY KEY,
     formato_id  INT NOT NULL REFERENCES formatos(id),
     orden       INT NOT NULL,
-    competencia VARCHAR(80) NOT NULL,
+    competencia VARCHAR(80) NOT NULL
+                CONSTRAINT catalogo_competencias_nombre_no_vacio
+                CHECK (public.recortar_blancos(competencia) <> ''),
     UNIQUE (formato_id, orden)
 );
+CREATE UNIQUE INDEX ux_catalogo_competencias_nombre
+    ON catalogo_competencias (formato_id, lower(public.recortar_blancos(competencia)));
 
 CREATE TABLE catalogo_competencia_items (
     id             SERIAL PRIMARY KEY,
     competencia_id INT NOT NULL REFERENCES catalogo_competencias(id),
     orden          INT NOT NULL,
-    descripcion    TEXT NOT NULL,
+    descripcion    TEXT NOT NULL
+                   CONSTRAINT catalogo_competencia_items_no_vacio
+                   CHECK (public.recortar_blancos(descripcion) <> ''),
     UNIQUE (competencia_id, orden)
 );
 

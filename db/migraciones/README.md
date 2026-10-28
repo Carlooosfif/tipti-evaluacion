@@ -35,3 +35,4 @@ Después, reiniciar el backend si el código nuevo depende del cambio:
 | `2026-10-27-sesion-generacion.sql` | Generación de sesión por cuenta y trigger que la incrementa (revocación de JWT, H1/H2 de la revisión 2026-10-21), con nombres calificados y `search_path` fijo (S1 de la revisión 2026-10-28). Invalida todas las sesiones abiertas una vez. |
 | `2026-10-28-revocar-temporary.sql` | Quita `TEMPORARY` sobre la base a `PUBLIC`, `app_rw` y `analytics_ro` (S1 de la revisión 2026-10-28). |
 | `2026-10-28-outbox-destinatario.sql` | Outbox: cédula del destinatario, contexto, estado `cancelado` con motivo (H3 de la revisión 2026-10-21). Cancela las pendientes de «evaluación lista» y las sin cuenta. **Aplicar con el backend detenido.** |
+| `2026-10-29-catalogo-competencias.sql` | Catálogo de competencias: nombre único por formato (sin distinguir mayúsculas ni espacios) y nombres e ítems no vacíos. **Falla, sin cambiar nada,** si ya hay duplicados o vacíos, y dice cuáles. |

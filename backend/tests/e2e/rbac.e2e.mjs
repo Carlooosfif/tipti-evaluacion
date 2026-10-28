@@ -42,6 +42,7 @@ import { fileURLToPath } from 'node:url';
 import { probarVinculoAtomico } from './vinculo.pg.mjs';
 import { probarRevocacion } from './revocacion.pg.mjs';
 import { probarOutbox } from './outbox.pg.mjs';
+import { probarCompetencias } from './competencias.pg.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const RAIZ = path.resolve(AQUI, '..', '..', '..');
@@ -415,6 +416,9 @@ async function main() {
   // ---- H3/H7: outbox (destinatario vigente, cancelación, statement_timeout) -----
   // También sobre cuentas propias: no toca a ninguna de las de T.
   await probarOutbox({ ok, api, abortar, puertoDb: PUERTO_DB, T });
+
+  // ---- Catálogo de competencias (bug 2026-10-29): base, API, snapshot, migración --
+  await probarCompetencias({ ok, api, abortar, puertoDb: PUERTO_DB, T });
 
   // ---- 3. Diferidos: actúan sobre datos que la prueba ya no necesita ----------------
   // Desde H1 la sincronización REVOCA las sesiones de quien da de baja o cambia

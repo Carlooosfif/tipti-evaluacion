@@ -201,6 +201,17 @@ tr.clicable:hover { background: var(--naranja-suave); cursor: pointer; }
 .aviso.error { background: var(--rojo-suave); color: var(--rojo); border-color: transparent; }
 .aviso.ok    { background: var(--verde-suave); color: var(--verde); border-color: transparent; }
 
+/* Campo señalado por la validación (editor de competencias): borde y texto
+   rojos, y el motivo debajo. aria-invalid es lo que leen los lectores de
+   pantalla; el estilo cuelga de él para que no puedan divergir. */
+input[aria-invalid="true"] { border-color: var(--rojo); box-shadow: 0 0 0 2px var(--rojo-suave); }
+.campo-error { color: var(--rojo); font-size: 12px; margin: 2px 0 6px; }
+
+/* Agrupa los controles de un editor para bloquearlos todos a la vez mientras
+   se guarda (<fieldset disabled>); sin el marco que el navegador le pone. */
+.bloque-editable { border: 0; padding: 0; margin: 0; min-width: 0; }
+.bloque-editable:disabled { opacity: .6; }
+
 /* Sugerencias de búsqueda (Reportes: colaborador por nombre o cédula). Flotan
    sobre el contenido siguiente para no empujar el formulario al escribir. */
 .sugerencias {

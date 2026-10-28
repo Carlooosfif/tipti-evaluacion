@@ -103,9 +103,12 @@ module.exports = {
 
       // Elegibles (RB: activo, con formato y evaluador vigentes) e inserción
       // idempotente con snapshot. Los pesos se inyectan vía CASE por formato.
+      // Se guardan los ids de las evaluaciones CREADAS AHORA: solo esas
+      // reciben detalle de competencias (ver abajo).
       let insertadas = 0;
+      const nuevas = [];
       for (const [codigo, cfg] of Object.entries(configPorFormato)) {
-        const { rowCount } = await client.query(
+        const { rowCount, rows: creadas } = await client.query(
           `INSERT INTO evaluaciones
              (periodo_id, anio, numero_periodo, cedula, nombre_colaborador, correo_colaborador,
               cargo, area, nivel, formato_codigo,
@@ -127,10 +130,12 @@ module.exports = {
              JOIN colaboradores ev ON lower(ev.correo) = lower(c.correo_evaluador)
             WHERE c.activo_app AND c.formato_codigo = $6
               AND c.correo_evaluador IS NOT NULL
-           ON CONFLICT (anio, numero_periodo, cedula) DO NOTHING`,
+           ON CONFLICT (anio, numero_periodo, cedula) DO NOTHING
+           RETURNING id`,
           [id, periodo.anio, periodo.numero_periodo,
            cfg.objetivos, cfg.competencias, codigo]);
         insertadas += rowCount;
+        nuevas.push(...(creadas || []).map((r) => r.id));
       }
 
       // Informe de exclusión: quién quedó SIN generar evaluación y POR QUÉ —
@@ -166,15 +171,31 @@ module.exports = {
       // lógica trimestral desde el editor de ponderaciones (ya no está fijo
       // a Q2/Q4): el propio WHERE e.usa_competencias filtra qué evaluaciones
       // reciben detalle, así que esto corre siempre sin condición de trimestre.
-      await client.query(
-        `INSERT INTO detalle_competencias (evaluacion_id, competencia, orden_item, descripcion)
-         SELECT e.id, cc.competencia, ci.orden, ci.descripcion
-           FROM evaluaciones e
-           JOIN formatos f ON f.codigo = e.formato_codigo
-           JOIN catalogo_competencias cc ON cc.formato_id = f.id
-           JOIN catalogo_competencia_items ci ON ci.competencia_id = cc.id
-          WHERE e.periodo_id = $1 AND e.usa_competencias
-         ON CONFLICT (evaluacion_id, competencia, orden_item) DO NOTHING`, [id]);
+      //
+      // SOLO a las evaluaciones creadas en ESTA activación, y SIN ON CONFLICT
+      // (bitácora 2026-10-29). Antes recorría todo el período con ON CONFLICT
+      // DO NOTHING:
+      //   * dos competencias con el mismo nombre chocaban en
+      //     (evaluacion_id, competencia, orden_item) y los ítems de la segunda
+      //     se descartaban en SILENCIO. Hoy el índice único del catálogo lo
+      //     hace imposible: nombres distintos e ítems con orden distinto
+      //     nunca chocan dentro de una evaluación recién creada;
+      //   * reactivar un período ya activo copiaba el catálogo VIGENTE a
+      //     evaluaciones en curso (competencias añadidas después aparecían en
+      //     ellas), contra la regla de snapshot.
+      // Una evaluación recién creada no tiene detalle, así que no hay conflicto
+      // legítimo posible: si alguno apareciera, la activación entera falla en
+      // vez de perder ítems.
+      if (nuevas.length) {
+        await client.query(
+          `INSERT INTO detalle_competencias (evaluacion_id, competencia, orden_item, descripcion)
+           SELECT e.id, cc.competencia, ci.orden, ci.descripcion
+             FROM evaluaciones e
+             JOIN formatos f ON f.codigo = e.formato_codigo
+             JOIN catalogo_competencias cc ON cc.formato_id = f.id
+             JOIN catalogo_competencia_items ci ON ci.competencia_id = cc.id
+            WHERE e.id = ANY($1::bigint[]) AND e.usa_competencias`, [nuevas]);
+      }
 
       const etiqueta = etiquetaPeriodo(periodo.anio, periodo.numero_periodo, periodo.frecuencia);
 

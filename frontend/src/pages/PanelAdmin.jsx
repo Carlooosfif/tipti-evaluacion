@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { configEmpresa, cargarConfigEmpresa } from '../empresa.js';
 import { FRECUENCIAS, etiquetaPeriodo, periodosPorAnio } from '../periodos.js';
+import { problemasCatalogo, describirProblema, MENSAJES, LARGO_MAXIMO_NOMBRE } from '../competencias.js';
 
 // ============================================================================
 // Panel del administrador: la FRECUENCIA del ciclo (Fase 3 — movida aquí
@@ -239,7 +240,7 @@ export default function PanelAdmin() {
 
       {formatos.map((f) => (
         <EditorFormato key={f.codigo} formato={f} periodosPorAnio={totalPeriodos}
-          onGuardado={cargar} setMsj={setMsj} />
+          onGuardado={cargar} />
       ))}
     </>
   );
@@ -337,34 +338,40 @@ function FormularioCrearFormato({ onCreado, setMsj }) {
 // Debajo, SIEMPRE la matriz de secciones×período y el catálogo de
 // competencias — así crear/editar el formato y su configuración quedan en
 // un mismo flujo continuo.
-function EditorFormato({ formato, periodosPorAnio: totalPeriodos, onGuardado, setMsj }) {
+// El resultado de guardar o de activar/desactivar se avisa DENTRO de la
+// tarjeta del formato, no arriba de la página (bitácora 2026-10-29).
+function EditorFormato({ formato, periodosPorAnio: totalPeriodos, onGuardado }) {
   const [editando, setEditando] = useState(false);
   const [datos, setDatos] = useState({
     nombre: formato.nombre, descripcion: formato.descripcion || '', niveles: formato.niveles || '',
     etiqueta_objetivos: formato.etiqueta_objetivos || '', etiqueta_competencias: formato.etiqueta_competencias || '',
   });
   const [guardando, setGuardando] = useState(false);
+  const [aviso, setAviso] = useState(null);
   const set = (campo, valor) => setDatos((d) => ({ ...d, [campo]: valor }));
 
   const guardar = async () => {
     setGuardando(true);
-    setMsj(null);
+    setAviso(null);
     try {
       await api(`/formatos/${formato.codigo}`, { method: 'PUT', body: datos });
-      setMsj({ tipo: 'ok', texto: `Formato ${formato.codigo} actualizado` });
       setEditando(false);
       await onGuardado();
+      setAviso({ tipo: 'ok', texto: `Formato ${formato.codigo} actualizado` });
     } catch (e) {
-      setMsj({ tipo: 'error', texto: e.data?.detalle || e.message });
+      setAviso({ tipo: 'error', texto: `No se guardó. ${textoError(e)}` });
     } finally { setGuardando(false); }
   };
 
   const cambiarEstado = async () => {
-    setMsj(null);
+    setGuardando(true);
+    setAviso(null);
     try {
       await api(`/formatos/${formato.codigo}/estado`, { method: 'PATCH', body: { activo: !formato.activo } });
       await onGuardado();
-    } catch (e) { setMsj({ tipo: 'error', texto: e.data?.detalle || e.message }); }
+      setAviso({ tipo: 'ok', texto: `Formato ${formato.codigo} ${formato.activo ? 'desactivado' : 'activado'}` });
+    } catch (e) { setAviso({ tipo: 'error', texto: textoError(e) }); }
+    finally { setGuardando(false); }
   };
 
   return (
@@ -377,9 +384,9 @@ function EditorFormato({ formato, periodosPorAnio: totalPeriodos, onGuardado, se
               {formato.activo ? 'activo' : 'inactivo'}</span>
             {formato.es_muestra && <span className="chip manual">muestra</span>}
             <button className="boton secundario" style={{ padding: '4px 10px', fontSize: 12 }}
-              onClick={() => setEditando(!editando)}>{editando ? 'Cancelar' : 'Editar'}</button>
+              disabled={guardando} onClick={() => setEditando(!editando)}>{editando ? 'Cancelar' : 'Editar'}</button>
             <button className={`boton ${formato.activo ? 'peligro' : ''}`} style={{ padding: '4px 10px', fontSize: 12 }}
-              onClick={cambiarEstado}>{formato.activo ? 'Desactivar' : 'Activar'}</button>
+              disabled={guardando} onClick={cambiarEstado}>{formato.activo ? 'Desactivar' : 'Activar'}</button>
           </div>
         </div>
 
@@ -397,7 +404,9 @@ function EditorFormato({ formato, periodosPorAnio: totalPeriodos, onGuardado, se
             {formato.niveles && <p style={{ fontSize: 13, color: 'var(--gris)' }}>Niveles: {formato.niveles}</p>}
           </>
         ) : (
-          <div style={{ marginTop: 10 }}>
+          // Bloqueado mientras se guarda: lo escrito después del clic no iría
+          // en esa petición (revisión 2026-10-28-competencias, C2).
+          <fieldset className="bloque-editable" style={{ marginTop: 10 }} disabled={guardando} aria-busy={guardando}>
             <div className="fila-form">
               <div>
                 <label className="etiqueta" htmlFor={`f-nombre-${formato.codigo}`}>Nombre</label>
@@ -425,14 +434,15 @@ function EditorFormato({ formato, periodosPorAnio: totalPeriodos, onGuardado, se
                   onChange={(e) => set('etiqueta_competencias', e.target.value)} />
               </div>
             </div>
-            <button className="boton" disabled={guardando || !datos.nombre.trim()} onClick={guardar}>
-              Guardar cambios</button>
-          </div>
+            <button className="boton" disabled={!datos.nombre.trim()} onClick={guardar}>
+              {guardando ? 'Guardando…' : 'Guardar cambios'}</button>
+          </fieldset>
         )}
+        <AvisoLocal aviso={aviso} />
       </div>
 
-      <EditorMatrizPeriodos formato={formato} periodosPorAnio={totalPeriodos} onGuardado={onGuardado} setMsj={setMsj} />
-      <EditorCatalogoCompetencias formato={formato} setMsj={setMsj} />
+      <EditorMatrizPeriodos formato={formato} periodosPorAnio={totalPeriodos} onGuardado={onGuardado} />
+      <EditorCatalogoCompetencias formato={formato} />
     </>
   );
 }
@@ -474,9 +484,18 @@ function etiquetaSeccion(formato, seccion) {
   return custom || (seccion === 'objetivos' ? 'Objetivos' : 'Competencias');
 }
 
-function EditorMatrizPeriodos({ formato, periodosPorAnio: totalPeriodos, onGuardado, setMsj }) {
+function EditorMatrizPeriodos({ formato, periodosPorAnio: totalPeriodos, onGuardado }) {
   const [matriz, setMatriz] = useState(completarMatriz(formato.matriz, totalPeriodos));
-  useEffect(() => setMatriz(completarMatriz(formato.matriz, totalPeriodos)), [formato, totalPeriodos]);
+  const [aviso, setAviso] = useState(null);
+  const [guardando, setGuardando] = useState(false);
+  // La matriz local se rehace con la del servidor solo cuando CAMBIA SU
+  // CONTENIDO, no cada vez que la página recarga los formatos. Antes dependía
+  // de la identidad del objeto `formato`: guardar el nombre de un formato, u
+  // otra matriz, recargaba la lista y borraba en silencio los pesos que se
+  // estaban editando aquí sin guardar (revisión 2026-10-28-competencias-
+  // verificacion, V1).
+  const matrizServidor = JSON.stringify(formato.matriz ?? null);
+  useEffect(() => setMatriz(completarMatriz(formato.matriz, totalPeriodos)), [matrizServidor, totalPeriodos]);
 
   const set = (numeroPeriodo, seccion, cambios) =>
     setMatriz((prev) => prev.map((m) => (m.numero_periodo === numeroPeriodo && m.seccion === seccion
@@ -488,14 +507,22 @@ function EditorMatrizPeriodos({ formato, periodosPorAnio: totalPeriodos, onGuard
     .reduce((a, m) => a + Number(m.peso || 0), 0);
   const valido = periodos.every((np) => sumaPeriodo(np) === 100);
 
+  // Aviso junto al botón (bitácora 2026-10-29). Tras guardar se recarga desde
+  // el servidor (onGuardado), y el useEffect de arriba rehace la matriz con lo
+  // que quedó guardado.
+  // Bloqueada mientras dura PUT + recarga: la recarga rehace la matriz con lo
+  // guardado y una edición hecha durante la espera se perdería
+  // (revisión 2026-10-28-competencias, C2).
   const guardar = async () => {
+    setAviso(null);
+    setGuardando(true);
     try {
       await api(`/formatos/${formato.codigo}/ponderaciones`, { method: 'PUT', body: { matriz } });
-      setMsj({ tipo: 'ok', texto: `Secciones por período de ${formato.codigo} actualizadas (queda versión histórica en auditoría)` });
-      onGuardado();
+      await onGuardado();
+      setAviso({ tipo: 'ok', texto: `Secciones por período de ${formato.codigo} guardadas (queda versión histórica en auditoría)` });
     } catch (e) {
-      setMsj({ tipo: 'error', texto: e.data?.detalle || e.message });
-    }
+      setAviso({ tipo: 'error', texto: `No se guardó. ${textoError(e)}` });
+    } finally { setGuardando(false); }
   };
 
   return (
@@ -505,6 +532,7 @@ function EditorMatrizPeriodos({ formato, periodosPorAnio: totalPeriodos, onGuard
         aplican en cada número de período del ciclo y su ponderación (debe sumar 100% por período).
         Los cambios aplican a evaluaciones FUTURAS; las cerradas conservan sus pesos originales.</p>
 
+      <fieldset className="bloque-editable" disabled={guardando} aria-busy={guardando}>
       <div style={{ overflowX: 'auto' }}>
         <table>
           <thead>
@@ -552,7 +580,9 @@ function EditorMatrizPeriodos({ formato, periodosPorAnio: totalPeriodos, onGuard
       </div>
 
       <button className="boton" style={{ marginTop: 12 }} disabled={!valido} onClick={guardar}>
-        Guardar secciones de {formato.codigo}</button>
+        {guardando ? 'Guardando…' : `Guardar secciones de ${formato.codigo}`}</button>
+      </fieldset>
+      <AvisoLocal aviso={aviso} />
     </div>
   );
 }
@@ -564,34 +594,66 @@ function EditorMatrizPeriodos({ formato, periodosPorAnio: totalPeriodos, onGuard
 // guardar; no afecta evaluaciones ya generadas (esas copiaron su detalle
 // por valor al instanciarse).
 // ============================================================================
-function EditorCatalogoCompetencias({ formato, setMsj }) {
+// Bug «al agregar una competencia, no se guarda» (bitácora 2026-10-29): el
+// resultado de guardar se pintaba arriba de la página, fuera de la vista; una
+// fila en blanco hacía rechazar el catálogo entero sin que se viera; y tras
+// guardar la pantalla no se recargaba, así que lo que se veía podía no ser lo
+// guardado. Ahora: aviso junto al botón (role="alert"), validación previa que
+// marca cada campo con problema, y recarga desde el servidor tras guardar.
+function EditorCatalogoCompetencias({ formato }) {
   const [abierto, setAbierto] = useState(false);
   const [competencias, setCompetencias] = useState(null);
   const [guardando, setGuardando] = useState(false);
+  const [aviso, setAviso] = useState(null);
+  const [marcados, setMarcados] = useState([]);   // problemas que se señalan en los campos
 
+  const cargarCatalogo = () => api(`/formatos/${formato.codigo}/competencias`).then(setCompetencias);
   const alternar = () => {
-    if (!abierto && !competencias) api(`/formatos/${formato.codigo}/competencias`).then(setCompetencias);
+    if (!abierto && !competencias) cargarCatalogo();
     setAbierto(!abierto);
   };
+  // Problema de un campo concreto (para aria-invalid y su mensaje).
+  const problemaDe = (indice, campo, item) => marcados.find((p) => p.indice === indice && p.campo === campo
+    && (item === undefined ? p.item === undefined : p.item === item));
 
+  // Cualquier cambio invalida las marcas (los índices pueden moverse); se
+  // vuelven a calcular al guardar.
+  const cambiar = (fn) => { setMarcados([]); setCompetencias(fn); };
   const setComp = (i, cambios) =>
-    setCompetencias((prev) => prev.map((c, j) => (j === i ? { ...c, ...cambios } : c)));
-  const setItem = (i, j, valor) => setCompetencias((prev) => prev.map((c, ci) => (ci === i
+    cambiar((prev) => prev.map((c, j) => (j === i ? { ...c, ...cambios } : c)));
+  const setItem = (i, j, valor) => cambiar((prev) => prev.map((c, ci) => (ci === i
     ? { ...c, items: c.items.map((it, ji) => (ji === j ? valor : it)) } : c)));
 
-  const agregarCompetencia = () => setCompetencias((prev) => [...prev, { competencia: '', items: [''] }]);
-  const quitarCompetencia = (i) => setCompetencias((prev) => prev.filter((_, j) => j !== i));
+  const agregarCompetencia = () => cambiar((prev) => [...prev, { competencia: '', items: [''] }]);
+  const quitarCompetencia = (i) => cambiar((prev) => prev.filter((_, j) => j !== i));
   const agregarItem = (i) => setComp(i, { items: [...competencias[i].items, ''] });
-  const quitarItem = (i, j) => setCompetencias((prev) => prev.map((c, ci) => (ci === i
+  const quitarItem = (i, j) => cambiar((prev) => prev.map((c, ci) => (ci === i
     ? { ...c, items: c.items.filter((_, ji) => ji !== j) } : c)));
 
   const guardar = async () => {
+    setAviso(null);
+    // Validación previa: la misma regla que el backend (competencias.js). Si
+    // hay problemas no se envía nada y se marcan TODOS los campos afectados.
+    const problemas = problemasCatalogo(competencias);
+    setMarcados(problemas);
+    if (problemas.length) {
+      setAviso({ tipo: 'error', texto: `No se guardó. ${describirProblema(problemas[0], competencias)}` +
+        (problemas.length > 1 ? ` (${problemas.length} campos por revisar, marcados en rojo)` : '') });
+      return;
+    }
     setGuardando(true);
     try {
       await api(`/formatos/${formato.codigo}/competencias`, { method: 'PUT', body: { competencias } });
-      setMsj({ tipo: 'ok', texto: `Catálogo de competencias de ${formato.codigo} actualizado (aplica a evaluaciones futuras).` });
-    } catch (e) { setMsj({ tipo: 'error', texto: e.data?.detalle || e.message }); }
-    finally { setGuardando(false); }
+      // Lo que se ve es lo que quedó guardado: se relee del servidor (que
+      // además recorta los espacios).
+      await cargarCatalogo();
+      setAviso({ tipo: 'ok', texto: `Catálogo de competencias de ${formato.codigo} guardado (aplica a evaluaciones futuras).` });
+    } catch (e) {
+      // El backend responde 400 con el mismo detalle { indice, campo, item }.
+      const d = e.data?.detalle;
+      if (d && typeof d === 'object' && d.motivo) setMarcados([d]);
+      setAviso({ tipo: 'error', texto: `No se guardó. ${d?.motivo ? describirProblema(d, competencias) : e.message}` });
+    } finally { setGuardando(false); }
   };
 
   return (
@@ -603,33 +665,70 @@ function EditorCatalogoCompetencias({ formato, setMsj }) {
       {abierto && !competencias && <p style={{ color: 'var(--gris)' }}>Cargando…</p>}
       {abierto && competencias && (
         <>
+          {/* Mientras dura el guardado (PUT y recarga) todo el editor queda
+              bloqueado: la recarga reemplaza el estado con lo guardado, y una
+              edición hecha durante la espera se perdería mostrando «guardado»
+              (revisión 2026-10-28-competencias, C2). */}
+          <fieldset className="bloque-editable" disabled={guardando} aria-busy={guardando}>
           <p style={{ fontSize: 13, color: 'var(--gris)' }}>
             Los cambios aplican a evaluaciones futuras; las ya generadas conservan su detalle original.</p>
-          {competencias.map((c, i) => (
-            <div key={i} className="tarjeta" style={{ background: 'var(--fondo)' }}>
-              <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 8 }}>
-                <input style={{ flex: 1 }} value={c.competencia} placeholder="Nombre de la competencia"
-                  onChange={(e) => setComp(i, { competencia: e.target.value })} />
-                <button className="boton peligro" style={{ padding: '4px 10px', fontSize: 12 }}
-                  onClick={() => quitarCompetencia(i)}>Quitar competencia</button>
-              </div>
-              {c.items.map((item, j) => (
-                <div key={j} style={{ display: 'flex', gap: 8, marginBottom: 6 }}>
-                  <input style={{ flex: 1 }} value={item} placeholder={`Ítem observable ${j + 1}`}
-                    onChange={(e) => setItem(i, j, e.target.value)} />
+          {competencias.map((c, i) => {
+            const pNombre = problemaDe(i, 'competencia');
+            const pItems = problemaDe(i, 'items');
+            return (
+              <div key={i} className="tarjeta" style={{ background: 'var(--fondo)' }}>
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: pNombre ? 0 : 8 }}>
+                  <input style={{ flex: 1 }} value={c.competencia} placeholder="Nombre de la competencia"
+                    maxLength={LARGO_MAXIMO_NOMBRE + 20}
+                    aria-invalid={pNombre ? 'true' : undefined}
+                    aria-label={`Nombre de la competencia ${i + 1}`}
+                    onChange={(e) => setComp(i, { competencia: e.target.value })} />
                   <button className="boton peligro" style={{ padding: '4px 10px', fontSize: 12 }}
-                    onClick={() => quitarItem(i, j)}>×</button>
+                    onClick={() => quitarCompetencia(i)}>Quitar competencia</button>
                 </div>
-              ))}
-              <button className="boton secundario" style={{ padding: '4px 10px', fontSize: 12 }}
-                onClick={() => agregarItem(i)}>Agregar ítem</button>
-            </div>
-          ))}
+                {pNombre && <p className="campo-error">{MENSAJES[pNombre.motivo]}</p>}
+                {c.items.map((item, j) => {
+                  const pItem = problemaDe(i, 'items', j);
+                  return (
+                    <div key={j}>
+                      <div style={{ display: 'flex', gap: 8, marginBottom: pItem ? 0 : 6 }}>
+                        <input style={{ flex: 1 }} value={item} placeholder={`Ítem observable ${j + 1}`}
+                          aria-invalid={pItem ? 'true' : undefined}
+                          aria-label={`Ítem ${j + 1} de la competencia ${i + 1}`}
+                          onChange={(e) => setItem(i, j, e.target.value)} />
+                        <button className="boton peligro" style={{ padding: '4px 10px', fontSize: 12 }}
+                          onClick={() => quitarItem(i, j)}>×</button>
+                      </div>
+                      {pItem && <p className="campo-error">{MENSAJES[pItem.motivo]}</p>}
+                    </div>
+                  );
+                })}
+                {pItems && <p className="campo-error">{MENSAJES[pItems.motivo]}</p>}
+                <button className="boton secundario" style={{ padding: '4px 10px', fontSize: 12 }}
+                  onClick={() => agregarItem(i)}>Agregar ítem</button>
+              </div>
+            );
+          })}
           <button className="boton secundario" onClick={agregarCompetencia}>Agregar competencia</button>
-          <button className="boton" style={{ marginLeft: 8 }} disabled={guardando} onClick={guardar}>
-            Guardar catálogo de competencias</button>
+          <button className="boton" style={{ marginLeft: 8 }} onClick={guardar}>
+            {guardando ? 'Guardando…' : 'Guardar catálogo de competencias'}</button>
+          </fieldset>
+          <AvisoLocal aviso={aviso} />
         </>
       )}
     </div>
   );
 }
+
+// Aviso del resultado JUNTO al botón que lo provocó. El aviso general de la
+// página se pinta arriba del todo, a miles de píxeles de estos editores: el
+// usuario guardaba y no veía ni el éxito ni el error (bitácora 2026-10-29).
+// role="alert": los lectores de pantalla lo anuncian sin tener que buscarlo.
+function AvisoLocal({ aviso }) {
+  if (!aviso) return null;
+  return <div className={`aviso ${aviso.tipo}`} role="alert">{aviso.texto}</div>;
+}
+
+// El detalle de un error del backend puede ser un texto o un objeto
+// estructurado; un objeto no se puede pintar tal cual (React fallaría).
+const textoError = (e) => (typeof e.data?.detalle === 'string' ? e.data.detalle : e.message);

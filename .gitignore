@@ -6,3 +6,7 @@ __pycache__/
 coverage/
 .pytest_cache/
 .claude/settings.local.json
+
+# Salida completa de cada revisión con Codex (scripts/revisar-con-codex.ps1):
+# cientos de KB por ronda. Se versionan el prompt (.prompt.md) y el informe.
+docs/revisiones/registros/*.log

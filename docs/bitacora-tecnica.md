@@ -1117,3 +1117,160 @@ proceso.**
 **Quedan, por decisión:** la política de concurrencia descrita; la garantía «al
 menos una vez»; y que los mensajes personalizados de período son texto libre que
 escribe el administrador.
+
+## 2026-10-29 — Bug: «al agregar una competencia a un formato, no se guarda»
+**Commit:** (este)  **Sección del documento:** 7.3 (pruebas), 7.4 (resultados)
+
+### Problema
+Reporte: al agregar una competencia desde la pantalla de formatos y guardar, no se
+guardaba. Se diagnosticó primero, sin corregir, y la corrección se aplicó tras su
+aprobación.
+
+**El guardado válido sí funcionaba**, por la interfaz y por la API (PUT 200,
+6 → 7 competencias, persistente tras recargar). Lo que el usuario vivía como «no se
+guarda» eran rechazos y fusiones silenciosas, que nunca veía:
+- **El aviso estaba fuera de la vista.** El editor escribía el resultado en el aviso
+  general de la página, que se pinta arriba del todo (y = 152), mientras el usuario
+  estaba junto al editor (y ≈ 5 700). No veía ni el éxito ni el error.
+- **Una fila en blanco rechazaba todo.** «Agregar competencia» crea una fila vacía.
+  Si quedaba alguna, el backend respondía 400 y **no se guardaba nada**, tampoco la
+  competencia válida. El editor seguía mostrando la lista como si estuviera guardada
+  y, al recargar, desaparecía.
+- **Un nombre repetido se guardaba pero no se veía.** La tabla solo impedía repetir
+  el orden; el GET agrupaba por nombre y fundía las dos competencias en una. Al
+  activar un período, el `ON CONFLICT DO NOTHING` de `detalle_competencias`
+  descartaba en silencio los ítems de la segunda.
+- **Otros casos:** un nombre de más de 80 caracteres daba un 500; ítems vacíos y
+  nombres de solo espacios se guardaban; quitar la última competencia, o todos los
+  ítems de una, daba un 400 igual de invisible.
+- **Hallazgo durante la corrección:** reactivar un período ya activo copiaba el
+  catálogo **vigente** a las evaluaciones en curso, contra la regla de snapshot.
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Identidad de una competencia | Nombre único por formato: índice `(formato_id, lower(btrim(competencia)))` y CHECK de no vacío en nombres e ítems | Así la lee el editor y así la copia la activación; el estado inválido pasa a ser imposible |
+| Migración | `2026-10-29-catalogo-competencias.sql`, idempotente. Si hay duplicados o vacíos, **falla con la lista** y no cambia nada | Decidir qué competencia sobra es del administrador, no de un script |
+| Regla de validación | `utils/catalogoCompetencias.util.js`, pura: recorta, y para vacío, duplicado y nombre de más de 80 caracteres responde 400 con `{indice, campo, item?, motivo, duplicado_de?}` | Una sola regla; el detalle permite señalar el campo exacto |
+| Nunca un 500 | Si la base rechaza igualmente (23505/23514/22001, p. ej. en una carrera), se traduce a 400 `rechazo_base` | Pedido explícito |
+| Catálogo vacío | Sigue sin permitirse (400 `vacio_lista`) | Decisión del usuario |
+| Todo o nada | El reemplazo sigue en una transacción | Un catálogo a medias sería peor que ninguno |
+| Activación | El detalle se genera solo para las evaluaciones creadas en esa activación (`RETURNING id`), **sin** `ON CONFLICT` | Con el índice no hay conflicto posible en una evaluación nueva; si apareciera uno, la activación falla en vez de perder ítems. De paso, reactivar ya no altera evaluaciones en curso |
+| Frontend | Aviso junto al botón (`role="alert"`); validación previa con el espejo `frontend/src/competencias.js`, que marca todos los campos con `aria-invalid` y su motivo; recarga del catálogo desde el servidor tras guardar | El usuario ve el resultado donde actúa, y lo que ve es lo guardado |
+| Mismo arreglo en los vecinos | Editor de la matriz de períodos y editor de cada formato: aviso dentro de su tarjeta | Tenían el mismo defecto de visibilidad |
+| Detalle de error con forma de objeto | `textoError()`: solo se pinta el detalle si es texto | Pintar un objeto en React fallaría |
+
+### Alternativas descartadas
+- **Borrar o renombrar duplicados en la migración:** perdería datos o tomaría una
+  decisión que no le corresponde.
+- **Guardar las filas válidas y descartar las vacías en silencio:** es justo la
+  clase de defecto que se está corrigiendo.
+- **Desplazar la página hasta el aviso general:** saca al usuario del editor.
+- **Mantener el `ON CONFLICT` «por si acaso»:** es lo que ocultaba la pérdida.
+
+### Contrapartidas
+- **Si una base tuviera duplicados**, la migración no se aplica hasta que el
+  administrador los resuelva.
+- **El espejo del frontend** puede desincronizarse del backend. Si pasa, el backend
+  responde 400 con el mismo detalle y el editor lo señala igual.
+- **Una evaluación creada antes de que su formato tuviera catálogo** ya no recibe
+  competencias al reactivar el período. Es lo coherente con el snapshot.
+- **Cambia `db/schema.sql`** (índice y dos CHECK). La base de desarrollo se migró
+  sin `-v`.
+
+### Verificación
+- `npm test`: **811/811 en 27 suites** (antes, 790 en 26). Nuevo,
+  `catalogoCompetencias.test.js` (21 pruebas):
+  - la regla, con los nueve casos (incluidos el duplicado con otras mayúsculas y
+    espacios y el límite exacto de 80 caracteres);
+  - el controlador: el catálogo llega recortado; 400 con detalle sin tocar la base;
+    rechazo de la base → 400; otro error no se disfraza; 404;
+  - la activación: detalle solo para los ids recién creados y sin `ON CONFLICT`;
+    reactivar sin evaluaciones nuevas no inserta detalle.
+- `npm run test:rbac`: **435/435** (165 de reglas). Nuevo, `competencias.pg.mjs`
+  contra PostgreSQL real:
+  - el índice y los dos CHECK rechazan duplicado y vacíos como `app_rw`;
+  - la API responde 400 con el detalle exacto en cinco casos sin cambiar el
+    catálogo, y el caso válido se guarda recortado;
+  - reactivar el período tras añadir una competencia: 7008 filas de detalle antes y
+    después, ninguna de la competencia nueva (6 evaluaciones del formato usan
+    competencias);
+  - la migración es idempotente; con un duplicado, un nombre vacío y un ítem vacío
+    **falla y los nombra** sin cambiar nada; corregidos los datos, se aplica.
+- `npm run build` (frontend): correcto.
+- **Desarrollo:** migración aplicada dos veces (no había duplicados ni vacíos);
+  backend y frontend reconstruidos.
+- **Navegador real** (Chrome sin ventana, script fuera del repo):
+  - una fila en blanco no envía ningún PUT, el aviso aparece junto al botón y dentro
+    de la vista, y se marcan los dos campos;
+  - un nombre repetido queda marcado («igual que la competencia 1»);
+  - el caso válido hace PUT 200 y GET, y persiste tras recargar;
+  - la matriz y el formato muestran su aviso junto a su botón.
+  - Los catálogos de desarrollo quedaron como estaban (6 por formato).
+
+### Cómo reproducir el diagnóstico (el script no está en el repo, por decisión)
+1. **Contra la API**, con un token de administrador (`POST /api/auth/dev-login`):
+   1. `GET /api/formatos/<código>/competencias`;
+   2. reenviarlo con `PUT` añadiendo una competencia `{competencia: '', items: ['']}`
+      → 400, y nada guardado;
+   3. añadiendo un nombre repetido → 200, pero el GET lo muestra fundido.
+2. **Por la interfaz**, con un navegador automatizado (se usó `puppeteer-core`
+   apuntando al Chrome instalado, instalado en una carpeta temporal):
+   1. iniciar sesión en `/` con el login de desarrollo e ir a `/admin`;
+   2. en la tarjeta «Catálogo de competencias — <código>», pulsar «Editar catálogo»,
+      «Agregar competencia» dos veces, rellenar solo la primera y pulsar «Guardar»;
+   3. registrar la petición (`page.on('request'/'response')`), comparar la posición
+      del aviso (`getBoundingClientRect` + `scrollY`) con la zona visible, y
+      recargar para contar las competencias.
+3. **Al terminar**, restaurar el catálogo con un `PUT` del original. Los eventos
+   `editar_catalogo_competencias` quedan en la bitácora, que es append-only.
+
+### Hallazgos no buscados
+- **Reactivar un período alteraba evaluaciones en curso** (ver Problema). Corregido
+  como parte de la misma decisión.
+- **Los editores de la matriz y de cada formato** tenían el mismo defecto de
+  visibilidad y además podían intentar pintar un detalle de error con forma de
+  objeto.
+- **El diagnóstico dejó eventos en la bitácora:** 14 `editar_catalogo_competencias`
+  del diagnóstico y algunos más de la verificación, con los catálogos restaurados.
+  Es append-only y no se pueden quitar.
+
+### Revisión independiente automática (Codex CLI), primer uso
+Desde esta tarea, la revisión independiente es un paso del proceso (ver
+«Convenciones de trabajo» en `CLAUDE.md`):
+- **Plantilla:** prompt fijo en `docs/revisiones/PLANTILLA-REVISION.md`, con un bloque
+  `{{FOCO}}` por tarea.
+- **Script:** `scripts/revisar-con-codex.ps1 -Tema <t> -Foco <f>`. Arma el prompt, lo
+  pasa a `codex exec --sandbox workspace-write` por la entrada estándar en UTF-8,
+  guarda el prompt y la salida en `docs/revisiones/registros/`, y falla si Codex
+  tocó algo más que su informe.
+- **Dos ajustes de PowerShell 5.1** encontrados al estrenarlo:
+  - el script va en UTF-8 **con** BOM (sin él, 5.1 lo lee como ANSI);
+  - durante la llamada se relaja `ErrorActionPreference`. Con `Stop` y `2>&1`, cada
+    línea que Codex escribe por stderr cortaba el script; el primer intento falló así.
+- **Límite del entorno de Codex:** no puede usar Docker ni PostgreSQL. Lo que
+  depende de la base lo verifica la e2e de `test:rbac`, no Codex.
+
+**Primera ronda** (`docs/revisiones/2026-10-28-competencias.md`): 3 hallazgos, 2
+medios y 1 bajo.
+**Segunda ronda**, que solo verifica las correcciones
+(`docs/revisiones/2026-10-28-competencias-verificacion.md`): C1, C2 y C3 corregidos
+en lo que pudo comprobar, y 1 hallazgo medio residual de C2 (V1).
+
+| Hallazgo | Veredicto | Corrección | Test |
+|---|---|---|---|
+| C1 (media): la base usaba `btrim()` a secas (solo el espacio) y JavaScript `trim()`; tabuladores, NBSP, etc. pasaban los CHECK y el índice | Confirmado | `public.recortar_blancos()` con la lista **explícita** de `String.trim()` (25 caracteres), usada por los CHECK, el índice y el diagnóstico de la migración. La misma lista en el backend y en el frontend. La migración **recrea** CHECK e índice, así que corrige una base con la versión anterior | Unitario: los 25 blancos (nombre e ítem), duplicados con tabulador, NBSP o salto de línea, y la lista idéntica en los 4 archivos. e2e: 8 rechazos 23514 y 2 rechazos 23505 de la base; la migración actualiza una base con `btrim` a secas y es idempotente; diagnostica nombres de tabuladores y duplicados con NBSP |
+| C2 (media): durante PUT + recarga los campos seguían editables y la recarga borraba lo escrito, mostrando «guardado» | Confirmado | `<fieldset disabled>` en los tres editores mientras dura la operación, con el botón «Guardando…» | Navegador real con el PUT retrasado 1,5 s: catálogo y matriz bloqueados; la edición durante la espera no entra; valor intacto y aviso tras terminar |
+| C3 (baja): un NUL pasaba la validación y la base lo rechazaba con 500 | Confirmado | Rechazo previo (`caracter_invalido`, con su campo) en el backend y el frontend; `22021` traducido a 400 como red de seguridad | Unitario: NUL en el nombre y en un ítem; `22021` → 400. e2e: PUT con NUL → 400 con el campo |
+| V1 (media, segunda ronda): guardar un formato, u otra matriz, recargaba la lista y la matriz descartaba los pesos sin guardar | Confirmado (Codex lo reprodujo: 60/40 → 100/0) | La matriz local solo se rehace cuando cambia el **contenido** de la matriz del servidor, no la identidad del objeto | Navegador real: guardar el formato con el PUT retenido conserva el borrador; guardar la matriz de otro formato, también; no se envía el borrador. **No pasó por una tercera ronda de Codex** (máximo 2) |
+
+**Hallazgo propio durante las correcciones:** el diagnóstico de la migración contaba
+dos nombres en blanco como una «competencia repetida «»», además de como «sin
+nombre». Ahora los vacíos solo salen como «sin nombre». Lo detectó la e2e.
+
+**Verificación final:** `npm test` **845/845 en 27 suites**; `npm run test:rbac`
+**450/450** (180 de reglas); build correcto. Base de desarrollo: migración corregida
+aplicada dos veces (las restricciones pasan de `btrim` a `recortar_blancos`) y
+catálogos intactos (6 por formato). La verificación de V1 guardó sin cambios el
+formato ED-5A6 y la matriz de ED-3A4: añade una versión idéntica al historial de
+ponderaciones y sus eventos de bitácora.
