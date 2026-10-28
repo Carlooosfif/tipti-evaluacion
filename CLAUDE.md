@@ -47,7 +47,7 @@ docker compose build backend frontend && docker compose --profile dev up -d
 docker compose --profile dev down -v && docker compose --profile dev up --build
 
 # Verificación obligatoria antes de cerrar cualquier tarea
-npm test          # backend  (712/712 al momento de escribir esto)
+npm test          # backend  (790/790 al momento de escribir esto)
 npm run build     # frontend
 
 # Si cambias permisos o rutas
@@ -295,13 +295,41 @@ analíticos para decisiones humanas.
 
 ## Estado actual
 
-Sistema funcionalmente completo. Último trabajo: **revocación de sesiones**
-(H1 y H2 de `docs/revisiones/2026-10-21-outbox-oauth.md`, ver la decisión de
-arquitectura), con la primera migración versionada. De esa revisión siguen
-pendientes H3 (el outbox no revalida al destinatario al enviar), H6 (TLS de
-SMTP) y H7 (plazo total por envío).
+Sistema funcionalmente completo. Último trabajo: **endurecimiento de la
+outbox** (H3, H6 y H7 de `docs/revisiones/2026-10-21-outbox-oauth.md`, con
+lo que esa revisión queda cerrada):
+- **H3:** cada notificación guarda la CÉDULA del destinatario y el contexto
+  del aviso. El consumidor resuelve el correo vigente al enviar y lo revalida
+  con `puede()` y con `PERMISO_POR_TIPO` (`utils/notificaciones.util.js`, el
+  mismo mapa que usan los productores con `rolesCon`). Si la cuenta ya no está
+  activa o autorizada, o el aviso dejó de aplicar, queda `cancelado` con su
+  motivo y no sale. Plantillas sin puntajes; bitácora del correo sin correo ni
+  asunto.
+- **H6:** TLS impuesto por el código en producción (TLS implícito o
+  `requireTLS`, certificado verificado). La configuración incoherente aborta el
+  arranque. Zoho documentado en `docs/despliegue.md`.
+- **H7:** plazo total por envío que CIERRA el socket (gancho `getSocket` de
+  nodemailer: el socket, también el DNS, es nuestro). El consumidor usa un
+  **pool propio** (`config/dbOutbox.js`): cada operación con la base tiene un
+  plazo absoluto (espera de conexión, sentencias, COMMIT/ROLLBACK y un reloj
+  que destruye el socket), y una conexión que no terminó en COMMIT no vuelve
+  al pool. Un `pg.Client` prestado necesita su propio manejador de `error`:
+  sin él, cortar su socket tumba el proceso (lo encontró la e2e).
+- **Política de concurrencia:** la autorización de un aviso corresponde al
+  instante de su revalidación; un cambio de cuenta posterior no detiene ese
+  envío (límite asumido y documentado).
+- **Migración de la outbox:** solo toca filas legadas (sin cédula) y saca la
+  cédula de la clave de idempotencia, nunca del correo actual.
+- Además, el manejador de errores ya no registra el error de un 500: código,
+  id de petición y patrón de ruta; el stack, solo fuera de producción.
 
-Antes: **separación de
+**Regla práctica para un aviso nuevo:** se añade su tipo con su permiso en
+`PERMISO_POR_TIPO`, su consulta de vigencia en `outbox.repo.js::VIGENCIA` y su
+plantilla. Se encola siempre con la cédula y el contexto, nunca solo con el
+correo; el CHECK `notificaciones_outbox_enviable_check` lo exige.
+
+Antes: **revocación de sesiones** (H1 y H2 de esa misma revisión), con la
+primera migración versionada. Y antes: **separación de
 funciones entre superadmin y admin** (ver la decisión de arquitectura),
 con autorización por permisos explícitos, dominios de acceso múltiples
 (`config_empresa.dominios_correo TEXT[]`) y RBAC verificado de punta a punta

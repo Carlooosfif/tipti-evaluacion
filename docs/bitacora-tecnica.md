@@ -927,3 +927,193 @@ suite completa 10 veces en paralelo, más 5 con la caché de Jest vaciada.
 - La suite completa en paralelo (16 workers), 10 veces seguidas: **10/10 en verde**,
   712/712 en cada una. Antes del cambio: 9/10.
 - Los dos archivos aislados: 82/82.
+
+## 2026-10-28 — Endurecimiento de la outbox: destinatario vigente, TLS y plazo total (H3, H6, H7)
+**Commit:** (este)  **Sección del documento:** 7.1 (diseño), 7.3 (pruebas), 7.4 (resultados)
+
+### Problema
+Los tres hallazgos pendientes de la revisión del 2026-10-21
+(`docs/revisiones/2026-10-21-outbox-oauth.md`), con los que se cierra:
+- **H3 (alto).** La fila de la outbox solo guardaba `para`. El consumidor enviaba a
+  ese correo sin volver a mirar la cuenta: con el SMTP caído, un aviso con nombre y
+  **puntaje** podía salir después hacia un administrador desactivado, degradado o
+  hacia su buzón anterior.
+- **H6 (medio).** El transporte no fijaba ninguna política de TLS. nodemailer solo
+  usa STARTTLS si el servidor lo anuncia, así que un servidor (o un intermediario)
+  que no lo anunciara recibía AUTH y el mensaje en claro.
+- **H7 (medio).** Los plazos de nodemailer son por fase y `socketTimeout` es de
+  inactividad: un SMTP que gotea bytes mantenía el envío vivo sin límite, y el
+  consumidor, secuencial, quedaba ocupado.
+- **Extra.** El manejador global registraba el error completo de un 500, con el
+  detalle de PostgreSQL, que cita valores de la fila.
+
+Se hizo primero el diagnóstico y el plan (archivo:línea, productores y qué permite
+nodemailer 9.0.3) y se implementó tras su aprobación, con cuatro decisiones del
+usuario: comprobar también si el aviso sigue aplicando; bitácora del correo sin
+correo ni asunto; `APP_URL_PUBLICA`; cancelar en la migración las pendientes de
+evaluación lista. Se pidió además `statement_timeout` en el consumidor y un test de
+que un host que no responde al conectar también se corta.
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Identidad del destinatario | `cedula_destinatario` (FK, `ON DELETE RESTRICT`) y `contexto` (`evaluacion_id` o `periodo_id`). CHECK: lo que puede enviarse los tiene | Es la regla del proyecto: el evaluador se identifica por cédula y el correo es contacto. El CHECK hace imposible una fila que el consumidor no sepa revalidar |
+| Revalidación | Entre el reclamo y el envío: cuenta actual + `puede({ rol }, PERMISO_POR_TIPO[tipo])` + ¿sigue aplicando? Si no, `cancelado` con motivo | `PERMISO_POR_TIPO` es el mismo mapa con el que los productores eligen destinatarios (`rolesCon`): un único sitio decide quién recibe cada aviso |
+| ¿Sigue aplicando? | Lista: la evaluación sigue `lista`. Lanzamiento: aún tiene asignaciones y el período sigue activo. Recordatorio: aún tiene pendientes y el período sigue activo | Evita recordar lo ya hecho o avisar de algo que se reabrió (decisión 4 del usuario) |
+| Correo vigente | Se envía al de la cuenta HOY; `para` guarda la dirección usada | Un cambio de correo ya no manda el aviso al buzón anterior |
+| Plantillas | Sin puntajes ni correo del autor; nombre y enlace a `APP_URL_PUBLICA` | Un correo se reenvía y se archiva; el detalle se ve con sesión y permisos |
+| Bitácora del correo | Cédula, tipo, clave, intentos (y motivo o error) | Auditar no exige repartir buzones ni el nombre del evaluado (decisión 6) |
+| TLS | En producción, el CÓDIGO impone TLS implícito (`SMTP_SECURE=true`, 465) o `requireTLS` (587), con certificado verificado y TLS ≥ 1.2. El arranque falla con configuración incoherente | Aunque se saltara la validación, el transporte de producción no habla en claro |
+| Plazo total | Un transporte por envío con `getSocket` propio: abrimos el socket (DNS incluido) y al vencer lo **destruimos** | nodemailer 9.0.3 no acepta `AbortSignal` ni expone la conexión; `getSocket` es su gancho público. Cerrar el socket cierra también el TLS de encima |
+| Relación de plazos | Reclamo ≥ 2 × plazo total y `statement_timeout` < reclamo, exigido al arrancar en **todos** los entornos | Es una invariante, no un secreto. Antes era un aviso en consola |
+| `statement_timeout` | `set_config(…, true)` al inicio de cada transacción del consumidor (10 s); el reclamo, también en transacción. **Reemplazado** tras la revisión (O1): pool propio con plazo absoluto por operación, ver «Revisión independiente» abajo | Local a la transacción: no altera las conexiones del pool que usan las peticiones |
+| Lote | Deja de reclamar filas nuevas pasado 4 × el plazo total; un error de base en una fila no tumba el lote | El bucle vuelve a estar libre en un tiempo conocido |
+| Errores 500 | Id de petición generado por el servidor (`X-Request-Id`); log con código cerrado, id, método y patrón de ruta; stack solo fuera de producción | Mismo criterio que H5: un código cerrado no puede filtrar nada |
+
+### Alternativas descartadas
+- **`Promise.race` contra `sendMail`:** abandona la espera y deja el envío vivo; es
+  justo lo que el informe descartaba. La mutación lo confirma: sin destruir el
+  socket, los 6 tests de H7 fallan y la suite ni termina.
+- **Usar `SMTPConnection` directamente:** daba control del socket, pero obligaba a
+  reimplementar la composición del mensaje y el flujo de autenticación.
+- **Bloquear la fila de `colaboradores` durante el envío:** cerraría la carrera
+  entre revalidar y enviar, a costa de mantener una transacción abierta durante una
+  conversación SMTP. Se documenta como límite: la autorización corresponde al
+  instante de la revalidación.
+- **Reescribir el cuerpo de las pendientes antiguas en la migración:** exigía
+  reconstruir la etiqueta del período en SQL. Cancelarlas con su evento es explícito
+  y no deja salir el puntaje.
+
+### Contrapartidas
+- **Un aviso puede no salir nunca** si la situación cambia antes del envío. Es lo
+  buscado, y queda trazado.
+- **La autorización corresponde al instante de la revalidación.** Un cambio de la
+  cuenta confirmado después (durante la consulta de vigencia, su COMMIT o la
+  conversación SMTP, hasta el plazo total del envío) no detiene ese envío. La
+  revisión independiente lo reprodujo; ver su sección abajo.
+- **La migración exige detener el backend** mientras corre.
+- **Configurar producción exige más variables** (`SMTP_SECURE`, `SMTP_FROM`,
+  `APP_URL_PUBLICA`). Cada una tiene su mensaje de arranque.
+- Los mensajes de la ruta en el log de un 500 son el patrón relativo a `/api`:
+  Express ya ha restaurado `baseUrl` cuando llega al manejador.
+- **Se versiona un certificado y su clave privada de prueba**
+  (`tests/fixtures/smtp-tls`). Son autofirmados y solo para el servidor local de los
+  tests; ningún código de `src/` los usa.
+- **Cambia `db/schema.sql`** (outbox: columnas y tres CHECK con nombre). La base de
+  desarrollo se migró sin `-v`.
+
+### Verificación
+- `npm test`: **776/776 en 25 suites** (antes, 712 en 24), sin avisos de procesos
+  que no terminan. Nuevas o reescritas:
+  - `outbox.test.js`: productores con cédula, contexto y plantilla sin puntaje;
+    `motivoCancelacion` contra cada rol de `config/permisos.js`; correo vigente;
+    cinco motivos de cancelación sin envío; bitácora sin correo ni asunto;
+    `statement_timeout` en todas las transacciones; lote cortado; error de base que
+    no tumba el lote.
+  - `correo.transporte.test.js`, con SMTP y TLS locales reales:
+    - H6: sin STARTTLS, en producción el servidor no recibe AUTH ni MAIL (control:
+      en desarrollo sí); certificado autofirmado rechazado (control: con su CA,
+      entrega).
+    - H7, con plazo de 1,2 s: goteo en claro y sobre TLS, DNS que no responde,
+      servidor que no saluda e IP no enrutable. Todos cortan en ~1,2–1,3 s y el
+      servidor ve el cierre.
+    - Consumidor real: la fila que gotea vuelve a pendiente y la siguiente sale.
+  - `config.validar.test.js`: combinaciones de TLS y plazos.
+  - `errores.test.js`: log del 500 sin mensaje ni stack en producción; stack en
+    desarrollo; id generado por el servidor.
+- **Mutación de H7:** sin `socket.destroy`, fallan 6 tests: los 5 de corte
+  (3,2–3,5 s, sin cierre en el servidor) y el del consumidor (8 s).
+- `npm run test:rbac`: **400/400** (270 de matriz y 130 de reglas; antes, 380).
+  `tests/e2e/outbox.pg.mjs` contra PostgreSQL real:
+  - cuatro CHECK que dan 23514;
+  - seis avisos cuyas cuentas cambian después de encolar, con el resultado esperado
+    en cada uno (correo vigente, `sin_permiso`, `cuenta_inactiva`,
+    `sin_pendientes`, `ya_no_lista`, lista que sale);
+  - cuatro eventos `correo_cancelado` y ninguno con correo o asunto;
+  - `statement_timeout`: 57014 a los 303 ms con la fila bloqueada, y la conexión del
+    pool sigue en 0;
+  - las 3 migraciones sobre una base nueva no cambian nada.
+- `npm run build` (frontend): correcto.
+- **Desarrollo:** migración aplicada dos veces con el backend detenido (150 filas
+  con cédula y contexto en la primera, 0 cambios en la segunda). Prueba de humo
+  real: un recordatorio a 16 evaluadores sale por **Mailpit** con el transporte de
+  socket propio. El cuerpo lleva el enlace, sin datos de la evaluación.
+
+### Hallazgos no buscados
+- **El socket plano tras STARTTLS o TLS implícito:** nodemailer retira sus
+  manejadores al hacer el handshake. Destruirlo con un error sin nadie escuchando
+  habría sido una excepción no capturada que tumbaría el proceso. Se añadió un
+  manejador permanente. Lo cubre el test de goteo sobre TLS.
+- **Con un socket propio, nodemailer no aplica su `connectionTimeout`:** se aplica
+  en el `getSocket`, con el mismo valor.
+- **El primer intento de la mutación de H7 dejó el árbol con el archivo mutado**
+  mientras Jest seguía colgado (sin `--forceExit`). Se detuvo, se restauró desde la
+  copia y se comprobó. La segunda corrida usó `trap` para restaurar pasara lo que
+  pasara. Que la suite no terminara ya era evidencia: sin el cierre, el envío quedaba
+  vivo.
+- **La IP no enrutable** (`10.255.255.1`) en esta máquina no devuelve error: el SYN
+  queda sin respuesta y lo corta el plazo (1,21 s). En otra red podría fallar al
+  instante; el test acepta ambos y solo exige terminar dentro del plazo.
+- **El consumidor de la pila e2e compite con el de la prueba:** las filas se encolan
+  y se aplazan en la misma transacción hasta aplicar los cambios de cuenta, para que
+  el resultado no dependa de quién llega antes.
+
+### Revisión independiente (Codex, 2026-10-28)
+Informe en `docs/revisiones/2026-10-28-outbox.md`. **3 hallazgos de severidad
+media**, todos reproducidos. Además reprodujo la carrera residual de H3, que ya
+estaba documentada. Los tres se corrigieron antes del commit; el detalle está en el
+anexo del informe.
+
+| ID | Hallazgo | Veredicto | Corrección |
+|---|---|---|---|
+| O1 | `statement_timeout` no acotaba la espera de conexión, el establecimiento de la sesión ni una respuesta que no llega (tampoco la de COMMIT/ROLLBACK): el consumidor podía quedar ocupado | **Confirmado** | Pool propio `config/dbOutbox.js` con plazo absoluto por operación: `connectionTimeoutMillis`, `query_timeout`, `statement_timeout` y un reloj que destruye el socket. Las conexiones que no terminan en COMMIT no vuelven al pool. `recuperarAgotados` en una sentencia. El arranque exige `envío + 2 × SQL + 2 s < reclamo` |
+| O2 | La migración cancelaba también los avisos de lista nuevos | **Confirmado** | Solo procesa filas legadas (`cedula_destinatario IS NULL` al ejecutarse) |
+| O3 | El relleno por correo podía atribuir el aviso de A a B tras reasignar el buzón | **Confirmado** | La cédula sale de la clave de idempotencia, validando estructura y existencia; si no se puede reconstruir, `sin_destinatario` con su evento |
+| Carrera | Un cambio de cuenta después de la revalidación no detiene ese envío | **Límite asumido** | Sin cambio de código. Documentación: «la autorización corresponde al instante de la revalidación» (se quitó «milisegundos») |
+
+**Hallazgo durante la corrección de O1: un `error` sin manejador tumbaba el
+proceso.**
+- **Cómo apareció:** la e2e contra PostgreSQL real se cayó. El servidor canceló la
+  sentencia (57014), se envió el ROLLBACK y el reloj destruyó el socket con el
+  ROLLBACK en vuelo.
+- **Por qué:** mientras una conexión está prestada, `pg-pool` le quita su manejador
+  de `error`, y `pg` emite `error` al cerrarse el socket antes de que el `finally`
+  la libere.
+- **Medido en un proceso Node aparte:** cayó en 2 de 10 ejecuciones. Dentro de Jest
+  la excepción no hacía fallar ninguna prueba: las unitarias pasaban igual sin el
+  arreglo.
+- **Corrección:** un manejador propio por préstamo, que solo se retira si la
+  conexión vuelve sana al pool.
+- **Regresión:** el escenario 30 veces en paralelo en un proceso hijo. Sin el
+  manejador falló 3 de 3 corridas; con él pasa.
+- **Lección:** una prueba que depende de que un evento tumbe el proceso no se
+  puede hacer dentro de Jest. Se hace en un proceso real.
+
+**Verificación de las correcciones.**
+- `npm test`: **790/790 en 26 suites**. Nuevo, `outbox.db.test.js`:
+  - servidor TCP mudo y un falso PostgreSQL que calla tras el saludo, colgado en
+    BEGIN, sentencia, COMMIT y ROLLBACK: todo termina en ~320 ms (plazo de 300) con
+    la conexión destruida y fuera del pool;
+  - el bucle real sigue intentándolo en cada tick;
+  - la regresión del proceso que caía.
+- **Mutación de O1:** sin la destrucción por el reloj y devolviendo la conexión al
+  pool, fallan las pruebas de conexión establecida.
+- `npm run test:rbac`: **420/420** (270 de matriz y 150 de reglas). Nuevo:
+  - pool saturado (falla a los 305 ms; el bucle real hizo 3 ticks fallidos y 8
+    correctos al liberar);
+  - fila bloqueada (310 ms);
+  - `statement_timeout` solo en el pool de la cola;
+  - las 18 comprobaciones de O2/O3 sobre filas legadas: atribución por clave, A y no
+    B, correo cambiado, destinatario inactivo, claves inválidas, histórica intacta,
+    aviso nuevo intacto, reaplicación sin cambios y despacho posterior.
+- `npm run build` (frontend): correcto.
+- **Desarrollo:**
+  - la base ya había aplicado la versión anterior de la migración: sus 166 filas
+    tienen la misma cédula que su clave, ninguna mal atribuida;
+  - la versión corregida, aplicada dos veces con el backend detenido, no cambió la
+    huella de la tabla;
+  - prueba de humo: 16 recordatorios enviados por Mailpit con el pool propio.
+
+**Quedan, por decisión:** la política de concurrencia descrita; la garantía «al
+menos una vez»; y que los mensajes personalizados de período son texto libre que
+escribe el administrador.

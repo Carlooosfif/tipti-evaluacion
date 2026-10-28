@@ -76,12 +76,99 @@ const normalizarClientIdGoogle = (v) => (typeof v === 'string' ? v.trim() : '');
 // Recibe el valor YA normalizado: no limpia nada por su cuenta.
 const clientIdGoogleValido = (v) => typeof v === 'string' && CLIENT_ID_GOOGLE.test(v);
 
+const entero = (v, porDefecto) => {
+  const n = parseInt(v === undefined || v === '' ? porDefecto : v, 10);
+  return Number.isInteger(n) ? n : NaN;
+};
+
+// H7 (revisión 2026-10-21) — coherencia de los plazos de la outbox. Se exige
+// en TODOS los entornos: no es un secreto de producción sino una invariante.
+// Si un envío pudiera durar más que la mitad del reclamo de su fila, otro
+// ciclo la reclamaría mientras el primero sigue enviando (correo duplicado).
+// Antes era un aviso en consola; ahora el plazo total es un máximo REAL (se
+// cierra el socket al vencer) y la relación se comprueba al arrancar.
+function revisarPlazos(errores, env) {
+  const reclamo = entero(env.OUTBOX_PLAZO_RECLAMO_SEGUNDOS, '120');
+  const envio = entero(env.SMTP_PLAZO_TOTAL_SEGUNDOS, '60');
+  const sql = entero(env.OUTBOX_PLAZO_SQL_SEGUNDOS, '10');
+  for (const [nombre, valor] of [['OUTBOX_PLAZO_RECLAMO_SEGUNDOS', reclamo],
+    ['SMTP_PLAZO_TOTAL_SEGUNDOS', envio], ['OUTBOX_PLAZO_SQL_SEGUNDOS', sql]]) {
+    if (!(valor > 0)) {
+      errores.push(error(nombre, 'invalido', 'Debe ser un número entero de segundos mayor que 0.'));
+      return;
+    }
+  }
+  if (reclamo < 2 * envio) {
+    errores.push(error('OUTBOX_PLAZO_RECLAMO_SEGUNDOS', 'invalido',
+      `Debe ser al menos el doble de SMTP_PLAZO_TOTAL_SEGUNDOS (${reclamo} < 2 × ${envio}): ` +
+      'si no, una fila podría reclamarse otra vez mientras su envío sigue en curso.'));
+  }
+  // O1 (revisión 2026-10-28): OUTBOX_PLAZO_SQL_SEGUNDOS es el plazo ABSOLUTO
+  // de cada operación de la cola con la base (espera de conexión, sentencias,
+  // COMMIT/ROLLBACK; ver config/dbOutbox.js). Mientras una fila está
+  // reclamada, el consumidor hace con ella dos operaciones (revalidar y
+  // registrar el resultado) y un envío, más el margen tras cerrar un envío
+  // vencido: todo eso tiene que caber en el reclamo.
+  const ocupacion = envio + 2 * sql + MARGEN_TRAS_CIERRE_SEGUNDOS;
+  if (reclamo <= ocupacion) {
+    errores.push(error('OUTBOX_PLAZO_SQL_SEGUNDOS', 'invalido',
+      `Con estos valores una fila reclamada puede tardar ${ocupacion} s (envío ${envio} s + ` +
+      `2 operaciones de base de ${sql} s + ${MARGEN_TRAS_CIERRE_SEGUNDOS} s de margen), y el ` +
+      `reclamo dura ${reclamo} s: debe ser mayor. Baja OUTBOX_PLAZO_SQL_SEGUNDOS o sube ` +
+      'OUTBOX_PLAZO_RECLAMO_SEGUNDOS.'));
+  }
+}
+// Margen de correo.service.js tras destruir el socket de un envío vencido.
+const MARGEN_TRAS_CIERRE_SEGUNDOS = 2;
+
+// H6 (revisión 2026-10-21) — en producción el correo no puede viajar en claro.
+// correo.service.js ya IMPONE TLS en producción; esto hace que una
+// configuración incoherente (que con TLS impuesto no podría enviar, o que
+// apaga la verificación de certificados) falle al arrancar y no al primer
+// envío.
+function revisarSmtp(errores, env) {
+  const secure = String(env.SMTP_SECURE || '').trim().toLowerCase();
+  const puerto = entero(env.SMTP_PORT, '587');
+  if (!['true', 'false'].includes(secure)) {
+    errores.push(error('SMTP_SECURE', 'invalido',
+      "Debe ser 'true' (TLS implícito, puerto 465) o 'false' (STARTTLS obligatorio, puerto 587). " +
+      'Para Zoho Mail, ver docs/despliegue.md.'));
+  } else if (secure === 'true' && puerto !== 465) {
+    errores.push(error('SMTP_PORT', 'invalido',
+      `Con SMTP_SECURE=true (TLS implícito) el puerto es 465, no ${puerto}.`));
+  } else if (secure === 'false' && puerto === 465) {
+    errores.push(error('SMTP_SECURE', 'invalido',
+      'El puerto 465 es TLS implícito: usa SMTP_SECURE=true. Con STARTTLS, el puerto es 587.'));
+  }
+  if (String(env.NODE_TLS_REJECT_UNAUTHORIZED || '').trim() === '0') {
+    errores.push(error('NODE_TLS_REJECT_UNAUTHORIZED', 'invalido',
+      'Con valor 0, Node no verifica ningún certificado TLS (tampoco el del SMTP ni el de ' +
+      'Google): un intermediario podría suplantarlos. Quítala del entorno.'));
+  }
+  if (Boolean((env.SMTP_USER || '').trim()) !== Boolean(env.SMTP_PASS || '')) {
+    errores.push(error('SMTP_PASS', 'invalido',
+      'SMTP_USER y SMTP_PASS van juntas: o las dos (servidor con autenticación) o ninguna.'));
+  }
+  if (!(env.SMTP_FROM || '').trim()) {
+    errores.push(error('SMTP_FROM', 'ausente',
+      'Remitente de las notificaciones. Con Zoho debe ser la misma cuenta que SMTP_USER.'));
+  }
+  const url = (env.APP_URL_PUBLICA || '').trim();
+  if (!url) {
+    errores.push(error('APP_URL_PUBLICA', 'ausente',
+      'URL pública del sistema (ej. https://evaluacion.miempresa.com): es el enlace de los correos.'));
+  } else if (!/^https:\/\/[^\s/]+/.test(url)) {
+    errores.push(error('APP_URL_PUBLICA', 'invalido', 'Debe empezar por https://.'));
+  }
+}
+
 // Devuelve la lista de errores (vacía = configuración admisible).
-// FUERA de producción no exige nada: los valores de desarrollo son legítimos
-// ahí, y es lo que permite que `docker compose --profile dev up` siga
-// funcionando sin secretos reales.
+// FUERA de producción solo exige la coherencia de los plazos: los valores de
+// desarrollo son legítimos ahí, y es lo que permite que
+// `docker compose --profile dev up` siga funcionando sin secretos reales.
 function validarConfiguracion(env = process.env) {
   const errores = [];
+  revisarPlazos(errores, env);
   if ((env.NODE_ENV || 'development') !== 'production') return errores;
 
   // --- H1: el login simulado no puede existir en producción ---------------
@@ -137,6 +224,7 @@ function validarConfiguracion(env = process.env) {
       'recordatorios). Sin él, los correos solo se simularían. Define también SMTP_PORT, ' +
       'SMTP_USER/SMTP_PASS si el servidor exige autenticación, y SMTP_FROM.'));
   }
+  revisarSmtp(errores, env);
 
   return errores;
 }
@@ -144,7 +232,7 @@ function validarConfiguracion(env = process.env) {
 // Mensaje de varias líneas para volcar en consola antes de abortar.
 function explicarErrores(errores) {
   return [
-    'CONFIGURACION INSEGURA: el backend no puede arrancar en produccion.',
+    'CONFIGURACION INSEGURA O INCOHERENTE: el backend no puede arrancar.',
     ...errores.map((e) => `  - ${e.mensaje}`),
     '',
     'Corrige estas variables de entorno y vuelve a desplegar.',
@@ -153,4 +241,5 @@ function explicarErrores(errores) {
 }
 
 module.exports = { validarConfiguracion, explicarErrores, clientIdGoogleValido, normalizarClientIdGoogle,
+                   MARGEN_TRAS_CIERRE_SEGUNDOS,
                    VALORES_DE_EJEMPLO, LONGITUD_MINIMA_SECRETO, MOTIVOS };

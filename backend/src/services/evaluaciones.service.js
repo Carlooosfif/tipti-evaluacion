@@ -26,6 +26,8 @@ const motor = require('./motor.service');
 const { puede, rolesCon } = require('../config/permisos');
 const outboxRepo = require('../repositories/outbox.repo');
 const { etiquetaDesdeSnapshot } = require('../utils/periodo.util');
+const { PERMISO_POR_TIPO, plantillas } = require('../utils/notificaciones.util');
+const { APP_URL_PUBLICA } = require('../config/env');
 
 const EDITABLES = ['en_progreso', 'reabierta'];
 
@@ -73,31 +75,36 @@ async function recalcularYPersistir(client, ev, usuario) {
 
 // M-15 — aviso de "evaluación lista" a quien puede reabrirla, ENCOLADO en la
 // transacción de marcarLista: si el cierre se revierte, no hay aviso. Los
-// destinatarios salen del RBAC (rolesCon), no de un nombre de rol escrito
-// aquí, y se excluye a quien la marcó (un admin no necesita que le avisen de
+// destinatarios salen del RBAC con el MISMO permiso que el consumidor
+// revalida al enviar (utils/notificaciones.util.js::PERMISO_POR_TIPO), y se
+// excluye a quien la marcó, por cédula (un admin no necesita que le avisen de
 // lo que acaba de hacer). La clave incluye fecha_lista: un reintento no
 // duplica, pero reabrir y volver a marcar lista sí vuelve a avisar.
-async function notificarLista(client, ev, puntajes, fechaLista, autor) {
+// H3: el aviso ya no lleva el puntaje ni el correo del autor; nombre y enlace.
+async function notificarLista(client, ev, fechaLista, autor) {
   const { rows: destinatarios } = await client.query(
     `SELECT cedula, correo FROM colaboradores
-      WHERE activo_app AND rol::text = ANY($1::text[]) AND lower(correo) <> lower($2)
+      WHERE activo_app AND rol::text = ANY($1::text[]) AND cedula IS DISTINCT FROM $2
       ORDER BY cedula`,
-    [rolesCon('evaluaciones.reabrir'), String(autor || '')]);
+    [rolesCon(PERMISO_POR_TIPO.evaluacion_lista), autor?.cedula ?? null]);
   if (!destinatarios.length) return 0;
   // El pasado se describe con el snapshot del período (CLAUDE.md).
   const { rows: p } = await client.query(
     `SELECT anio, numero_periodo, frecuencia FROM config_periodo WHERE id=$1`, [ev.periodo_id]);
   const etiqueta = etiquetaDesdeSnapshot(p[0] || ev);
   const marca = new Date(fechaLista || Date.now()).toISOString();
+  const { asunto, cuerpo } = plantillas.evaluacionLista(
+    { nombre: ev.nombre_colaborador, etiqueta, url: APP_URL_PUBLICA });
   let encoladas = 0;
   for (const d of destinatarios) {
     const ok = await outboxRepo.encolar(client, {
       clave: `lista:${ev.id}:${d.cedula}:${marca}`,
       tipo: 'evaluacion_lista',
+      cedula: d.cedula,
+      contexto: { evaluacion_id: ev.id },
       para: d.correo,
-      asunto: `Evaluación lista: ${ev.nombre_colaborador} (${etiqueta})`,
-      cuerpo: `La evaluación de ${ev.nombre_colaborador} (${etiqueta}) fue marcada como ` +
-              `revisada y lista por ${autor}.\n\nPuntaje final: ${puntajes.puntaje_final ?? 'sin calcular'}.`,
+      asunto,
+      cuerpo,
     });
     if (ok) encoladas += 1;
   }
@@ -253,7 +260,7 @@ module.exports = {
         `UPDATE evaluaciones
             SET estado='lista', fecha_lista=now(), marcada_lista_por=$2
           WHERE id=$1 RETURNING fecha_lista`, [id, user.correo]);
-      const encoladas = await notificarLista(client, ev, puntajes, marcada[0]?.fecha_lista, user.correo);
+      const encoladas = await notificarLista(client, ev, marcada[0]?.fecha_lista, user);
       await client.query(
         `INSERT INTO bitacora (evaluacion_id, usuario, accion, detalle)
          VALUES ($1,$2,'marcar_lista',$3),

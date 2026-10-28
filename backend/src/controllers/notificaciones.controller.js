@@ -11,6 +11,9 @@ const db = require('../config/db');
 const outboxRepo = require('../repositories/outbox.repo');
 const { AppError } = require('../middleware/error');
 const { etiquetaPeriodo } = require('../utils/periodo.util');
+const { PERMISO_POR_TIPO, plantillas } = require('../utils/notificaciones.util');
+const { rolesCon } = require('../config/permisos');
+const { APP_URL_PUBLICA } = require('../config/env');
 
 module.exports = {
   recordatorio: async (req, res, next) => {
@@ -27,13 +30,16 @@ module.exports = {
         // correo de hoy. Antes se enviaba al snapshot, así que tras un cambio de
         // correo el recordatorio salía hacia un buzón inexistente.
         // Solo a cuentas activas: a quien está dado de baja no se le recuerda nada.
+        // H3: y con el permiso que el consumidor revalida al enviar
+        // (PERMISO_POR_TIPO); el correo, en cambio, lo vuelve a resolver él.
         const { rows } = await client.query(
           `SELECT c.cedula, c.correo, c.nombre_completo, COUNT(*) AS pendientes
              FROM evaluaciones e
              JOIN colaboradores c ON c.cedula = e.cedula_evaluador_actual
             WHERE e.periodo_id=$1 AND e.estado IN ('en_progreso','reabierta')
-              AND c.activo_app
-            GROUP BY c.cedula, c.correo, c.nombre_completo ORDER BY 4 DESC`, [id]);
+              AND c.activo_app AND c.rol::text = ANY($2::text[])
+            GROUP BY c.cedula, c.correo, c.nombre_completo ORDER BY 4 DESC`,
+          [id, rolesCon(PERMISO_POR_TIPO.recordatorio)]);
         const etiqueta = etiquetaPeriodo(p[0].anio, p[0].numero_periodo, p[0].frecuencia);
         // Cada petición es un recordatorio NUEVO (pedirlo dos veces es
         // intencional), así que la clave lleva un lote por petición: dentro del
@@ -43,9 +49,11 @@ module.exports = {
           await outboxRepo.encolar(client, {
             clave: `recordatorio:${id}:${r.cedula}:${lote}`,
             tipo: 'recordatorio',
+            cedula: r.cedula,
+            contexto: { periodo_id: id },
             para: r.correo,
-            asunto: `Recordatorio: ${r.pendientes} evaluaciones pendientes (${etiqueta})`,
-            cuerpo: p[0].mensaje_recordatorio || 'Tienes evaluaciones pendientes por completar.',
+            ...plantillas.recordatorio({ etiqueta, mensaje: p[0].mensaje_recordatorio,
+                                         pendientes: r.pendientes, url: APP_URL_PUBLICA }),
           });
         }
         return { evaluadores_notificados: rows.length,

@@ -185,3 +185,115 @@ con hacerlo seguido; ya no hace falta esperar `JWT_EXPIRES`.
   `app_rw` y `analytics_ro`. Si alguna vez una herramienta conectada con esos
   roles necesitara tablas temporales, fallará con «permission denied»: es
   intencionado. El seed y las migraciones corren como `postgres`.
+
+## Correo saliente (SMTP)
+
+Las notificaciones (inicio de período, evaluación lista, recordatorios) se
+encolan en `notificaciones_outbox` y las despacha el propio backend. En
+producción, el arranque **falla** si la configuración permitiría enviar en
+claro o es incoherente; el mensaje dice qué variable y por qué.
+
+### TLS obligatorio
+
+En producción el código impone TLS en todos los casos y verifica el
+certificado del servidor contra su nombre (TLS 1.2 como mínimo):
+
+| `SMTP_SECURE` | Puerto | Qué hace |
+|---|---|---|
+| `true` | 465 | TLS implícito: la conexión es cifrada desde el primer byte |
+| `false` | 587 | STARTTLS **obligatorio**: si el servidor no lo ofrece, el envío falla antes de autenticarse |
+
+Cualquier otra combinación (465 con `false`, 587 con `true`, `SMTP_SECURE` sin
+definir) aborta el arranque. También lo abortan `NODE_TLS_REJECT_UNAUTHORIZED=0`,
+un `SMTP_USER` sin `SMTP_PASS` (o al revés), la falta de `SMTP_FROM` y una
+`APP_URL_PUBLICA` ausente o sin `https://`. En desarrollo, Mailpit funciona sin
+TLS (`SMTP_SECURE=false` y fuera de producción).
+
+### Zoho Mail
+
+Zoho admite las dos configuraciones:
+
+```
+# TLS implícito
+SMTP_HOST=smtp.zoho.com
+SMTP_PORT=465
+SMTP_SECURE=true
+
+# o STARTTLS
+SMTP_HOST=smtp.zoho.com
+SMTP_PORT=587
+SMTP_SECURE=false
+
+# en ambos casos
+SMTP_USER=evaluaciones@miempresa.com     # el correo COMPLETO de la cuenta
+SMTP_PASS=<contraseña>                   # con verificación en dos pasos: contraseña de aplicación
+SMTP_FROM=evaluaciones@miempresa.com     # la misma cuenta: Zoho rechaza otro remitente
+APP_URL_PUBLICA=https://evaluacion.miempresa.com
+```
+
+- **Host:** `smtp.zoho.com` para cuentas personales y de organizaciones
+  gratuitas; `smtppro.zoho.com` para organizaciones de pago con dominio propio.
+  La documentación de Zoho no es coherente entre páginas, y las cuentas de
+  otros centros de datos usan dominios regionales (p. ej. `.eu`). **La fuente
+  definitiva es la sección *Server Configuration* de la propia cuenta en Zoho
+  Mail.**
+- **Contraseña de aplicación:** si la cuenta tiene verificación en dos pasos,
+  la contraseña normal no sirve; se genera una específica en la configuración
+  de seguridad de Zoho.
+- Conviene una cuenta dedicada (`evaluaciones@…`), no la de una persona.
+
+### Plazos
+
+| Variable | Por defecto | Qué acota |
+|---|---|---|
+| `SMTP_PLAZO_TOTAL_SEGUNDOS` | 60 | Un envío completo, de la resolución DNS a la respuesta final. Al vencer, la conexión se **cierra** y la notificación vuelve a la cola con espera |
+| `OUTBOX_PLAZO_RECLAMO_SEGUNDOS` | 120 | Cuánto se reserva una notificación en curso. Debe ser al menos el doble del anterior |
+| `OUTBOX_PLAZO_SQL_SEGUNDOS` | 10 | Cada consulta de la cola a la base (`statement_timeout`). Menor que el reclamo |
+
+Las tres relaciones se comprueban al arrancar, en cualquier entorno.
+
+### Qué se envía y a quién
+
+- **El destinatario se resuelve al enviar**, por cédula: si la persona cambió
+  de correo desde que se encoló el aviso, sale al correo nuevo.
+- **Antes de enviar se comprueba** que la cuenta sigue activa, que su rol
+  todavía tiene el permiso de ese aviso y que el aviso sigue aplicando (el
+  recordatorio, si aún hay pendientes; el de evaluación lista, si no se
+  reabrió). Si no, el aviso queda **cancelado** con su motivo y un evento
+  `correo_cancelado` en la bitácora, y no sale.
+- **El contenido va minimizado:** nombre del evaluado (en el aviso de lista) y
+  un enlace a `APP_URL_PUBLICA`. Ni puntajes ni correos de terceros.
+- La bitácora de los correos registra cédula, tipo y clave, no el correo ni el
+  asunto.
+
+**Política de concurrencia (límite asumido):** la autorización corresponde al
+**instante de la revalidación**. Un cambio de la cuenta confirmado después de
+leerla (una baja, un cambio de rol o de correo, hecho durante la consulta de
+vigencia, su confirmación o la conversación con el servidor SMTP, que puede
+durar hasta `SMTP_PLAZO_TOTAL_SEGUNDOS`) no detiene ese envío: sale con el
+estado que se leyó. Los envíos posteriores sí ven el cambio. No se bloquean los
+cambios de cuenta mientras se habla con el SMTP, y un mensaje que el servidor
+ya aceptó no se puede retirar. Si hay que cortar los avisos de alguien con
+urgencia (una baja por un incidente), conviene desactivar la cuenta y esperar
+ese plazo antes de dar por hecho que no saldrá ninguno más.
+
+### Al actualizar a esta versión
+
+Aplicar `db/migraciones/2026-10-28-outbox-destinatario.sql` **con el backend
+detenido**. Solo toca las notificaciones **anteriores** a la versión (las que no
+tienen cédula de destinatario): las nuevas ya la traen, así que reaplicarla no
+les afecta. A cada una le asigna la cédula que figura en su **clave de
+idempotencia** (nunca la del dueño actual de su correo, que puede ser otra
+persona) y el contexto de esa misma clave. Cancela, con su evento en la
+bitácora, las pendientes que no pueden salir: las de «evaluación lista»
+(llevaban el puntaje en el cuerpo) y aquellas cuya clave no permite reconstruir
+una cédula existente.
+
+### Plazos de la cola con la base
+
+El consumidor usa su **propio** pool de conexiones (dos como máximo), y cada
+operación con la base tiene un plazo absoluto, `OUTBOX_PLAZO_SQL_SEGUNDOS`: la
+espera de conexión, cada sentencia (también COMMIT y ROLLBACK) y el
+`statement_timeout` del servidor usan ese valor, y al vencer la conexión se
+destruye en vez de volver al pool. Una base caída o saturada hace fallar ese
+ciclo del consumidor, que lo vuelve a intentar en el siguiente.

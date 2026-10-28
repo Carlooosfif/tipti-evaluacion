@@ -622,11 +622,22 @@ CREATE TABLE notificaciones_outbox (
     clave_idempotencia TEXT NOT NULL UNIQUE,   -- evita encolar dos veces lo mismo
     tipo               VARCHAR(30) NOT NULL
                        CHECK (tipo IN ('lanzamiento','evaluacion_lista','recordatorio')),
+    -- H3 (revisión 2026-10-21): el destinatario es una CUENTA, no un buzón.
+    -- `para` es el correo al encolar y, una vez enviado, el correo al que de
+    -- verdad salió; el consumidor lo resuelve de nuevo por cédula al despachar
+    -- y comprueba que esa cuenta sigue activa y autorizada para el aviso.
+    -- NULLABLE solo para filas históricas anteriores a esta columna: una fila
+    -- que todavía puede enviarse no puede carecer de ella (CHECK de abajo).
+    cedula_destinatario VARCHAR(15) REFERENCES colaboradores(cedula) ON DELETE RESTRICT,
+    -- Lo mínimo para decidir si el aviso SIGUE teniendo sentido al enviarlo:
+    -- {evaluacion_id} para evaluacion_lista, {periodo_id} para los demás.
+    contexto           JSONB NOT NULL DEFAULT '{}'::jsonb,
     para               VARCHAR(160) NOT NULL,
     asunto             TEXT NOT NULL,
     cuerpo             TEXT NOT NULL,
-    estado             VARCHAR(12) NOT NULL DEFAULT 'pendiente'
-                       CHECK (estado IN ('pendiente','enviando','enviado','fallido','simulado')),
+    estado             VARCHAR(12) NOT NULL DEFAULT 'pendiente',
+    -- Por qué no se envió (estado 'cancelado'). Lista cerrada.
+    motivo_cancelacion VARCHAR(30),
     intentos           INT NOT NULL DEFAULT 0,
     max_intentos       INT NOT NULL DEFAULT 5 CHECK (max_intentos > 0),
     proximo_intento    TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -636,7 +647,22 @@ CREATE TABLE notificaciones_outbox (
     creado_en          TIMESTAMPTZ NOT NULL DEFAULT now(),
     enviado_en         TIMESTAMPTZ,
     -- Un reclamo vivo siempre tiene plazo y token; fuera de 'enviando', ninguno.
-    CHECK ((estado = 'enviando') = (reclamado_hasta IS NOT NULL AND reclamo IS NOT NULL))
+    CHECK ((estado = 'enviando') = (reclamado_hasta IS NOT NULL AND reclamo IS NOT NULL)),
+    CONSTRAINT notificaciones_outbox_estado_check
+        CHECK (estado IN ('pendiente','enviando','enviado','fallido','simulado','cancelado')),
+    -- Cancelada <=> con motivo, y el motivo es de la lista cerrada.
+    CONSTRAINT notificaciones_outbox_cancelacion_check
+        CHECK ((estado = 'cancelado') = (motivo_cancelacion IS NOT NULL)
+               AND (motivo_cancelacion IS NULL OR motivo_cancelacion IN
+                    ('cuenta_inexistente','cuenta_inactiva','sin_permiso','sin_pendientes',
+                     'sin_asignaciones','ya_no_lista','plantilla_retirada','sin_destinatario'))),
+    -- Lo que todavía puede salir tiene destinatario y el contexto de su tipo:
+    -- el consumidor nunca encuentra una fila que no sepa revalidar.
+    CONSTRAINT notificaciones_outbox_enviable_check
+        CHECK (estado NOT IN ('pendiente','enviando')
+               OR (cedula_destinatario IS NOT NULL
+                   AND CASE tipo WHEN 'evaluacion_lista' THEN contexto ? 'evaluacion_id'
+                                 ELSE contexto ? 'periodo_id' END))
 );
 CREATE INDEX ix_outbox_pendientes ON notificaciones_outbox (proximo_intento)
     WHERE estado = 'pendiente';

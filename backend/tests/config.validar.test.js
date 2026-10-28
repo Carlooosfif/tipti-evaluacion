@@ -18,7 +18,13 @@ const SEGURA = {
   SERVICE_TOKEN: 'Z3xN8bV5cM2qW7eR4tY1uI6oP9aS0dF3gH8jK5lQ2wE7',
   DATABASE_URL: 'postgresql://app_rw:S3cr3t0Real@db:5432/tipti_eval',
   CORS_ORIGINS: 'https://evaluacion.miempresa.com',
-  SMTP_HOST: 'smtp.miempresa.com',
+  SMTP_HOST: 'smtp.zoho.com',
+  SMTP_PORT: '587',
+  SMTP_SECURE: 'false',
+  SMTP_USER: 'evaluaciones@miempresa.com',
+  SMTP_PASS: 'contraseña-de-aplicación',
+  SMTP_FROM: 'evaluaciones@miempresa.com',
+  APP_URL_PUBLICA: 'https://evaluacion.miempresa.com',
 };
 const variantes = (cambios) => ({ ...SEGURA, ...cambios });
 const variables = (env) => validarConfiguracion(env).map((e) => e.variable);
@@ -97,6 +103,79 @@ describe('M-15 — correo real obligatorio en producción', () => {
 
   test('fuera de producción, sin SMTP_HOST se arranca (modo consola)', () => {
     expect(validarConfiguracion({ NODE_ENV: 'development' })).toEqual([]);
+  });
+});
+
+// H6 (revisión 2026-10-21) — en producción el correo no viaja en claro. Las
+// dos configuraciones de Zoho (465 con TLS implícito y 587 con STARTTLS) son
+// válidas; cualquier combinación que con TLS impuesto no podría enviar, o que
+// apaga la verificación de certificados, aborta el arranque.
+describe('H6 — TLS de SMTP en producción', () => {
+  test.each([
+    [{ SMTP_PORT: '465', SMTP_SECURE: 'true' }],
+    [{ SMTP_PORT: '587', SMTP_SECURE: 'false' }],
+    [{ SMTP_PORT: '587', SMTP_SECURE: 'FALSE' }],
+  ])('%j es válida', (cambios) => {
+    expect(validarConfiguracion(variantes(cambios))).toEqual([]);
+  });
+
+  test.each([
+    [{ SMTP_SECURE: undefined }, 'SMTP_SECURE', 'sin definir: no se elige la política de TLS por omisión'],
+    [{ SMTP_SECURE: 'si' }, 'SMTP_SECURE', 'valor no admitido'],
+    [{ SMTP_PORT: '465', SMTP_SECURE: 'false' }, 'SMTP_SECURE', '465 es TLS implícito'],
+    [{ SMTP_PORT: '587', SMTP_SECURE: 'true' }, 'SMTP_PORT', 'TLS implícito contra un puerto STARTTLS'],
+    [{ NODE_TLS_REJECT_UNAUTHORIZED: '0' }, 'NODE_TLS_REJECT_UNAUTHORIZED', 'sin verificar certificados'],
+    [{ SMTP_PASS: '' }, 'SMTP_PASS', 'usuario sin contraseña'],
+    [{ SMTP_USER: '' }, 'SMTP_PASS', 'contraseña sin usuario'],
+    [{ SMTP_FROM: '' }, 'SMTP_FROM', 'sin remitente'],
+    [{ APP_URL_PUBLICA: '' }, 'APP_URL_PUBLICA', 'sin enlace para los correos'],
+    [{ APP_URL_PUBLICA: 'http://evaluacion.miempresa.com' }, 'APP_URL_PUBLICA', 'enlace sin https'],
+  ])('%j aborta en %s (%s)', (cambios, variable) => {
+    expect(variables(variantes(cambios))).toContain(variable);
+  });
+
+  test('fuera de producción no se exige nada de esto (Mailpit sin TLS)', () => {
+    expect(validarConfiguracion({ NODE_ENV: 'development', SMTP_HOST: 'mailpit', SMTP_PORT: '1025' }))
+      .toEqual([]);
+  });
+});
+
+// H7 — la relación entre plazos se exige en TODOS los entornos: es una
+// invariante, no un secreto de producción.
+describe('H7 — coherencia de los plazos de la outbox', () => {
+  test.each(['development', 'production'])('valores por defecto: coherentes (%s)', (NODE_ENV) => {
+    expect(variables(NODE_ENV === 'production' ? SEGURA : { NODE_ENV })).toEqual([]);
+  });
+
+  test.each([
+    [{ OUTBOX_PLAZO_RECLAMO_SEGUNDOS: '100', SMTP_PLAZO_TOTAL_SEGUNDOS: '60' }, 'OUTBOX_PLAZO_RECLAMO_SEGUNDOS'],
+    [{ OUTBOX_PLAZO_SQL_SEGUNDOS: '120' }, 'OUTBOX_PLAZO_SQL_SEGUNDOS'],
+    [{ SMTP_PLAZO_TOTAL_SEGUNDOS: '0' }, 'SMTP_PLAZO_TOTAL_SEGUNDOS'],
+    [{ OUTBOX_PLAZO_SQL_SEGUNDOS: 'diez' }, 'OUTBOX_PLAZO_SQL_SEGUNDOS'],
+  ])('%j aborta en %s, también en desarrollo', (cambios, variable) => {
+    expect(variables({ NODE_ENV: 'development', ...cambios })).toContain(variable);
+  });
+
+  test('justo el doble se acepta', () => {
+    expect(variables({ NODE_ENV: 'development', OUTBOX_PLAZO_RECLAMO_SEGUNDOS: '120',
+                       SMTP_PLAZO_TOTAL_SEGUNDOS: '60' })).toEqual([]);
+  });
+
+  // O1 (revisión 2026-10-28): con una fila reclamada, el consumidor hace dos
+  // operaciones de base (revalidar y registrar), cada una con plazo absoluto
+  // OUTBOX_PLAZO_SQL_SEGUNDOS, y un envío, más el margen tras cerrar uno
+  // vencido. Todo debe caber en el reclamo: 60 + 2 × sql + 2 < 120.
+  test.each([['28', true], ['29', false], ['30', false]])(
+    'OUTBOX_PLAZO_SQL_SEGUNDOS=%s con reclamo 120 y envío 60 -> válido: %s', (sql, valido) => {
+      const r = variables({ NODE_ENV: 'development', OUTBOX_PLAZO_RECLAMO_SEGUNDOS: '120',
+                            SMTP_PLAZO_TOTAL_SEGUNDOS: '60', OUTBOX_PLAZO_SQL_SEGUNDOS: sql });
+      expect(r.includes('OUTBOX_PLAZO_SQL_SEGUNDOS')).toBe(!valido);
+    });
+
+  test('el margen tras cerrar un envío es el mismo que usa el transporte', () => {
+    const { MARGEN_TRAS_CIERRE_SEGUNDOS } = require('../src/config/validar');
+    const { MARGEN_TRAS_CIERRE_MS } = require('../src/services/correo.service');
+    expect(MARGEN_TRAS_CIERRE_SEGUNDOS * 1000).toBe(MARGEN_TRAS_CIERRE_MS);
   });
 });
 

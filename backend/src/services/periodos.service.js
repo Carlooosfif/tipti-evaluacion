@@ -25,6 +25,9 @@ const empresaRepo = require('../repositories/empresa.repo');
 const outboxRepo = require('../repositories/outbox.repo');
 const { SUJETO_EVALUACION } = require('../repositories/colaboradores.repo');
 const { periodosPorAnio, etiquetaPeriodo, configDesdeSecciones } = require('../utils/periodo.util');
+const { PERMISO_POR_TIPO, plantillas } = require('../utils/notificaciones.util');
+const { rolesCon } = require('../config/permisos');
+const { APP_URL_PUBLICA } = require('../config/env');
 
 module.exports = {
   listar: async () => {
@@ -181,21 +184,24 @@ module.exports = {
       // por CÉDULA y dirigido a su correo VIGENTE (mismo criterio que los
       // recordatorios: el snapshot dice a quién se asignó; para escribirle
       // hace falta su correo de hoy). La clave hace idempotente la reactivación.
+      // H3: solo cuentas con el permiso que el consumidor revalida al enviar
+      // (PERMISO_POR_TIPO): si no, el aviso se encolaría para cancelarse.
       const { rows: evaluadores } = await client.query(
         `SELECT c.cedula, c.correo, COUNT(*)::int AS asignadas
            FROM evaluaciones e
            JOIN colaboradores c ON c.cedula = e.cedula_evaluador_actual
-          WHERE e.periodo_id = $1 AND c.activo_app
-          GROUP BY c.cedula, c.correo ORDER BY c.cedula`, [id]);
+          WHERE e.periodo_id = $1 AND c.activo_app AND c.rol::text = ANY($2::text[])
+          GROUP BY c.cedula, c.correo ORDER BY c.cedula`, [id, rolesCon(PERMISO_POR_TIPO.lanzamiento)]);
       let encoladas = 0;
       for (const ev of evaluadores) {
         const ok = await outboxRepo.encolar(client, {
           clave: `lanzamiento:${id}:${ev.cedula}`,
           tipo: 'lanzamiento',
+          cedula: ev.cedula,
+          contexto: { periodo_id: id },
           para: ev.correo,
-          asunto: `Inicio del período de evaluación ${etiqueta}`,
-          cuerpo: `${periodo.mensaje_lanzamiento || `Se abrió el período de evaluación ${etiqueta}.`}\n\n` +
-                  `Tienes ${ev.asignadas} evaluación(es) asignada(s) en este período.`,
+          ...plantillas.lanzamiento({ etiqueta, mensaje: periodo.mensaje_lanzamiento,
+                                      asignadas: ev.asignadas, url: APP_URL_PUBLICA }),
         });
         if (ok) encoladas += 1;
       }

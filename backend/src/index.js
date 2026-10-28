@@ -11,11 +11,16 @@ const helmet = require('helmet');
 const { PORT, NODE_ENV, esProduccion, CORS_ORIGINS } = require('./config/env');
 const routes = require('./routes');
 const { errorHandler } = require('./middleware/error');
+const { asignarPeticion } = require('./middleware/peticion');
 const limitadores = require('./middleware/limitadores');
 
 const { limitadorAuth, limitadorAuthPorIP } = limitadores;
 
 const app = express();
+
+// Id de petición antes que nada: hasta un error de las capas de abajo (CORS,
+// JSON mal formado) queda correlacionable (middleware/peticion.js).
+app.use(asignarPeticion);
 
 // El backend siempre queda detrás del nginx del frontend, que reenvía la IP
 // real en X-Forwarded-For (ver frontend/nginx.conf). Sin esto, TODAS las

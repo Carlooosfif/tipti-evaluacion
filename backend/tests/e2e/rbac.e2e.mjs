@@ -41,6 +41,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { probarVinculoAtomico } from './vinculo.pg.mjs';
 import { probarRevocacion } from './revocacion.pg.mjs';
+import { probarOutbox } from './outbox.pg.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const RAIZ = path.resolve(AQUI, '..', '..', '..');
@@ -410,6 +411,10 @@ async function main() {
   // Sobre cuentas propias: no toca a ninguna de las de T, cuyos tokens siguen
   // haciendo falta abajo.
   await probarRevocacion({ ok, api, abortar, puertoDb: PUERTO_DB, T });
+
+  // ---- H3/H7: outbox (destinatario vigente, cancelación, statement_timeout) -----
+  // También sobre cuentas propias: no toca a ninguna de las de T.
+  await probarOutbox({ ok, api, abortar, puertoDb: PUERTO_DB, T });
 
   // ---- 3. Diferidos: actúan sobre datos que la prueba ya no necesita ----------------
   // Desde H1 la sincronización REVOCA las sesiones de quien da de baja o cambia

@@ -5,24 +5,32 @@
 //   1. PRODUCTOR: activar un período, marcar una evaluación lista y pedir un
 //      recordatorio ENCOLAN dentro de su propia transacción — si se revierte,
 //      no queda notificación; si falla encolar, se revierte la operación.
+//      H3: encolan la CÉDULA del destinatario y el contexto del aviso, con la
+//      plantilla minimizada (sin puntajes ni correos de terceros).
 //   2. CONSUMIDOR: pendiente -> enviando (reclamo con plazo) -> enviado |
-//      simulado | pendiente con espera | fallido. Y lo que pidió la revisión:
-//      el envío SMTP ocurre FUERA de toda transacción.
+//      simulado | pendiente con espera | fallido | cancelado. El envío SMTP
+//      ocurre FUERA de toda transacción, al correo VIGENTE del destinatario, y
+//      solo si la cuenta sigue activa, autorizada y el aviso sigue aplicando.
 //   3. El modo consola nunca se registra como 'correo_enviado'.
+//   4. Cada transacción del consumidor lleva su statement_timeout.
 // ============================================================================
 jest.mock('../src/config/db');
+jest.mock('../src/config/dbOutbox');
 jest.mock('../src/repositories/config.repo');
 jest.mock('../src/repositories/empresa.repo');
 jest.mock('../src/repositories/colaboradores.repo', () => ({ SUJETO_EVALUACION: 'TRUE' }));
 jest.mock('../src/services/correo.service');
 
 const db = require('../src/config/db');
+const dbOutbox = require('../src/config/dbOutbox');
 const correo = require('../src/services/correo.service');
 const outboxRepo = require('../src/repositories/outbox.repo');
 const consumidor = require('../src/services/outbox.consumidor');
 const periodos = require('../src/services/periodos.service');
 const evaluaciones = require('../src/services/evaluaciones.service');
 const notificaciones = require('../src/controllers/notificaciones.controller');
+const { ROLES, rolesCon } = require('../src/config/permisos');
+const { PERMISO_POR_TIPO, motivoCancelacion } = require('../src/utils/notificaciones.util');
 
 // ----------------------------------------------------------------------------
 // Transacción falsa con semántica real de commit/rollback: lo ejecutado dentro
@@ -46,9 +54,15 @@ function baseTransaccional(responder) {
   });
   return confirmado;
 }
-const encoladas = (sentencias) => sentencias
-  .filter((s) => /INSERT INTO notificaciones_outbox/.test(s.sql))
-  .map((s) => ({ clave: s.params[0], tipo: s.params[1], para: s.params[2], asunto: s.params[3] }));
+// Orden del INSERT de outbox.repo::encolar: clave, tipo, cédula, contexto,
+// para, asunto, cuerpo, max_intentos.
+const insertsOutbox = (sentencias) => sentencias.filter((s) => /INSERT INTO notificaciones_outbox/.test(s.sql));
+const encoladas = (sentencias) => insertsOutbox(sentencias).map((s) => ({
+  clave: s.params[0], tipo: s.params[1], cedula: s.params[2], contexto: JSON.parse(s.params[3]),
+  para: s.params[4], asunto: s.params[5] }));
+const cuerpos = (sentencias) => insertsOutbox(sentencias).map((s) => s.params[6]);
+const URL_SISTEMA = 'http://localhost:8080';
+const PIE = `\n\nEntra al sistema para ver el detalle: ${URL_SISTEMA}`;
 
 // --- respuestas por patrón -------------------------------------------------
 const PERIODO = { id: 7, anio: 2026, numero_periodo: 3, frecuencia: 'trimestral',
@@ -71,17 +85,22 @@ function respuestasActivar({ fallarEn } = {}) {
 
 // ============================================================================
 describe('productor — activar período', () => {
-  test('encola un lanzamiento por evaluador, en la MISMA transacción', async () => {
+  test('encola un lanzamiento por evaluador, en la MISMA transacción, con cédula y período', async () => {
     const confirmado = baseTransaccional(respuestasActivar());
     const r = await periodos.activar(7, 'admin@x');
 
     expect(encoladas(confirmado)).toEqual([
-      { clave: 'lanzamiento:7:E1', tipo: 'lanzamiento', para: 'eva1@x',
-        asunto: 'Inicio del período de evaluación 2026-Q3' },
-      { clave: 'lanzamiento:7:E2', tipo: 'lanzamiento', para: 'eva2@x',
-        asunto: 'Inicio del período de evaluación 2026-Q3' },
+      { clave: 'lanzamiento:7:E1', tipo: 'lanzamiento', cedula: 'E1', contexto: { periodo_id: 7 },
+        para: 'eva1@x', asunto: 'Inicio del período de evaluación 2026-Q3' },
+      { clave: 'lanzamiento:7:E2', tipo: 'lanzamiento', cedula: 'E2', contexto: { periodo_id: 7 },
+        para: 'eva2@x', asunto: 'Inicio del período de evaluación 2026-Q3' },
     ]);
+    expect(cuerpos(confirmado)[0])
+      .toBe(`Arranca el ciclo Q3.\n\nTienes 3 evaluación(es) asignada(s) en este período.${PIE}`);
     expect(r.notificaciones_encoladas).toBe(2);
+    // H3: solo cuentas con el permiso que el consumidor revalidará al enviar.
+    const q = confirmado.find((s) => /GROUP BY c\.cedula, c\.correo ORDER BY c\.cedula/.test(s.sql));
+    expect(q.params).toEqual([7, rolesCon(PERMISO_POR_TIPO.lanzamiento)]);
     // Nada por fuera de la transacción (db.query lanzaría).
     expect(db.query).not.toHaveBeenCalled();
     // Ya no existe el evento "notificar_lanzamiento" que no notificaba nada.
@@ -144,15 +163,23 @@ describe('productor — marcar evaluación lista', () => {
     await evaluaciones.marcarLista(10, EVALUADOR);
 
     expect(encoladas(confirmado)).toEqual([
-      { clave: 'lista:10:A1:2026-10-12T15:00:00.000Z', tipo: 'evaluacion_lista', para: 'rrhh1@x',
-        asunto: 'Evaluación lista: Ana Pérez (2026-Q3)' },
-      { clave: 'lista:10:A2:2026-10-12T15:00:00.000Z', tipo: 'evaluacion_lista', para: 'rrhh2@x',
-        asunto: 'Evaluación lista: Ana Pérez (2026-Q3)' },
+      { clave: 'lista:10:A1:2026-10-12T15:00:00.000Z', tipo: 'evaluacion_lista', cedula: 'A1',
+        contexto: { evaluacion_id: 10 }, para: 'rrhh1@x', asunto: 'Evaluación lista: Ana Pérez (2026-Q3)' },
+      { clave: 'lista:10:A2:2026-10-12T15:00:00.000Z', tipo: 'evaluacion_lista', cedula: 'A2',
+        contexto: { evaluacion_id: 10 }, para: 'rrhh2@x', asunto: 'Evaluación lista: Ana Pérez (2026-Q3)' },
     ]);
     // Destinatarios por RBAC (rolesCon), no por un nombre de rol cableado,
-    // y sin avisar a quien la marcó.
+    // y sin avisar a quien la marcó — por CÉDULA, que es la identidad.
     const dest = confirmado.find((s) => /FROM colaboradores\s+WHERE activo_app AND rol/.test(s.sql));
-    expect(dest.params).toEqual([['administrador'], 'eva1@x']);
+    expect(dest.params).toEqual([rolesCon(PERMISO_POR_TIPO.evaluacion_lista), 'E1']);
+  });
+
+  test('H3 — el aviso ya no lleva el puntaje ni el correo del autor: nombre y enlace', async () => {
+    const confirmado = baseTransaccional(respuestas());
+    await evaluaciones.marcarLista(10, EVALUADOR);
+    const [cuerpo] = cuerpos(confirmado);
+    expect(cuerpo).toBe(`La evaluación de Ana Pérez (2026-Q3) fue marcada como revisada y lista.${PIE}`);
+    expect(cuerpo).not.toMatch(/[Pp]untaje|5\.0|eva1@x/);
   });
 
   test('ROLLBACK: si falla la bitácora de marcar_lista, no queda aviso ni estado lista', async () => {
@@ -189,10 +216,14 @@ describe('productor — recordatorios pasan por la outbox', () => {
     const e = encoladas(confirmado);
     expect(e.map((x) => x.tipo)).toEqual(['recordatorio', 'recordatorio']);
     expect(e[0].asunto).toBe('Recordatorio: 4 evaluaciones pendientes (2026-Q3)');
+    expect(e.map((x) => [x.cedula, x.contexto])).toEqual([['E1', { periodo_id: 7 }], ['E2', { periodo_id: 7 }]]);
+    expect(cuerpos(confirmado)[0]).toBe(`Tienes evaluaciones pendientes por completar.${PIE}`);
     const [lote1] = e.map((x) => x.clave.split(':')[3]);
     expect(e[0].clave).toBe(`recordatorio:7:E1:${lote1}`);
     expect(e[1].clave).toBe(`recordatorio:7:E2:${lote1}`); // mismo lote en la petición
     expect(res.json).toHaveBeenCalledWith({ evaluadores_notificados: 2, total_pendientes: 5 });
+    const q = confirmado.find((s) => /e\.estado IN \('en_progreso','reabierta'\)/.test(s.sql));
+    expect(q.params).toEqual([7, rolesCon(PERMISO_POR_TIPO.recordatorio)]);
 
     // Una segunda petición es un recordatorio NUEVO: otro lote, otras claves.
     const confirmado2 = baseTransaccional(respuestas());
@@ -221,6 +252,42 @@ describe('outbox.encolar exige la transacción del llamador', () => {
     await expect(outboxRepo.encolar({ query: jest.fn() }, { clave: 'x', tipo: 'spam' }))
       .rejects.toThrow(/Tipo de notificación desconocido/);
   });
+  test('H3 — sin la cédula del destinatario no se encola (el correo solo es contacto)', async () => {
+    const client = { query: jest.fn() };
+    await expect(outboxRepo.encolar(client, { clave: 'x', tipo: 'recordatorio', para: 'a@x' }))
+      .rejects.toThrow(/cédula del destinatario/);
+    expect(client.query).not.toHaveBeenCalled();
+  });
+});
+
+// ============================================================================
+// H3 — la decisión de enviar o cancelar, PURA, derivada de config/permisos.js.
+// ============================================================================
+describe('H3 — motivoCancelacion', () => {
+  const activa = (rol) => ({ cedula: 'C1', correo: 'c@x', rol, activo_app: true });
+
+  test.each(Object.keys(PERMISO_POR_TIPO))('%s: puede recibirlo exactamente quien tiene su permiso', (tipo) => {
+    const permitidos = rolesCon(PERMISO_POR_TIPO[tipo]);
+    for (const rol of [...ROLES, null]) {
+      const motivo = motivoCancelacion({ tipo, cuenta: activa(rol), avisoVigente: true });
+      expect([rol, motivo]).toEqual([rol, permitidos.includes(rol) ? null : 'sin_permiso']);
+    }
+  });
+
+  test.each([
+    [{ cuenta: null }, 'cuenta_inexistente'],
+    [{ cuenta: { ...activa('administrador'), activo_app: false } }, 'cuenta_inactiva'],
+  ])('%j -> %s', (caso, motivo) => {
+    expect(motivoCancelacion({ tipo: 'evaluacion_lista', avisoVigente: true, ...caso })).toBe(motivo);
+  });
+
+  test.each([
+    ['evaluacion_lista', 'administrador', 'ya_no_lista'],
+    ['lanzamiento', 'evaluador', 'sin_asignaciones'],
+    ['recordatorio', 'evaluador', 'sin_pendientes'],
+  ])('%s que ya no aplica -> %s', (tipo, rol, motivo) => {
+    expect(motivoCancelacion({ tipo, cuenta: activa(rol), avisoVigente: false })).toBe(motivo);
+  });
 });
 
 // ============================================================================
@@ -228,17 +295,29 @@ describe('outbox.encolar exige la transacción del llamador', () => {
 // sentencias de outbox.repo.js (se reconocen por patrón), con un reloj
 // controlable para probar esperas y plazos de reclamo.
 // ============================================================================
-function almacen(filasIniciales) {
-  const s = { reloj: Date.parse('2026-10-12T10:00:00Z'), enTx: false, token: 0,
-              bitacora: [], filas: filasIniciales.map((f, i) => ({
+function almacen(filasIniciales, { cuentas, avisoVigente = true } = {}) {
+  const s = { reloj: Date.parse('2026-10-12T10:00:00Z'), enTx: false, token: 0, avisoVigente,
+              bitacora: [], transacciones: [],
+              cuentas: cuentas || {},
+              filas: filasIniciales.map((f, i) => ({
                 id: i + 1, estado: 'pendiente', intentos: 0, max_intentos: 5,
                 proximo_intento: Date.parse('2026-10-12T10:00:00Z'), reclamado_hasta: null,
-                reclamo: null, ultimo_error: null, enviado_en: null,
-                tipo: 'recordatorio', para: `p${i + 1}@x`, asunto: 'A', cuerpo: 'C',
+                reclamo: null, ultimo_error: null, enviado_en: null, motivo_cancelacion: null,
+                tipo: 'recordatorio', cedula_destinatario: `C${i + 1}`, contexto: { periodo_id: 7 },
+                para: `p${i + 1}@x`, asunto: 'A', cuerpo: 'C',
                 clave_idempotencia: `clave-${i + 1}`, ...f })) };
+  // Por defecto, cada destinatario es un evaluador activo cuyo correo vigente
+  // es el mismo que se encoló.
+  for (const f of s.filas) {
+    if (!(f.cedula_destinatario in s.cuentas)) {
+      s.cuentas[f.cedula_destinatario] = { cedula: f.cedula_destinatario, correo: f.para,
+                                           rol: 'evaluador', activo_app: true };
+    }
+  }
   const buscar = (id) => s.filas.find((f) => f.id === id);
   const query = async (sql, params = []) => {
-    if (/INSERT INTO bitacora/.test(sql)) {
+    s.transacciones[s.transacciones.length - 1]?.push(sql.trim().split(/\s+/)[0]);
+    if (/INSERT INTO bitacora/.test(sql) && !/WITH agotadas/.test(sql)) {
       s.bitacora.push({ accion: params[0], detalle: JSON.parse(params[1]) });
       return { rows: [], rowCount: 1 };
     }
@@ -253,20 +332,35 @@ function almacen(filasIniciales) {
                          reclamado_hasta: s.reloj + params[0] * 1000, reclamo: `tok-${++s.token}` });
       return { rows: [{ ...f }] };
     }
+    if (/FROM colaboradores WHERE cedula = \$1/.test(sql)) {  // destinatario: la cuenta HOY
+      const c = s.cuentas[params[0]];
+      return { rows: c ? [{ ...c }] : [] };
+    }
+    if (/AS vigente/.test(sql)) return { rows: [{ vigente: s.avisoVigente }] };
     if (/SET estado = 'fallido', reclamado_hasta = NULL/.test(sql)) { // recuperarAgotados
       const rows = s.filas.filter((x) => x.estado === 'enviando' && x.reclamado_hasta < s.reloj
                                        && x.intentos >= x.max_intentos);
+      // Una sola sentencia: cierra y audita a la vez (CTE), devuelve el conteo.
       for (const f of rows) {
         Object.assign(f, { estado: 'fallido', reclamado_hasta: null, reclamo: null,
                            ultimo_error: 'plazo de reclamo vencido sin resultado' });
+        s.bitacora.push({ accion: 'correo_fallido', detalle: { clave: f.clave_idempotencia, tipo: f.tipo,
+          cedula: f.cedula_destinatario, intentos: f.intentos, error: f.ultimo_error } });
       }
-      return { rows: rows.map((f) => ({ ...f })) };
+      return { rows: [{ n: rows.length }] };
     }
-    if (/SET estado = \$3, enviado_en/.test(sql)) {          // registrarExito
-      const [id, tok, estado] = params;
+    if (/SET estado = 'cancelado'/.test(sql)) {               // cancelar
+      const [id, tok, motivo] = params;
       const f = buscar(id);
       if (!f || f.reclamo !== tok || f.estado !== 'enviando') return { rows: [] };
-      Object.assign(f, { estado, enviado_en: s.reloj, reclamado_hasta: null, reclamo: null, ultimo_error: null });
+      Object.assign(f, { estado: 'cancelado', motivo_cancelacion: motivo, reclamado_hasta: null, reclamo: null });
+      return { rows: [{ ...f }] };
+    }
+    if (/SET estado = \$3, enviado_en/.test(sql)) {          // registrarExito
+      const [id, tok, estado, para] = params;
+      const f = buscar(id);
+      if (!f || f.reclamo !== tok || f.estado !== 'enviando') return { rows: [] };
+      Object.assign(f, { estado, para, enviado_en: s.reloj, reclamado_hasta: null, reclamo: null, ultimo_error: null });
       return { rows: [{ ...f }] };
     }
     if (/SET estado = \$3::varchar, ultimo_error/.test(sql)) { // registrarError
@@ -279,9 +373,13 @@ function almacen(filasIniciales) {
     }
     throw new Error(`SQL no esperado en el consumidor: ${sql}`);
   };
-  db.query = jest.fn(query);
-  db.tx = jest.fn(async (fn) => {
+  // El consumidor solo usa el pool de la outbox (config/dbOutbox.js), nunca
+  // el de las peticiones: si tocara config/db.js, estas dos lanzarían.
+  db.query = jest.fn(async () => { throw new Error('el consumidor no usa el pool de las peticiones'); });
+  db.tx = jest.fn(async () => { throw new Error('el consumidor no usa el pool de las peticiones'); });
+  dbOutbox.tx = jest.fn(async (fn) => {
     s.enTx = true;
+    s.transacciones.push([]);
     try { return await fn({ query }); } finally { s.enTx = false; }
   });
   return s;
@@ -311,8 +409,6 @@ describe('consumidor — ciclo de estados', () => {
     });
     await consumidor.procesarLote();
     expect(enTxDuranteEnvio).toEqual([false, false]);
-    // El reclamo es una sola sentencia (autocommit), no una tx abierta.
-    expect(db.query).toHaveBeenCalledWith(expect.stringMatching(/SET estado = 'enviando'/), expect.anything());
   });
 
   test('modo consola -> simulado, y NUNCA correo_enviado', async () => {
@@ -345,6 +441,13 @@ describe('consumidor — ciclo de estados', () => {
     expect(s.filas[0]).toMatchObject({ estado: 'enviado', intentos: 2 });
   });
 
+  test('H7 — un envío cortado por el plazo total vuelve a pendiente con smtp:EPLAZO_TOTAL', async () => {
+    const s = almacen([{}]);
+    correo.enviar.mockRejectedValueOnce(Object.assign(new Error('Plazo total'), { code: 'EPLAZO_TOTAL' }));
+    await consumidor.procesarLote();
+    expect(s.filas[0]).toMatchObject({ estado: 'pendiente', ultimo_error: 'smtp:EPLAZO_TOTAL' });
+  });
+
   test('la espera crece exponencialmente con techo de una hora', () => {
     expect([1, 2, 3, 4].map(consumidor.esperaTrasIntento)).toEqual([30, 60, 120, 240]);
     expect(consumidor.esperaTrasIntento(20)).toBe(3600);
@@ -361,11 +464,61 @@ describe('consumidor — ciclo de estados', () => {
     }
     expect(s.filas[0]).toMatchObject({ estado: 'fallido', intentos: 3, ultimo_error: 'smtp:EENVELOPE:550' });
     expect(accionesDe(s)).toEqual(['correo_fallido']);
-    expect(s.bitacora[0].detalle).toMatchObject({ clave: 'clave-1', intentos: 3, error: 'smtp:EENVELOPE:550' });
+    expect(s.bitacora[0].detalle).toEqual({ clave: 'clave-1', tipo: 'recordatorio', cedula: 'C1',
+                                            intentos: 3, error: 'smtp:EENVELOPE:550' });
 
     // Un fallido no se vuelve a reclamar.
     await consumidor.procesarLote();
     expect(correo.enviar).toHaveBeenCalledTimes(3);
+  });
+});
+
+// ============================================================================
+// H3 (revisión 2026-10-21) — destinatario vigente y autorizado AL ENVIAR.
+// ============================================================================
+describe('H3 — el consumidor revalida al destinatario antes de enviar', () => {
+  beforeEach(() => correo.enviar.mockReset().mockResolvedValue({ modo: 'smtp' }));
+
+  test('envía al correo VIGENTE de la cuenta, no al encolado, y deja constancia en `para`', async () => {
+    const s = almacen([{ para: 'buzon-viejo@x' }],
+      { cuentas: { C1: { cedula: 'C1', correo: 'buzon-nuevo@x', rol: 'evaluador', activo_app: true } } });
+    await consumidor.procesarLote();
+    expect(correo.enviar).toHaveBeenCalledWith(expect.objectContaining({ para: 'buzon-nuevo@x' }));
+    expect(s.filas[0]).toMatchObject({ estado: 'enviado', para: 'buzon-nuevo@x' });
+  });
+
+  test.each([
+    ['cuenta dada de baja', { C1: { cedula: 'C1', correo: 'p1@x', rol: 'evaluador', activo_app: false } }, true, 'cuenta_inactiva'],
+    ['cuenta degradada a lectura', { C1: { cedula: 'C1', correo: 'p1@x', rol: 'lectura', activo_app: true } }, true, 'sin_permiso'],
+    ['cuenta sin rol', { C1: { cedula: 'C1', correo: 'p1@x', rol: null, activo_app: true } }, true, 'sin_permiso'],
+    ['cuenta inexistente', { C1: undefined }, true, 'cuenta_inexistente'],
+    ['aviso que ya no aplica', undefined, false, 'sin_pendientes'],
+  ])('%s -> cancelado (%s), NUNCA se envía, y queda en bitácora', async (_n, cuentas, avisoVigente, motivo) => {
+    const s = almacen([{}], { cuentas: cuentas && { ...cuentas }, avisoVigente });
+    if (cuentas && cuentas.C1 === undefined) delete s.cuentas.C1;
+    const r = await consumidor.procesarLote();
+    expect(correo.enviar).not.toHaveBeenCalled();
+    expect(s.filas[0]).toMatchObject({ estado: 'cancelado', motivo_cancelacion: motivo, reclamo: null });
+    expect(r).toMatchObject({ procesadas: 1, cancelado: 1 });
+    expect(accionesDe(s)).toEqual(['correo_cancelado']);
+    expect(s.bitacora[0].detalle).toEqual({ clave: 'clave-1', tipo: 'recordatorio', cedula: 'C1',
+                                            intentos: 1, motivo });
+  });
+
+  test('un cancelado no se vuelve a reclamar', async () => {
+    const s = almacen([{}], { avisoVigente: false });
+    await consumidor.procesarLote();
+    s.reloj += 3600_000;
+    const r = await consumidor.procesarLote();
+    expect(r.procesadas).toBe(0);
+  });
+
+  test('decisión 6 — ningún evento de correo lleva el correo ni el asunto', async () => {
+    const s = almacen([{ asunto: 'Evaluación lista: Ana Pérez (2026-Q3)' }, { asunto: 'X' }], { avisoVigente: true });
+    correo.enviar.mockResolvedValueOnce({ modo: 'smtp' }).mockResolvedValueOnce({ modo: 'consola' });
+    await consumidor.procesarLote();
+    const texto = JSON.stringify(s.bitacora);
+    expect(texto).not.toMatch(/@x|Ana Pérez|"para"|"asunto"/);
   });
 });
 
@@ -392,13 +545,10 @@ describe('consumidor — ultimo_error sin datos personales', () => {
     almacen([{}]);
     correo.enviar.mockResolvedValue({ modo: 'smtp' });
     const log = jest.spyOn(console, 'error').mockImplementation(() => {});
-    const txOriginal = db.tx;
-    db.tx = jest.fn()
-      .mockImplementationOnce(async () => 0)                                   // recuperarAgotados
-      .mockImplementation(async () => { throw Object.assign(
-        new Error('duplicate key: Key (para)=(ana.perez@tipti.market) already exists'), { code: '23505' }); });
+    const exito = jest.spyOn(outboxRepo, 'registrarExito').mockRejectedValue(Object.assign(
+      new Error('duplicate key: Key (para)=(ana.perez@tipti.market) already exists'), { code: '23505' }));
     await consumidor.procesarLote();
-    db.tx = txOriginal;
+    exito.mockRestore();
     const texto = log.mock.calls.map((a) => a.join(' ')).join('\n');
     log.mockRestore();
     expect(texto).toContain('"codigo":"23505"');
@@ -431,9 +581,14 @@ describe('consumidor — reclamo con plazo y recuperación de atascadas', () => 
     expect(nuevo.reclamo).not.toBe(viejo.reclamo);
 
     expect(await outboxRepo.registrarError(viejo, 'timeout', 30)).toBeNull();
+    expect(await outboxRepo.cancelar(viejo, 'cuenta_inactiva')).toBe(false);
     expect(s.filas[0].estado).toBe('enviando'); // sigue siendo del nuevo
     expect(await outboxRepo.registrarExito(nuevo, 'smtp')).toBe(true);
     expect(s.filas[0].estado).toBe('enviado');
+  });
+
+  test('cancelar exige un motivo de la lista cerrada', async () => {
+    await expect(outboxRepo.cancelar({ id: 1, reclamo: 't' }, 'porque si')).rejects.toThrow(/Motivo/);
   });
 
   test('atascada que ya agotó sus intentos -> fallido (no se reenvía para siempre)', async () => {
@@ -450,17 +605,70 @@ describe('consumidor — reclamo con plazo y recuperación de atascadas', () => 
   test('si el correo salió pero registrar el éxito falla, NO vuelve a pendiente', async () => {
     const s = almacen([{}]);
     correo.enviar.mockResolvedValue({ modo: 'smtp' });
-    const txOriginal = db.tx;
-    db.tx = jest.fn(async () => { throw new Error('base caída'); });
     jest.spyOn(console, 'error').mockImplementation(() => {});
-    db.tx.mockImplementationOnce(async () => 0); // recuperarAgotados
+    const exito = jest.spyOn(outboxRepo, 'registrarExito').mockRejectedValue(new Error('base caída'));
     const r = await consumidor.procesarLote();
+    exito.mockRestore();
     console.error.mockRestore();
-    db.tx = txOriginal;
 
     expect(r.sin_registrar).toBe(1);
     // Se queda 'enviando' hasta que venza el plazo: al menos una vez, nunca
     // tratado como error de envío.
     expect(s.filas[0]).toMatchObject({ estado: 'enviando', intentos: 1 });
+  });
+});
+
+// ============================================================================
+// Residual de H7 — el consumidor no puede quedar retenido por la BASE.
+// ============================================================================
+describe('consumidor — pool propio y lote acotado', () => {
+  beforeEach(() => correo.enviar.mockReset().mockResolvedValue({ modo: 'smtp' }));
+
+  // O1 (revisión 2026-10-28): los plazos absolutos viven en config/dbOutbox.js
+  // y se prueban en outbox.db.test.js y contra PostgreSQL en outbox.pg.mjs.
+  test('TODA operación del consumidor va por el pool de la outbox, nunca por el de las peticiones', async () => {
+    const s = almacen([{}, {}]);
+    await consumidor.procesarLote();
+    // agotados + 2 × (reclamar, destinatario, éxito) + el reclamo que encuentra la cola vacía
+    expect(s.transacciones.length).toBe(8);
+    expect(dbOutbox.tx).toHaveBeenCalledTimes(8);
+    expect(db.query).not.toHaveBeenCalled();
+    expect(db.tx).not.toHaveBeenCalled();
+  });
+
+  test('recuperarAgotados cierra y audita en UNA sentencia, sean cuantas sean las atascadas', async () => {
+    const ahora = Date.parse('2026-10-12T10:00:00Z');
+    const atascada = { estado: 'enviando', intentos: 5, max_intentos: 5, reclamo: 't', reclamado_hasta: ahora - 1 };
+    const s = almacen([atascada, atascada, atascada]);
+    expect(await outboxRepo.recuperarAgotados()).toBe(3);
+    expect(s.transacciones).toEqual([['WITH']]);
+    expect(accionesDe(s)).toEqual(['correo_fallido', 'correo_fallido', 'correo_fallido']);
+  });
+
+  test('un error de base al revalidar (p. ej. statement_timeout) no tumba el lote: la fila espera su plazo', async () => {
+    const s = almacen([{}, {}]);
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const dest = jest.spyOn(outboxRepo, 'destinatario')
+      .mockRejectedValueOnce(Object.assign(new Error('canceling statement due to statement timeout'),
+                                           { code: '57014' }));
+    const r = await consumidor.procesarLote();
+    const log = console.error.mock.calls.map((a) => a.join(' ')).join('\n');
+    dest.mockRestore();
+    console.error.mockRestore();
+    expect(r).toMatchObject({ procesadas: 2, error_base: 1, enviado: 1 });
+    expect(s.filas[0]).toMatchObject({ estado: 'enviando' });   // se recupera al vencer el reclamo
+    expect(log).toContain('"codigo":"57014"');
+    expect(log).not.toMatch(/canceling statement/);
+  });
+
+  test('pasado el plazo del lote no se reclaman filas nuevas', async () => {
+    const s = almacen([{}, {}]);
+    const r = await consumidor.procesarLote({ loteMaximoMs: 0 });
+    expect(r).toMatchObject({ procesadas: 0, lote_cortado: true });
+    expect(s.filas.every((f) => f.estado === 'pendiente')).toBe(true);
+  });
+
+  test('el plazo del lote por defecto es 4 × el plazo total de un envío', () => {
+    expect(consumidor.LOTE_MAXIMO_MS).toBe(4 * 60_000);
   });
 });

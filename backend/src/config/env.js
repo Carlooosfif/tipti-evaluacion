@@ -92,16 +92,32 @@ module.exports = {
   // de arranque lo exige. En desarrollo apunta a Mailpit (docker-compose.yml).
   SMTP_HOST: (process.env.SMTP_HOST || '').trim(),
   SMTP_PORT: parseInt(process.env.SMTP_PORT || '587', 10),
+  // H6 (revisión 2026-10-21): 'true' = TLS implícito (465); cualquier otro
+  // valor = STARTTLS, que en producción es OBLIGATORIO (requireTLS). Solo fuera
+  // de producción se admite texto plano (Mailpit). Ver correo.service.js.
+  SMTP_SECURE: String(process.env.SMTP_SECURE || '').trim().toLowerCase() === 'true',
   SMTP_USER: process.env.SMTP_USER || '',
   SMTP_PASS: process.env.SMTP_PASS || '',
   SMTP_FROM: process.env.SMTP_FROM || 'evaluaciones@tipti.market',
+  // H7 — duración MÁXIMA de un envío, de la resolución DNS a la respuesta
+  // final. Al vencer se CIERRA el socket (no se abandona la espera). Debe ser
+  // como mucho la mitad del plazo de reclamo: lo exige el arranque.
+  SMTP_PLAZO_TOTAL_SEGUNDOS: parseInt(process.env.SMTP_PLAZO_TOTAL_SEGUNDOS || '60', 10),
+
+  // H3 — URL pública del sistema, para el enlace de los correos (que ya no
+  // llevan datos de la evaluación: el detalle se ve entrando). En producción es
+  // obligatoria y https.
+  APP_URL_PUBLICA: (process.env.APP_URL_PUBLICA || 'http://localhost:8080').trim().replace(/\/+$/, ''),
 
   // M-15 — consumidor de la outbox (services/outbox.consumidor.js).
   OUTBOX_INTERVALO_SEGUNDOS: parseInt(process.env.OUTBOX_INTERVALO_SEGUNDOS || '10', 10),
   OUTBOX_LOTE: parseInt(process.env.OUTBOX_LOTE || '20', 10),
   OUTBOX_MAX_INTENTOS: parseInt(process.env.OUTBOX_MAX_INTENTOS || '5', 10),
-  // Cuánto dura el reclamo de UNA fila 'enviando'. Debe holgar sobre el peor
-  // envío posible (los timeouts de correo.service suman 45 s): si vence, la
-  // fila se da por abandonada y otro ciclo la vuelve a intentar.
+  // Cuánto dura el reclamo de UNA fila 'enviando'. Debe doblar el plazo total
+  // de un envío (SMTP_PLAZO_TOTAL_SEGUNDOS): si vence, la fila se da por
+  // abandonada y otro ciclo la vuelve a intentar.
   OUTBOX_PLAZO_RECLAMO_SEGUNDOS: parseInt(process.env.OUTBOX_PLAZO_RECLAMO_SEGUNDOS || '120', 10),
+  // Residual de H7: statement_timeout de CADA consulta del consumidor. Sin él,
+  // una base colgada (o una fila bloqueada) retenía el bucle sin límite.
+  OUTBOX_PLAZO_SQL_SEGUNDOS: parseInt(process.env.OUTBOX_PLAZO_SQL_SEGUNDOS || '10', 10),
 };

@@ -237,11 +237,11 @@ Fecha: 2026-10-21. Alcance: **H4 y H5**. El resto queda pendiente, cada uno como
 |---|---|---|---|---|
 | H1 | Alto | **Confirmado y corregido** (2026-10-28, ver «Anexo 2») | Generación de sesión por cuenta en el JWT, incrementada por un trigger en la misma sentencia que el cambio | `sesion.test.js`, `revocacion.test.js` y e2e con PostgreSQL real (`revocacion.pg.mjs`) |
 | H2 | Alto | **Confirmado y corregido** (2026-10-28, ver «Anexo 2») | Versión por cédula en la caché; la lectura vieja no repuebla y se relee; invalidación tras el COMMIT en todos los productores | `sesion.test.js` (promesa controlada) y `revocacion.test.js` |
-| H3 | Alto | **Pendiente, tarea propia** | — | — |
+| H3 | Alto | **Confirmado y corregido** (2026-10-28, ver «Anexo 3») | Cédula y contexto en la fila; el consumidor resuelve el correo vigente y revalida con `puede()`; estado `cancelado` con motivo; plantillas sin puntajes | `outbox.test.js` y e2e con PostgreSQL real (`outbox.pg.mjs`) |
 | H4 | Medio | **Confirmado y corregido** | Vínculo y auditoría en una transacción, sobre la fila bloqueada y releída; solo se audita si esta operación creó el vínculo; sesión tras el COMMIT | e2e con PostgreSQL real (`vinculo.pg.mjs`) y `auth.google.test.js` |
 | H5 | Medio | **Confirmado y corregido** | Logs con código normalizado e id de petición; `ultimo_error` del outbox con código SMTP normalizado | `auth.certificados.test.js` (criptografía real), `auth.google.test.js` y `outbox.test.js` |
-| H6 | Medio | **Pendiente, tarea propia** | — | — |
-| H7 | Medio | **Pendiente, tarea propia** | — | — |
+| H6 | Medio | **Confirmado y corregido** (2026-10-28, ver «Anexo 3») | TLS impuesto por el código en producción (implícito o `requireTLS`, certificado verificado); el arranque falla con configuración incoherente | `correo.transporte.test.js` (SMTP y TLS locales reales) y `config.validar.test.js` |
+| H7 | Medio | **Confirmado y corregido** (2026-10-28, ver «Anexo 3») | Plazo total que cierra el socket (`getSocket` propio); lote acotado; `statement_timeout` en el consumidor | `correo.transporte.test.js` (SMTP que gotea) y `outbox.pg.mjs` |
 
 **Validación.**
 - `npm test`: 23 suites y 677 pruebas aprobadas.
@@ -369,3 +369,120 @@ Fecha: 2026-10-28. Alcance: **H1 y H2**. Siguen pendientes H3, H6 y H7. **Sin co
 - Varias réplicas del backend: la caché sigue en la memoria del proceso.
 - Revocar al retirar un dominio.
 - Un endpoint de «cerrar todas mis sesiones»: requería un permiso nuevo. Desactivar y reactivar la cuenta ya revoca al instante.
+
+---
+
+## Anexo 3 — Corrección de H3, H6 y H7 (outbox)
+
+Fecha: 2026-10-28. Alcance: **H3, H6 y H7**, más el manejador global de errores mencionado en «OAuth, desvinculación y exposición de datos». Con esto quedan corregidos los siete hallazgos de esta revisión. **Sin commit**, pendiente de revisión independiente.
+
+**Validación.**
+- `npm test`: 25 suites y 776 pruebas aprobadas.
+- `npm run test:rbac`, sobre la pila desechable: 400 de 400 comprobaciones (270 de matriz y 130 de reglas).
+- `npm run build` del frontend: correcto.
+
+### H3 — El outbox conservaba destinatarios que podían dejar de estar autorizados
+
+**Veredicto: confirmado.**
+- La fila solo guardaba `para`: `schema.sql` y `outbox.repo.js::encolar`.
+- El consumidor enviaba a `fila.para` sin consultar nada más (`outbox.consumidor.js:33` de HEAD).
+- El aviso de evaluación lista llevaba el **puntaje final** y el correo del autor en el cuerpo (`evaluaciones.service.js:99-100` de HEAD).
+- La bitácora de cada correo guardaba el destinatario y el asunto, que lleva el nombre del evaluado.
+
+**Corrección.**
+- **Destinatario por cédula y contexto del aviso.** Columnas `cedula_destinatario` (FK, `ON DELETE RESTRICT`) y `contexto` (`evaluacion_id` o `periodo_id`). Un CHECK impide que una fila que todavía puede enviarse carezca de cualquiera de las dos. `encolar` exige la cédula.
+- **Revalidación al despachar**, entre el reclamo y el envío:
+  - se lee la cuenta **tal como está ahora** y se decide con `motivoCancelacion()` (`utils/notificaciones.util.js`): existe, `activo_app`, `puede({ rol }, PERMISO_POR_TIPO[tipo])`, y el aviso sigue aplicando;
+  - `PERMISO_POR_TIPO` es el mismo mapa con el que los productores eligen destinatarios (`rolesCon`): `evaluacion_lista` → `evaluaciones.reabrir`; `lanzamiento` y `recordatorio` → `evaluaciones.editar`;
+  - «sigue aplicando» significa: la evaluación sigue `lista`; el evaluador aún tiene asignaciones (lanzamiento) o pendientes (recordatorio) en ese período, y el período sigue activo.
+- **Estado `cancelado`** con `motivo_cancelacion` de una lista cerrada, impuesta por CHECK: `cuenta_inexistente`, `cuenta_inactiva`, `sin_permiso`, `sin_pendientes`, `sin_asignaciones`, `ya_no_lista`, `plantilla_retirada`, `sin_destinatario`. La cancelación usa el token de reclamo y deja el evento `correo_cancelado`. Nunca se envía.
+- **Correo vigente:** se envía al correo actual de la cuenta, y `para` queda con la dirección a la que de verdad salió.
+- **Contenido minimizado:**
+
+  | Tipo | Antes | Ahora |
+  |---|---|---|
+  | `evaluacion_lista` | Puntaje final y correo del autor | Nombre del evaluado y enlace a `APP_URL_PUBLICA` |
+  | `lanzamiento` | Mensaje y nº de asignadas | Igual, más el enlace |
+  | `recordatorio` | Mensaje | Igual, más el enlace |
+
+- **Bitácora del correo** (`correo_enviado`, `correo_simulado`, `correo_fallido`, `correo_cancelado`): cédula, tipo, clave e intentos. Ya no lleva el correo ni el asunto.
+- **Migración** `db/migraciones/2026-10-28-outbox-destinatario.sql`, idempotente y con el backend detenido:
+  - rellena la cédula y el contexto de las filas existentes a partir de su clave de idempotencia (corregido por O3 de `2026-10-28-outbox.md`: la primera versión deducía la cédula del correo actual);
+  - **cancela** las pendientes de `evaluacion_lista` (`plantilla_retirada`, porque llevan el puntaje) y las que no tienen cuenta identificable (`sin_destinatario`), cada una con su evento.
+  - En desarrollo: 150 filas, todas enviadas; las 150 recibieron cédula y contexto y no se canceló ninguna. La segunda aplicación no cambió nada.
+
+**Límite asumido**, que señalaba la revisión: la autorización corresponde al instante de la revalidación. Un cambio de la cuenta confirmado después de leerla (durante la consulta de vigencia, su COMMIT o la conversación SMTP, hasta el plazo total del envío) no detiene ese envío. No se retiene un bloqueo de la base durante una conversación SMTP (ver `2026-10-28-outbox.md`, que lo reprodujo).
+
+### H6 — SMTP permitía autenticar y transmitir sin TLS
+
+**Veredicto: confirmado.** `correo.service.js` no fijaba `secure`, `requireTLS` ni `tls`. nodemailer solo usa STARTTLS si el servidor lo anuncia (`smtp-connection/index.js:1506` de nodemailer 9.0.3).
+
+**Corrección.**
+- `opcionesTransporte()` **impone en producción**: `secure` si `SMTP_SECURE=true` (465) y, si no, `requireTLS` (587). Siempre con `tls: { rejectUnauthorized: true, minVersion: 'TLSv1.2', servername: host }`.
+- Lo impone el código, no solo la validación. Mailpit sin TLS solo fuera de producción.
+- **El arranque falla en producción** con:
+  - `SMTP_SECURE` ausente o con valor no admitido;
+  - 465 con `false` o 587 con `true`;
+  - `NODE_TLS_REJECT_UNAUTHORIZED=0`;
+  - `SMTP_USER` sin `SMTP_PASS` (o al revés);
+  - `SMTP_FROM` ausente;
+  - `APP_URL_PUBLICA` ausente o sin `https://`.
+- Zoho Mail, con sus dos configuraciones, documentado en `docs/despliegue.md`.
+
+**Pruebas** con servidores locales reales:
+- **Reproducción de esta revisión:** el servidor anuncia AUTH sin STARTTLS. En producción el envío falla y el servidor **no recibe** ni AUTH ni MAIL. Control: en desarrollo, el mismo servidor sí recibe AUTH.
+- **TLS implícito** con un certificado autofirmado: rechazado sin llegar a hablar SMTP. Control: con su CA, el mismo servidor acepta el correo.
+
+### H7 — Los timeouts SMTP no acotaban la duración total
+
+**Veredicto: confirmado**, y ahora reproducido. Con un servidor que gotea `250-…` cada 200 ms sin la línea final, `socketTimeout` (de inactividad) no salta nunca.
+
+**Qué permite nodemailer 9.0.3.**
+- `sendMail` no acepta `AbortSignal`, y `SMTPTransport.send` no expone su `SMTPConnection`.
+- Sí ofrece el gancho público `getSocket`: si devuelve `{ connection }`, la conexión usa ese socket, con TLS implícito o STARTTLS montados encima (`smtp-connection/index.js:275-293` y `:1041-1110`).
+
+**Corrección.**
+- **Transporte por envío con socket propio:** `net.connect`, que incluye la resolución DNS. Al vencer `SMTP_PLAZO_TOTAL_SEGUNDOS` (60 s), el socket se **destruye**; nodemailer emite su error y `enviar()` rechaza con `smtp:EPLAZO_TOTAL`.
+- No es un `Promise.race`: cuando `enviar()` rechaza, la conexión ya está cerrada. Un margen de 2 s cubre que nodemailer no respondiera tras el cierre.
+- El arranque exige (en cualquier entorno) que el plazo de reclamo sea al menos el doble del plazo total. Se elimina `PEOR_CASO_SMTP_MS`.
+- El lote deja de reclamar filas nuevas pasado 4 × el plazo total.
+- **Residual de la base:** en la primera versión, cada transacción del consumidor fijaba `set_config('statement_timeout', …, true)`. La revisión `2026-10-28-outbox.md` (O1) mostró que eso no acotaba la espera de conexión ni una respuesta que no llega. Ahora el consumidor tiene un pool propio con plazo absoluto por operación (`config/dbOutbox.js`). Un error de base al revalidar no tumba el lote: la fila espera a su plazo de reclamo.
+
+**Pruebas.**
+- **Contra servidores reales**, con un plazo de 1,2 s. Todas terminan con `EPLAZO_TOTAL` en unos 1,2–1,3 s, y el servidor observa el cierre:
+  - goteo en texto plano;
+  - goteo sobre TLS implícito;
+  - DNS que no responde (un `lookup` que nunca contesta);
+  - servidor que acepta TCP y no saluda;
+  - IP no enrutable (el SYN quedó sin respuesta y lo cortó el plazo).
+- **Mutación:** sin la destrucción del socket fallan 6 tests: los 5 de corte (3,2–3,5 s y sin cierre en el servidor) y el del consumidor (8 s).
+- **Consumidor con el transporte real:** la fila que gotea vuelve a `pendiente` con `smtp:EPLAZO_TOTAL` y la siguiente de la cola se envía.
+- **`statement_timeout` contra PostgreSQL real:** con la fila bloqueada por otra transacción, `registrarError` aborta con 57014 a los ~300 ms (plazo de prueba de 0,3 s). Liberado el bloqueo, funciona. La conexión del pool sigue con `statement_timeout = 0`.
+
+### Manejador global de errores
+
+- **Antes:** `console.error('[error]', err)` registraba el error completo de un 500, incluido el detalle de PostgreSQL, que cita valores de la fila.
+- **Ahora:**
+  - `middleware/peticion.js` asigna un id por petición, siempre generado por el servidor, y lo devuelve en `X-Request-Id`;
+  - un 500 registra `{ evento, peticion, metodo, ruta (patrón), codigo }`, donde el código es el SQLSTATE, el código de sistema o el nombre de la clase de error;
+  - el stack, solo fuera de producción;
+  - la respuesta lleva `detalle.peticion`.
+- Prueba: `errores.test.js`.
+
+### PostgreSQL real (`tests/e2e/outbox.pg.mjs`)
+
+- **Restricciones:** una fila pendiente sin cédula o sin contexto, un `cancelado` sin motivo y un motivo fuera de la lista dan 23514.
+- **Revalidación con cuentas reales que cambian después de encolar:**
+  - correo cambiado → sale al nuevo;
+  - cuenta de lectura → `sin_permiso`;
+  - cuenta dada de baja → `cuenta_inactiva`;
+  - período cerrado → `sin_pendientes`;
+  - evaluación reabierta → `ya_no_lista`;
+  - evaluación lista → sale.
+  - Cuatro eventos `correo_cancelado`, y ningún evento de correo con el correo ni el asunto.
+- Aplicar las 3 migraciones sobre la base creada con `schema.sql` no cambia nada.
+
+### Fuera de alcance
+
+- La garantía sigue siendo **al menos una vez**: un envío aceptado por el SMTP cuyo registro falla se repite tras el reclamo, con el mismo Message-ID.
+- `enviado` significa aceptado por el servidor, no entregado.

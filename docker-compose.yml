@@ -83,6 +83,11 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:-evaluaciones@tipti.market}
+      # H6: Mailpit no habla TLS. Fuera de producción eso se admite; en
+      # producción el código impone TLS (ver docs/despliegue.md, Zoho Mail).
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      # H3: enlace de los correos (que ya no llevan datos de la evaluación).
+      APP_URL_PUBLICA: ${APP_URL_PUBLICA:-http://localhost:8080}
     volumes:
       - ./db/fuente:/fuente:ro   # fuente corporativa simulada (RF-03, dev)
     depends_on:
