@@ -97,6 +97,66 @@ function configDesdeSecciones(secciones) {
   return cfg;
 }
 
+// ----------------------------------------------------------------------------
+// Fechas de un período y ventana de activación (regla de negocio 2026-10-29)
+// ----------------------------------------------------------------------------
+// Las fechas de un período se DERIVAN de (anio, numero_periodo,
+// periodos_por_anio): todas las frecuencias admitidas (1, 2, 3, 4, 6 y 12
+// períodos al año) dividen el año en bloques de meses enteros. Antes el
+// administrador tecleaba las fechas al crear, y la mitad de los períodos de la
+// base de desarrollo tenían una fecha que no correspondía a su año y número.
+//
+// Todo es aritmética de FECHAS SIN HORA ('AAAA-MM-DD', calculadas en UTC solo
+// como calendario): el «hoy» con zona horaria lo pone config/zona.js. Así no
+// hay desplazamientos por la zona del servidor.
+const pad = (n) => String(n).padStart(2, '0');
+const aTexto = (d) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+
+function mesesPorPeriodo(porAnio) {
+  const n = Number(porAnio);
+  if (!Number.isInteger(n) || n < 1 || 12 % n !== 0) {
+    throw new Error(`periodos_por_anio inválido: ${porAnio}`);
+  }
+  return 12 / n;
+}
+
+// Primer día del período: mes (numero_periodo − 1) · 12/periodos_por_anio + 1.
+function fechaInicioPeriodo(anio, numeroPeriodo, porAnio) {
+  const meses = mesesPorPeriodo(porAnio);
+  return aTexto(new Date(Date.UTC(Number(anio), (Number(numeroPeriodo) - 1) * meses, 1)));
+}
+
+// Último día del período: el día anterior al inicio del siguiente.
+function fechaFinPeriodo(anio, numeroPeriodo, porAnio) {
+  const meses = mesesPorPeriodo(porAnio);
+  return aTexto(new Date(Date.UTC(Number(anio), Number(numeroPeriodo) * meses, 0)));
+}
+
+function sumarDias(fecha, dias) {
+  const [a, m, d] = fecha.split('-').map(Number);
+  return aTexto(new Date(Date.UTC(a, m - 1, d + Number(dias))));
+}
+
+// Días para activar un período desde su inicio si config_empresa no dice otra
+// cosa (config_empresa.dias_activacion_periodo tiene el mismo DEFAULT).
+const DIAS_ACTIVACION_DEFECTO = 30;
+
+// Ventana de activación de un período: se puede activar (generar sus
+// evaluaciones) mientras `hoy` <= inicio + `dias`, ambos inclusive. Los
+// períodos futuros siempre están dentro. `hoy` es 'AAAA-MM-DD' en la zona de la
+// empresa (config/zona.js::hoy()); las comparaciones de texto 'AAAA-MM-DD'
+// ordenan igual que las fechas.
+function ventanaActivacion({ anio, numero_periodo: numero, periodos_por_anio: porAnio }, dias, hoy) {
+  const inicio = fechaInicioPeriodo(anio, numero, porAnio);
+  const hasta = sumarDias(inicio, dias ?? DIAS_ACTIVACION_DEFECTO);
+  return { inicio, hasta, activable: hoy <= hasta };
+}
+
+// 'AAAA-MM-DD' -> 'DD/MM/AAAA', para los mensajes.
+const fechaLegible = (fecha) => fecha.split('-').reverse().join('/');
+
 module.exports = { FRECUENCIAS, PERIODOS_POR_ANIO, FRECUENCIA_DEFECTO,
                    periodosPorAnio, etiquetaPeriodo, etiquetaDesdeSnapshot,
-                   configDesdeSecciones };
+                   configDesdeSecciones,
+                   fechaInicioPeriodo, fechaFinPeriodo, sumarDias, ventanaActivacion, fechaLegible,
+                   DIAS_ACTIVACION_DEFECTO };

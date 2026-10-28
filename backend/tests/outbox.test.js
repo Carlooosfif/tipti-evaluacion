@@ -20,6 +20,8 @@ jest.mock('../src/repositories/config.repo');
 jest.mock('../src/repositories/empresa.repo');
 jest.mock('../src/repositories/colaboradores.repo', () => ({ SUJETO_EVALUACION: 'TRUE' }));
 jest.mock('../src/services/correo.service');
+// «Hoy» dentro de la ventana de activación de 2026-Q3 (hasta el 31/07/2026).
+jest.mock('../src/config/zona', () => ({ ZONA_HORARIA: 'America/Guayaquil', hoy: () => '2026-07-15' }));
 
 const db = require('../src/config/db');
 const dbOutbox = require('../src/config/dbOutbox');
@@ -65,7 +67,7 @@ const URL_SISTEMA = 'http://localhost:8080';
 const PIE = `\n\nEntra al sistema para ver el detalle: ${URL_SISTEMA}`;
 
 // --- respuestas por patrón -------------------------------------------------
-const PERIODO = { id: 7, anio: 2026, numero_periodo: 3, frecuencia: 'trimestral',
+const PERIODO = { id: 7, anio: 2026, numero_periodo: 3, frecuencia: 'trimestral', periodos_por_anio: 4,
                   estado: 'pendiente', mensaje_lanzamiento: 'Arranca el ciclo Q3.',
                   mensaje_recordatorio: null };
 

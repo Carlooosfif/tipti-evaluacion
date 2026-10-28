@@ -47,7 +47,7 @@ docker compose build backend frontend && docker compose --profile dev up -d
 docker compose --profile dev down -v && docker compose --profile dev up --build
 
 # Verificación obligatoria antes de cerrar cualquier tarea
-npm test          # backend  (811/811 al momento de escribir esto)
+npm test          # backend  (896/896 al momento de escribir esto)
 npm run build     # frontend
 
 # Si cambias permisos o rutas
@@ -264,6 +264,22 @@ y contradecía al enrutador, y la anterior a esta incluía al superadmin.
 - **En pantallas largas, el resultado de guardar se avisa junto al botón**
   (`role="alert"`), no en el aviso general de arriba de la página: el usuario no
   lo veía (bug del catálogo de competencias, 2026-10-29).
+- **Un período solo se activa hasta su inicio + `dias_activacion_periodo`**
+  (`config_empresa`, 30 por defecto, 0 a 366), con «hoy» en America/Guayaquil
+  (`config/zona.js`, nunca el día del servidor). El inicio se **deriva** de
+  `(anio, numero_periodo, periodos_por_anio)` snapshoteado, no de la columna
+  `fecha_inicio`; los días son los **vigentes**. La regla vive en
+  `periodo.util.js::ventanaActivacion()`; `crear` (que deriva las fechas e
+  ignora las del cliente) y `activar` la aplican con 409 «El período X solo
+  podía activarse hasta el DD/MM/AAAA.», también a un período ya activo:
+  **quien se incorpore después del plazo entra en el período siguiente**.
+  Reabrir no la mira (no genera evaluaciones). `GET /periodos` expone
+  `activable_hasta`/`activable` y la interfaz no duplica la regla.
+- **Con una transacción abierta, nunca pedir otra conexión al pool** (VA-01,
+  2026-10-28): `activar` leía la configuración con `db.query` reteniendo su
+  client, y 14 activaciones concurrentes bloqueaban el pool entero sobre
+  PostgreSQL real. Los repositorios que se usen dentro de una transacción
+  reciben el `client` (`empresaRepo.obtener(client, { bloqueo })`).
 
 ## Componente analítico
 

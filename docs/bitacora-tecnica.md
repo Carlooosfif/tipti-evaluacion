@@ -1274,3 +1274,161 @@ aplicada dos veces (las restricciones pasan de `btrim` a `recortar_blancos`) y
 catálogos intactos (6 por formato). La verificación de V1 guardó sin cambios el
 formato ED-5A6 y la matriz de ED-3A4: añade una versión idéntica al historial de
 ponderaciones y sus eventos de bitácora.
+
+## 2026-10-29 — Regla de negocio: plazo para activar un período
+**Commit:** (este)  **Sección del documento:** 4 (requerimientos, RF-01/RF-05), 7.3 (pruebas)
+
+### Problema
+Un período se podía activar —generar sus evaluaciones— en cualquier momento,
+también meses después de empezar, y volver a activar uno ya activo generaba
+evaluaciones para quien se hubiera incorporado mientras tanto, sin límite. La
+regla pedida: **un período solo se activa hasta su fecha de inicio + 30 días**,
+configurable, con el día contado en Ecuador. Se diagnosticó primero y se
+implementó tras la aprobación del plan.
+
+Diagnóstico relevante:
+- `crear` guardaba las fechas que mandara el cliente. En la base de desarrollo, 5
+  de 10 períodos tenían una `fecha_inicio` que no correspondía a su número
+  (2027-Q1..Q4 con 2026-10-01; 2028-Q1 con 2026-07-20). Una regla basada en esa
+  columna habría sido arbitraria.
+- `activar` solo rechazaba un período cerrado; se podía relanzar sobre uno activo.
+- `reabrir` no genera evaluaciones: solo devuelve a edición las existentes.
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Fuente del inicio | Se **deriva** de `(anio, numero_periodo, periodos_por_anio)`: `fechaInicioPeriodo()`/`fechaFinPeriodo()` en `periodo.util.js` | La columna `fecha_inicio` se tecleaba a mano y no es fiable. Describir el período se hace con su snapshot de cadencia |
+| Fechas al crear | Se derivan siempre; el formulario ya no las pide y el backend ignora las del cliente. Las filas existentes **no se reescriben** | Decisión 1 del usuario. Reescribir historia no es necesario: la regla no lee la columna |
+| Días | `config_empresa.dias_activacion_periodo SMALLINT NOT NULL DEFAULT 30 CHECK (0..366)`, editable por el administrador junto a la frecuencia (mismo `PUT /config-empresa/frecuencia`, permiso `ciclo.configurar`) | Es configuración del ciclo, no de la marca. Sin endpoint nuevo: la matriz RBAC no cambia |
+| Días vigentes o snapshot | **Vigentes** | Activar es decidir sobre el presente |
+| «Hoy» | `config/zona.js`: constante `America/Guayaquil` con `Intl.DateTimeFormat` | Decisión 3 del usuario. El contenedor corre en UTC: de 19:00 a 24:00 de Ecuador, el día del servidor ya es el siguiente |
+| Una sola regla | `ventanaActivacion(periodo, dias, hoy)` pura; `crear`, `activar` y `listar` la llaman. La interfaz consume `activable_hasta`/`activable` de `GET /periodos` y no tiene espejo | Sin una segunda copia que pueda desincronizarse |
+| Período ya activo con plazo vencido | `activar` responde 409 igual | Decisión 2 del usuario. **Consecuencia: quien se incorpore después del plazo entra en el período siguiente** |
+| Crear un período vencido | 409 con el mismo mensaje, sin insertar | Nacería sin poder activarse nunca |
+| Reabrir | No la mira | No genera evaluaciones; un cierre accidental no puede quedar sin salida (criterio de H5) |
+| Mensaje | «El período 2026-Q4 solo podía activarse hasta el 31/10/2026.» sin `detalle` | La interfaz pinta el `detalle` como JSON junto al mensaje; la fecha ya va en el texto |
+| Validación de días | Número o cadena de dígitos, entero de 0 a 366; `null` y `''` → 400 | `Number(null)` y `Number('')` valen 0: un campo vacío habría cerrado la ventana sin que nadie lo pidiera |
+| Año en curso al cambiar la frecuencia | `zona.hoy()` en vez de `new Date().getFullYear()` | Mismo motivo que «hoy»: el 31/12 por la noche el servidor ya está en el año siguiente |
+
+### Alternativas descartadas
+- **Usar la columna `fecha_inicio`:** arbitraria en filas antiguas (ver Problema).
+- **Reescribir las fechas existentes en la migración:** cambiaría historia sin
+  necesidad.
+- **Zona horaria configurable en `config_empresa`:** una instalación por empresa y
+  una sola zona hoy; se dejó como constante por decisión del usuario.
+- **Calcular la ventana también en el frontend:** un espejo más que mantener.
+- **Snapshotear los días en el período:** el plazo es una política vigente, no un
+  dato del pasado.
+- **Permitir reactivar un período activo vencido «solo para altas»:** contradice
+  la regla; las altas tardías van al período siguiente.
+
+### Contrapartidas
+- **Altas tardías:** quien llegue después del plazo no tendrá evaluación en el
+  período en curso. Es la regla pedida, no un efecto secundario.
+- **Bajar los días puede vencer ventanas abiertas** de inmediato (y subirlos,
+  reabrirlas). Es coherente con usar el valor vigente; el cambio queda en bitácora
+  (`editar_dias_activacion_periodo`, con el anterior y el nuevo).
+- **La zona es fija.** Otra instalación en otra zona requiere cambiar la
+  constante.
+- **Cambia `db/schema.sql`** (columna nueva). Migración
+  `2026-10-29-dias-activacion-periodo.sql`, idempotente; la base de desarrollo se
+  migró sin `-v`.
+
+### Verificación
+- `npm test`: **896/896 en 29 suites** (antes, 845 en 27). Nuevos:
+  - `periodos.ventana.test.js` (33): límite exacto (día 30 sí, 31 no), futuro,
+    pasado lejano, días 0 y ausentes, cruce de año, fechas de las seis
+    frecuencias y bisiesto, medianoche en Guayaquil (`04:59:59Z` del 1/11 es
+    31/10; `05:00Z`, 1/11) con la TZ del proceso cambiada a cuatro zonas; en el
+    servicio, activar en el límite, vencido, ya activo y vencido, días vigentes,
+    cadencia snapshoteada, reabrir vencido sin consultar la regla, crear con fechas
+    del cliente ignoradas y vencido, año y número inválidos → 400, y `listar`.
+  - `empresa.ciclo.test.js` (18): días válidos e inválidos (incluidos `null` y
+    `''`), año en curso de Guayaquil el 31/12, ambos campos a la vez, y la
+    atomicidad de VA-02.
+  - `outbox.test.js` y `catalogoCompetencias.test.js` fijan «hoy» dentro de la
+    ventana de su período (dependían de la fecha real).
+- `npm run test:rbac`: **473/473** (antes 450). La preparación crea el siguiente
+  período en plazo (avanza si el siguiente al último ya venció). Nuevo,
+  `ventana.pg.mjs`, contra PostgreSQL real:
+  - `GET /periodos` trae la ventana de todos;
+  - crear 2001-Q1 con fechas de 2099 → 409 con el mensaje exacto y sin fila;
+  - activar una fila vencida insertada a mano con `fecha_inicio` de 2099 → 409,
+    sigue en configuración y sin evaluaciones;
+  - reabrir un período cerrado y vencido → 200; reactivarlo → 409 sin evaluaciones
+    nuevas; el período de la preparación queda activo otra vez;
+  - días: cinco valores inválidos → 400; 366 mueve la ventana al 02/07/2003; la
+    base rechaza 367, -1 y NULL como `app_rw`; bitácora con anterior y nuevo;
+  - migración: dos veces sin cambios; sin la columna, la crea con 30 y el mismo
+    CHECK;
+  - VA-01/VA-02 (ver la revisión): 14 activaciones concurrentes terminan con 200
+    en ~450 ms; con un trigger temporal que hace fallar la bitácora, 500 y los
+    días siguen en 30; dos cambios concurrentes dejan una cadena coherente
+    (30→50, 50→40).
+- `npm run build` (frontend): correcto.
+- **Desarrollo:** migración aplicada dos veces (la segunda, `NOTICE … skipping`);
+  backend y frontend reconstruidos sin `--profile dev`.
+- **Navegador real** (Chrome sin ventana, script fuera del repo): el formulario ya
+  no tiene campos de fecha; la columna «Activable hasta» muestra «—» en los
+  cerrados; crear 2025-Q1 muestra el mensaje de la regla, visible; 2026-Q4 se crea
+  con «31/10/2026» y botón «Activar»; con 0 días pasa a «vencido el 01/10/2026» y
+  «Plazo de activación vencido», sin botón; con 30 vuelve. El PUT solo envía el
+  campo que cambió. Al terminar se borró el 2026-Q4 de prueba y los días quedaron
+  en 30 (los eventos de bitácora permanecen: es append-only).
+
+### Hallazgos no buscados
+- **Las fechas guardadas no correspondían al período** en la mitad de las filas de
+  desarrollo (ver Problema). No se corrigen: la regla ya no las lee.
+- **El «año en curso» del bloqueo de frecuencia** usaba el reloj del servidor.
+  Corregido con la misma zona.
+- **Dos tests dependían de la fecha real** (`outbox.test.js`,
+  `catalogoCompetencias.test.js`): activaban 2026-Q3 y 2026-Q2, que hoy ya están
+  vencidos.
+- **Un error 409 con `detalle` se pintaba como JSON** junto al mensaje en
+  `PanelAdmin.jsx::accion`; lo detectó la verificación en navegador.
+- **El script de revisión, invocado con un `powershell -File` hijo**, partía el
+  foco multilínea en argumentos sueltos y falló en el primer intento. El
+  script se invoca en el mismo proceso (`& .\scripts\revisar-con-codex.ps1`).
+  Además, editar `CLAUDE.md` y la bitácora mientras Codex corría hizo saltar su
+  salvaguarda de «archivos fuera del informe»; el registro confirma que Codex
+  solo escribió su informe. No se edita nada durante una revisión.
+
+### Revisión independiente (Codex CLI)
+**Primera ronda** (`docs/revisiones/2026-10-28-ventana-activacion.md`): 2
+hallazgos, 1 alto y 1 medio. **Segunda ronda**, que solo verifica las
+correcciones (`docs/revisiones/2026-10-28-ventana-activacion-verificacion.md`):
+VA-01 y VA-02 resueltos en lo que pudo comprobar, y 1 hallazgo medio nuevo en la
+prueba (VAV-01).
+
+| Hallazgo | Veredicto | Corrección | Test |
+|---|---|---|---|
+| VA-01 (alta): `activar` retenía su client con el período bloqueado y pedía **otra** conexión al pool para leer los días; con el pool lleno de activaciones, ninguna terminaba | **Confirmado sobre PostgreSQL real**: con el defecto reintroducido, las 14 activaciones concurrentes de la e2e quedan colgadas (14 × `TimeoutError` a los 30 s) | `empresaRepo.obtener(client, { bloqueo: 'FOR SHARE' })` dentro de la transacción. El `FOR SHARE` hace esperar a un cambio de días hasta que la activación confirma. Orden de bloqueo `config_periodo` → `config_empresa`; `actualizarCiclo` solo bloquea la empresa: sin ciclo. `bloqueo` admite solo las dos cadenas exactas | Unitario: activar lee con su client y `FOR SHARE` y nunca llama a `db.query`. e2e: 14 activaciones concurrentes → 200 en ~450 ms |
+| VA-02 (media): UPDATE de días y bitácora en sentencias sueltas; si la bitácora fallaba, el cambio quedaba sin rastro, y dos ediciones concurrentes podían registrar el mismo «anterior» | Confirmado | `actualizarCiclo` en `db.tx`, con `FOR UPDATE` sobre la fila, UPDATE y bitácora por el mismo client | Unitario: obtener con `FOR UPDATE`, actualizar con el client, error propagado, 404. e2e: trigger que hace fallar la bitácora → 500 y días intactos; dos cambios concurrentes → cadena coherente |
+| VAV-01 (media, segunda ronda): si VA-01 volviera, la prueba e2e esperaba sin límite y no llegaba a destruir la pila | Confirmado | `api()` acepta `plazo` (`AbortSignal.timeout`); el módulo pone 30 s a todas sus peticiones, **aborta** si las activaciones no terminan, y restaura con 5 s | La corrida con el defecto reintroducido: falla, aborta a los 30 s y destruye la pila en 68 s en total (sin contenedores residuales). **No pasó por una tercera ronda de Codex** (máximo 2) |
+
+**Verificación manual en PostgreSQL** (app de Codex,
+`docs/revisiones/2026-10-28-periodos-pg.md`): **conforme en los 5 puntos**, sobre
+PostgreSQL 16.15 desechable con el backend real y sin dobles:
+1. migración idempotente (volcados idénticos) y creación con 30 desde el esquema
+   anterior; 367 y -1 → 23514, NULL → 23502;
+2. 20 activaciones concurrentes → 200 en 344 ms; una activación espera a un
+   `FOR UPDATE` abierto en psql y responde 200 tras su COMMIT;
+3. ambos órdenes forzados entre activar y el PUT de días: espera real, decisión
+   con el valor confirmado y 0 interbloqueos;
+4. fallo inducido de la bitácora → 500 con la fila intacta; dos PUT solapados →
+   30→40→50;
+5. 2002-Q3 con `fecha_inicio` de 2099 → 409, sigue en configuración, sin
+   evaluaciones.
+
+### Registros de Codex simplificados (incluido en este commit)
+- `docs/revisiones/registros/` deja de versionarse entera (también los
+  `.prompt.md`; los dos que había se sacaron del índice con `git rm --cached`) y
+  el script la **vacía antes de cada ejecución**: solo queda el prompt y el log de
+  la última.
+- Para no perder trazabilidad, la plantilla pide ahora que el informe copie en su
+  cabecera el **foco** que se le pidió. Cambio de plantilla pedido explícitamente
+  por el usuario.
+- Se borraron los registros antiguos; queda el de
+  `2026-10-28-ventana-activacion-verificacion`. Los informes de esta tarea son
+  anteriores al cambio y no llevan el foco en la cabecera: está en esta entrada
+  (puntos revisados) y en los propios informes, que lo resumen en su alcance.

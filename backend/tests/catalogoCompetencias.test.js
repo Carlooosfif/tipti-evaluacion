@@ -24,6 +24,8 @@ jest.mock('../src/config/db');
 jest.mock('../src/repositories/config.repo');
 jest.mock('../src/repositories/empresa.repo');
 jest.mock('../src/repositories/colaboradores.repo', () => ({ SUJETO_EVALUACION: 'TRUE' }));
+// «Hoy» dentro de la ventana de activación de 2026-Q2 (hasta el 01/05/2026).
+jest.mock('../src/config/zona', () => ({ ZONA_HORARIA: 'America/Guayaquil', hoy: () => '2026-04-15' }));
 
 const db = require('../src/config/db');
 const configRepo = require('../src/repositories/config.repo');
@@ -195,7 +197,8 @@ describe('PUT /formatos/:codigo/competencias (controlador)', () => {
 
 // ----------------------------------------------------------------------------
 describe('activar un período: el detalle de competencias nunca se pierde en silencio', () => {
-  const PERIODO = { id: 7, anio: 2026, numero_periodo: 2, frecuencia: 'trimestral', estado: 'pendiente' };
+  const PERIODO = { id: 7, anio: 2026, numero_periodo: 2, frecuencia: 'trimestral', periodos_por_anio: 4,
+                    estado: 'pendiente' };
   function base({ creadas }) {
     const sentencias = [];
     configRepo.seccionesVigentes.mockResolvedValue([]);

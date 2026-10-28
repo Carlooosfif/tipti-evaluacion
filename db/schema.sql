@@ -64,10 +64,10 @@ CREATE TYPE origen_colaborador AS ENUM ('manual', 'sincronizado');
 --         logo_texto, logo_imagen): PUT /config-empresa, 'superadministrador'.
 --       * DOMINIOS DE ACCESO (dominios_correo): PUT /config-empresa/dominios,
 --         'superadministrador', con validación propia.
---       * FRECUENCIA del ciclo (frecuencia_evaluacion): PUT
+--       * CICLO (frecuencia_evaluacion, dias_activacion_periodo): PUT
 --         /config-empresa/frecuencia, exclusivo de 'administrador' (junto con
 --         la creación de períodos y la matriz de secciones, que ya eran
---         suyas) — ver empresa.service.js::actualizarFrecuencia.
+--         suyas) — ver empresa.service.js::actualizarCiclo.
 --     GET sigue público (el login la necesita sin sesión).
 CREATE TABLE config_empresa (
     id                    SERIAL PRIMARY KEY,
@@ -100,6 +100,13 @@ CREATE TABLE config_empresa (
     -- snapshot de frecuencia (ver más abajo), así que nunca queda ambiguo
     -- bajo qué cadencia se creó un período histórico.
     frecuencia_evaluacion frecuencia_evaluacion NOT NULL DEFAULT 'trimestral',
+    -- Regla de negocio (2026-10-29): un período solo puede ACTIVARSE (generar
+    -- sus evaluaciones) hasta su fecha de inicio + estos días, en la zona de la
+    -- empresa (backend/src/config/zona.js). Lo edita el administrador junto a
+    -- la frecuencia. Se aplica el valor VIGENTE: activar es decidir sobre el
+    -- presente, no describir el pasado.
+    dias_activacion_periodo SMALLINT NOT NULL DEFAULT 30
+                          CHECK (dias_activacion_periodo BETWEEN 0 AND 366),
     actualizado_en        TIMESTAMPTZ NOT NULL DEFAULT now(),
     actualizado_por       VARCHAR(160)
 );

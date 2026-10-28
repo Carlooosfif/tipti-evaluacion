@@ -40,13 +40,26 @@ function resumenNoEvaluables(r) {
   return ` · quedaron SIN evaluar: ${partes.join(', ')}${donde}`;
 }
 
+// Hasta cuándo se puede activar un período. La regla la calcula el backend
+// (periodos.service.js::listar → activable_hasta / activable); aquí solo se
+// muestra. A un período cerrado no le aplica: reabrirlo no tiene plazo.
+const fechaLegible = (f) => (f ? f.split('-').reverse().join('/') : '');
+function plazoActivacion(p) {
+  if (p.estado === 'cerrado' || !p.activable_hasta) return '—';
+  const fecha = fechaLegible(p.activable_hasta);
+  return p.activable ? fecha : <span style={{ color: 'var(--rojo)' }}>vencido el {fecha}</span>;
+}
+
 export default function PanelAdmin() {
   const [periodos, setPeriodos] = useState([]);
   const [formatos, setFormatos] = useState([]);
   const [empresa, setEmpresa] = useState(configEmpresa());
   const [frecuenciaSel, setFrecuenciaSel] = useState(empresa?.frecuencia_evaluacion || 'trimestral');
+  const [diasSel, setDiasSel] = useState(String(empresa?.dias_activacion_periodo ?? 30));
   const [guardandoFrecuencia, setGuardandoFrecuencia] = useState(false);
-  const [nuevo, setNuevo] = useState({ anio: 2026, numero_periodo: 4, fecha_inicio: '2026-10-01', fecha_fin: '2026-12-31' });
+  // Sin fechas: el backend las deriva del año y el número de período
+  // (periodos.service.js::crear) e ignora las que se le manden.
+  const [nuevo, setNuevo] = useState({ anio: 2026, numero_periodo: 4 });
   const [msj, setMsj] = useState(null);
 
   const cargar = () => Promise.all([
@@ -56,10 +69,16 @@ export default function PanelAdmin() {
     api('/formatos?incluirInactivos=1').then(setFormatos),
   ]);
   useEffect(() => { cargar(); cargarConfigEmpresa().then((cfg) => cfg && setEmpresa(cfg)); }, []);
-  useEffect(() => { setFrecuenciaSel(empresa?.frecuencia_evaluacion || 'trimestral'); }, [empresa]);
+  useEffect(() => {
+    setFrecuenciaSel(empresa?.frecuencia_evaluacion || 'trimestral');
+    setDiasSel(String(empresa?.dias_activacion_periodo ?? 30));
+  }, [empresa]);
 
   const totalPeriodos = empresa?.periodos_por_anio || periodosPorAnio(empresa?.frecuencia_evaluacion) || 4;
   const frecuencia = empresa?.frecuencia_evaluacion || 'trimestral';
+  const dias = empresa?.dias_activacion_periodo ?? 30;
+  const cambioFrecuencia = frecuenciaSel !== frecuencia;
+  const cambioDias = diasSel.trim() !== String(dias);
   const hayPeriodosEsteAnio = periodos.some((p) => p.anio === new Date().getFullYear());
 
   const accion = async (fn, exito) => {
@@ -102,16 +121,28 @@ export default function PanelAdmin() {
       (r) => `Período ${r.etiqueta} reabierto y activo de nuevo`);
   };
 
-  const guardarFrecuencia = async () => {
+  // Solo se envía lo que cambió: guardar los días no debe chocar con el
+  // bloqueo de frecuencia a mitad de año, ni al revés.
+  const guardarCiclo = async () => {
     setGuardandoFrecuencia(true);
     setMsj(null);
     try {
-      const actualizado = await api('/config-empresa/frecuencia',
-        { method: 'PUT', body: { frecuencia_evaluacion: frecuenciaSel } });
+      const body = {};
+      if (cambioFrecuencia) body.frecuencia_evaluacion = frecuenciaSel;
+      if (cambioDias) body.dias_activacion_periodo = diasSel.trim();
+      const actualizado = await api('/config-empresa/frecuencia', { method: 'PUT', body });
       setEmpresa(actualizado);
       localStorage.setItem('config_empresa', JSON.stringify(actualizado));
-      setMsj({ tipo: 'ok', texto: `Frecuencia actualizada a ${frecuenciaSel} ` +
-        `(${periodosPorAnio(frecuenciaSel)} períodos/año)` });
+      const partes = [];
+      if (cambioFrecuencia) {
+        partes.push(`frecuencia ${frecuenciaSel} (${periodosPorAnio(frecuenciaSel)} períodos/año)`);
+      }
+      if (cambioDias) {
+        partes.push(`${actualizado.dias_activacion_periodo} días para activar un período`);
+      }
+      setMsj({ tipo: 'ok', texto: `Ciclo actualizado: ${partes.join(' y ')}` });
+      // Los días cambian hasta cuándo se puede activar cada período.
+      await cargar();
     } catch (e) {
       setMsj({ tipo: 'error', texto: e.data?.detalle || e.message });
     } finally { setGuardandoFrecuencia(false); }
@@ -141,15 +172,26 @@ export default function PanelAdmin() {
             frecuencia hasta {new Date().getFullYear() + 1}.
           </div>
         )}
+        <p style={{ color: 'var(--gris)', fontSize: 13 }}>
+          Un período solo se puede <strong>activar</strong> (generar sus evaluaciones) hasta
+          estos días después de su fecha de inicio, según la hora de Ecuador. Quien se incorpore
+          después del plazo entra en el período siguiente. Reabrir un período cerrado no está
+          sujeto a este plazo.
+        </p>
         <div className="fila-form" style={{ alignItems: 'end' }}>
           <div>
-            <label className="etiqueta">Frecuencia vigente</label>
-            <select value={frecuenciaSel} onChange={(e) => setFrecuenciaSel(e.target.value)}>
+            <label className="etiqueta" htmlFor="frecuencia-ciclo">Frecuencia vigente</label>
+            <select id="frecuencia-ciclo" value={frecuenciaSel} onChange={(e) => setFrecuenciaSel(e.target.value)}>
               {FRECUENCIAS.map((f) => <option key={f.valor} value={f.valor}>{f.etiqueta}</option>)}
             </select>
           </div>
-          <button className="boton" disabled={guardandoFrecuencia || frecuenciaSel === frecuencia}
-            onClick={guardarFrecuencia}>Guardar frecuencia</button>
+          <div>
+            <label className="etiqueta" htmlFor="dias-activacion">Días para activar un período</label>
+            <input id="dias-activacion" type="number" min="0" max="366" step="1" value={diasSel}
+              onChange={(e) => setDiasSel(e.target.value)} />
+          </div>
+          <button className="boton" disabled={guardandoFrecuencia || (!cambioFrecuencia && !cambioDias)}
+            onClick={guardarCiclo}>Guardar ciclo</button>
         </div>
       </div>
 
@@ -157,6 +199,8 @@ export default function PanelAdmin() {
         <h2>Períodos de evaluación</h2>
         <p style={{ color: 'var(--gris)', marginTop: 0, fontSize: 13 }}>
           Frecuencia vigente: <strong>{frecuencia}</strong> ({totalPeriodos} períodos/año).
+          Las fechas de inicio y fin se calculan a partir del año y el número de período,
+          y cada período se puede activar hasta <strong>{dias} días</strong> después de su inicio.
         </p>
         <div className="fila-form" style={{ alignItems: 'end' }}>
           <div><label className="etiqueta">Año</label>
@@ -169,26 +213,23 @@ export default function PanelAdmin() {
                 <option key={n} value={n}>{etiquetaPeriodo(nuevo.anio, n, frecuencia)}</option>
               ))}
             </select></div>
-          <div><label className="etiqueta">Inicio</label>
-            <input type="date" value={nuevo.fecha_inicio}
-              onChange={(e) => setNuevo({ ...nuevo, fecha_inicio: e.target.value })} /></div>
-          <div><label className="etiqueta">Fin</label>
-            <input type="date" value={nuevo.fecha_fin}
-              onChange={(e) => setNuevo({ ...nuevo, fecha_fin: e.target.value })} /></div>
           <button className="boton" onClick={() => accion(
             () => api('/periodos', { method: 'POST', body: nuevo }),
             (r) => `Período ${r.etiqueta} creado`)}>Crear período</button>
         </div>
         <table style={{ marginTop: 12 }}>
-          <thead><tr><th>Período</th><th>Estado</th><th>Evaluaciones</th><th>Listas</th><th>Acciones</th></tr></thead>
+          <thead><tr><th>Período</th><th>Estado</th><th>Activable hasta</th><th>Evaluaciones</th><th>Listas</th><th>Acciones</th></tr></thead>
           <tbody>{periodos.map((p) => (
             <tr key={p.id}>
               <td>{p.etiqueta}{' '}
                 {p.es_muestra && <span className="chip manual" style={{ fontSize: 10 }}>muestra</span>}</td>
               <td><span className={`chip ${p.estado === 'activo' ? 'en_progreso' : p.estado === 'cerrado' ? 'lista' : 'reabierta'}`}>{p.estado}</span></td>
+              <td>{plazoActivacion(p)}</td>
               <td>{p.evaluaciones}</td><td>{p.listas}</td>
               <td style={{ display: 'flex', gap: 6 }}>
-                {p.estado === 'configuracion' && <button className="boton" onClick={() => accion(
+                {p.estado === 'configuracion' && !p.activable && (
+                  <span style={{ color: 'var(--gris)', fontSize: 13 }}>Plazo de activación vencido</span>)}
+                {p.estado === 'configuracion' && p.activable && <button className="boton" onClick={() => accion(
                   () => api(`/periodos/${p.id}/activar`, { method: 'POST' }),
                   (r) => `Período ${r.periodo} activado: ${r.generadas} evaluaciones generadas` +
                     resumenNoEvaluables(r))}>Activar</button>}

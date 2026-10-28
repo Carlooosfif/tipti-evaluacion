@@ -15,6 +15,11 @@
     docs/revisiones/registros/<informe>.prompt.md el prompt exacto usado
   y escribe la ruta del informe como última línea (y la devuelve).
 
+  docs/revisiones/registros/ NO se versiona y se VACÍA antes de cada ejecución:
+  solo guarda el prompt y el log de la última. La trazabilidad de cada revisión
+  está en su informe, que copia en la cabecera el foco que se le pidió (ver la
+  plantilla).
+
   Si el informe ya existe (p. ej. una segunda pasada el mismo día con el mismo
   tema), usa <tema>-2, <tema>-3… en lugar de sobrescribir.
 
@@ -55,6 +60,8 @@ $informeRel = "docs/revisiones/$base.md"
 $informe = Join-Path $raiz ($informeRel -replace '/', '\')
 $registros = Join-Path $raiz 'docs\revisiones\registros'
 New-Item -ItemType Directory -Force -Path $registros | Out-Null
+# Solo se conserva la última ejecución (la carpeta está en .gitignore).
+Get-ChildItem -LiteralPath $registros -Force | Remove-Item -Recurse -Force
 $log = Join-Path $registros "$base.log"
 $promptArchivo = Join-Path $registros "$base.prompt.md"
 

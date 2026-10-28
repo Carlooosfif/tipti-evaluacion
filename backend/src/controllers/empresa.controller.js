@@ -17,9 +17,12 @@ module.exports = {
     try { res.json(await svc.actualizarDominios(req.body.dominios_correo, req.user)); }
     catch (e) { next(e); }
   },
-  // Frecuencia del ciclo — exclusivo del administrador (ver routes/index.js).
+  // Configuración del ciclo — exclusivo del administrador (ver routes/index.js):
+  // frecuencia y/o días para activar un período. La ruta conserva su nombre
+  // (/config-empresa/frecuencia) y su permiso ('ciclo.configurar').
   actualizarFrecuencia: async (req, res, next) => {
-    try { res.json(await svc.actualizarFrecuencia(req.body.frecuencia_evaluacion, req.user.correo)); }
+    const { frecuencia_evaluacion, dias_activacion_periodo } = req.body || {};
+    try { res.json(await svc.actualizarCiclo({ frecuencia_evaluacion, dias_activacion_periodo }, req.user.correo)); }
     catch (e) { next(e); }
   },
 };

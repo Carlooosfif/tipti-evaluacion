@@ -7,6 +7,7 @@ coverage/
 .pytest_cache/
 .claude/settings.local.json
 
-# Salida completa de cada revisión con Codex (scripts/revisar-con-codex.ps1):
-# cientos de KB por ronda. Se versionan el prompt (.prompt.md) y el informe.
-docs/revisiones/registros/*.log
+# Registros de la revisión con Codex (scripts/revisar-con-codex.ps1): prompt y
+# salida de la ÚLTIMA ejecución, que el script vacía antes de cada una. Solo se
+# versiona el informe, que copia en su cabecera el foco pedido.
+docs/revisiones/registros/

@@ -24,35 +24,87 @@ const configRepo = require('../repositories/config.repo');
 const empresaRepo = require('../repositories/empresa.repo');
 const outboxRepo = require('../repositories/outbox.repo');
 const { SUJETO_EVALUACION } = require('../repositories/colaboradores.repo');
-const { periodosPorAnio, etiquetaPeriodo, configDesdeSecciones } = require('../utils/periodo.util');
+const { periodosPorAnio, etiquetaPeriodo, configDesdeSecciones, fechaInicioPeriodo,
+        fechaFinPeriodo, ventanaActivacion, fechaLegible } = require('../utils/periodo.util');
 const { PERMISO_POR_TIPO, plantillas } = require('../utils/notificaciones.util');
 const { rolesCon } = require('../config/permisos');
 const { APP_URL_PUBLICA } = require('../config/env');
+const zona = require('../config/zona');
+
+// VENTANA DE ACTIVACIÓN (regla de negocio, bitácora 2026-10-29). Un período
+// solo se activa —genera sus evaluaciones— hasta su inicio + N días
+// (config_empresa.dias_activacion_periodo), con «hoy» en la zona de la empresa
+// (config/zona.js). El inicio se DERIVA de (anio, numero_periodo,
+// periodos_por_anio) —describir el período con su snapshot—, no de la columna
+// fecha_inicio, que en filas antiguas se tecleó a mano. N es el VIGENTE:
+// decidir sobre el presente se hace con la configuración de hoy.
+// Reabrir un período cerrado NO pasa por aquí: no genera evaluaciones nuevas.
+//
+// Dentro de `activar` se lee con el client de su transacción y FOR SHARE
+// (VA-01, revisión 2026-10-28-ventana-activacion): pedir otra conexión al
+// pool con esta retenida podía bloquearlo entero bajo activaciones
+// concurrentes, y el FOR SHARE hace que un cambio de días espere a que la
+// activación termine, así que decide con el valor vigente al confirmar.
+// Orden de bloqueo: config_periodo → config_empresa. actualizarCiclo solo
+// bloquea config_empresa (no bloquea períodos), así que no hay ciclo.
+async function diasActivacion(ejecutor, opciones) {
+  const empresa = await empresaRepo.obtener(ejecutor, opciones);
+  return empresa?.dias_activacion_periodo;
+}
+
+function rechazarSiVencida(periodo, ventana) {
+  if (ventana.activable) return;
+  const etiqueta = etiquetaPeriodo(periodo.anio, periodo.numero_periodo, periodo.frecuencia);
+  // Sin `detalle`: el mensaje ya lleva la fecha, y la interfaz pinta el
+  // detalle como JSON junto al mensaje (PanelAdmin.jsx::accion).
+  throw new AppError(409,
+    `El período ${etiqueta} solo podía activarse hasta el ${fechaLegible(ventana.hasta)}.`);
+}
 
 module.exports = {
+  // Cada período lleva su ventana calculada (`activable_hasta`, `activable`):
+  // la interfaz la muestra y decide si ofrece «Activar», sin duplicar la regla.
   listar: async () => {
     const { rows } = await db.query(
       `SELECT p.*, (SELECT COUNT(*) FROM evaluaciones e WHERE e.periodo_id = p.id) AS evaluaciones,
               (SELECT COUNT(*) FROM evaluaciones e WHERE e.periodo_id = p.id AND e.estado='lista') AS listas
          FROM config_periodo p ORDER BY p.anio DESC, p.numero_periodo DESC`);
-    return rows.map((p) => ({ ...p, etiqueta: etiquetaPeriodo(p.anio, p.numero_periodo, p.frecuencia) }));
+    const dias = await diasActivacion();
+    const hoy = zona.hoy();
+    return rows.map((p) => {
+      const ventana = ventanaActivacion(p, dias, hoy);
+      return { ...p, etiqueta: etiquetaPeriodo(p.anio, p.numero_periodo, p.frecuencia),
+               activable_hasta: ventana.hasta, activable: ventana.activable };
+    });
   },
 
   // El número de período se valida y se SNAPSHOTEA junto con la frecuencia
   // VIGENTE de config_empresa al momento de crear — un período conserva para
   // siempre bajo qué cadencia nació, aunque la empresa cambie de frecuencia
   // en un año posterior (RB: eso solo puede pasar entre años, ver
-  // empresa.service.js::actualizar).
-  crear: async ({ anio, numero_periodo, fecha_inicio, fecha_fin,
-                  mensaje_lanzamiento, mensaje_recordatorio }, usuario) => {
+  // empresa.service.js::actualizarCiclo).
+  //
+  // Las fechas de inicio y fin se DERIVAN de (anio, numero_periodo,
+  // frecuencia): lo que mande el cliente se ignora. Y no se crea un período
+  // cuya ventana de activación ya venció: nacería sin poder activarse nunca.
+  crear: async ({ anio, numero_periodo, mensaje_lanzamiento, mensaje_recordatorio }, usuario) => {
     if (!anio || !numero_periodo) throw new AppError(400, 'anio y numero_periodo son obligatorios');
+    if (!Number.isInteger(Number(anio)) || Number(anio) < 2000 || Number(anio) > 2100) {
+      throw new AppError(400, 'anio debe ser un año entre 2000 y 2100');
+    }
     const empresa = await empresaRepo.obtener();
     const frecuencia = empresa?.frecuencia_evaluacion || 'trimestral';
     const totalPeriodos = periodosPorAnio(frecuencia);
-    if (numero_periodo < 1 || numero_periodo > totalPeriodos) {
+    if (!Number.isInteger(Number(numero_periodo))
+        || numero_periodo < 1 || numero_periodo > totalPeriodos) {
       throw new AppError(400,
         `numero_periodo debe estar entre 1 y ${totalPeriodos} para la frecuencia ${frecuencia} vigente`);
     }
+    const fecha_inicio = fechaInicioPeriodo(anio, numero_periodo, totalPeriodos);
+    const fecha_fin = fechaFinPeriodo(anio, numero_periodo, totalPeriodos);
+    rechazarSiVencida({ anio, numero_periodo, frecuencia },
+      ventanaActivacion({ anio, numero_periodo, periodos_por_anio: totalPeriodos },
+        empresa?.dias_activacion_periodo, zona.hoy()));
     try {
       const { rows } = await db.query(
         `INSERT INTO config_periodo
@@ -82,6 +134,11 @@ module.exports = {
       const periodo = pRows[0];
       if (!periodo) throw new AppError(404, 'Período no encontrado');
       if (periodo.estado === 'cerrado') throw new AppError(409, 'El período ya está cerrado');
+      // Vale también para un período YA activo (decisión 2026-10-29): volver
+      // a activarlo genera evaluaciones para quien se incorporó después, y
+      // pasado el plazo esa persona entra en el período siguiente.
+      const dias = await diasActivacion(client, { bloqueo: 'FOR SHARE' });
+      rechazarSiVencida(periodo, ventanaActivacion(periodo, dias, zona.hoy()));
 
       try {
         await client.query(
@@ -314,7 +371,8 @@ module.exports = {
 
   // Reapertura de un período CERRADO (RF-05). Existe por el mismo motivo que la
   // reapertura de una evaluación: el error humano es real y el cierre no puede
-  // ser una trampa sin salida. Mismas garantías que aquella: exclusiva del
+  // ser una trampa sin salida. NO la limita la ventana de activación: reabrir
+  // no genera evaluaciones, solo devuelve a edición las que ya existían. Mismas garantías que aquella: exclusiva del
   // administrador (vía RBAC), MOTIVO obligatorio, y bitácora con quién, cuándo
   // y por qué. La restricción de un solo período activo la impone la base
   // (índice ux_periodo_activo); se comprueba antes para dar un mensaje claro

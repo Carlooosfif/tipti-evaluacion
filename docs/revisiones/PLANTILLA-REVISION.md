@@ -44,8 +44,11 @@ compruébalo.
 
 Escríbelo en `{{INFORME}}`, en español, con esta estructura:
 
-- **Cabecera:** título, fecha ({{FECHA}}), el `HEAD` completo (`git rev-parse HEAD`)
-  y el alcance (cambios sin commitear contra ese HEAD).
+- **Cabecera:** título, fecha ({{FECHA}}), el `HEAD` completo (`git rev-parse HEAD`),
+  el alcance (cambios sin commitear contra ese HEAD) y el **foco que se te pidió**,
+  copiado literalmente de la sección «Foco de esta revisión» en un bloque de
+  cita. Los registros de la ejecución no se conservan: el informe es la única
+  constancia de qué se pidió revisar.
 - **Resultado:** número de hallazgos por severidad y una frase de conclusión.
 - **Tabla de hallazgos:** ID | Severidad | Hallazgo | Evidencia (ejecutado o
   inferido).

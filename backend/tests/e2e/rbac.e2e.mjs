@@ -43,6 +43,7 @@ import { probarVinculoAtomico } from './vinculo.pg.mjs';
 import { probarRevocacion } from './revocacion.pg.mjs';
 import { probarOutbox } from './outbox.pg.mjs';
 import { probarCompetencias } from './competencias.pg.mjs';
+import { probarVentana } from './ventana.pg.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const RAIZ = path.resolve(AQUI, '..', '..', '..');
@@ -154,9 +155,13 @@ function contieneClave(valor, nombre) {
   return false;
 }
 let respuestasInspeccionadas = 0;
-async function api(ruta, { token, method = 'GET', body } = {}) {
+// `plazo` (ms), opcional: corta la petición en vez de esperar sin límite (una
+// prueba de bloqueo no puede bloquearse ella misma; VAV-01, revisión
+// 2026-10-28-ventana-activacion-verificacion).
+async function api(ruta, { token, method = 'GET', body, plazo } = {}) {
   const r = await fetch(`${API}${ruta}`, {
     method,
+    signal: plazo ? AbortSignal.timeout(plazo) : undefined,
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -246,16 +251,23 @@ async function main() {
   ok(gen.status === 200, `datos de muestra generados (${gen.status})`);
   // Un período ACTIVO con evaluaciones en curso. No se fija uno a mano: qué
   // períodos crea el generador depende de la fecha en que corre la prueba, así
-  // que se toma el siguiente al último que exista.
+  // que se toma el siguiente al último que exista. Si su ventana de activación
+  // ya venció (regla 2026-10-29: 409), se avanza al siguiente: alguno futuro
+  // siempre está en plazo.
   const periodos = (await api('/periodos', { token: T.administrador })).data || [];
   if (!periodos.some((p) => p.estado === 'activo')) {
     const ultimo = periodos.reduce((a, p) =>
       (!a || p.anio > a.anio || (p.anio === a.anio && p.numero_periodo > a.numero_periodo) ? p : a), null);
     const m = ultimo.periodos_por_anio || 4;
-    const anio = ultimo.numero_periodo >= m ? ultimo.anio + 1 : ultimo.anio;
-    const numero = ultimo.numero_periodo >= m ? 1 : ultimo.numero_periodo + 1;
-    const per = await api('/periodos', { token: T.administrador, method: 'POST',
-      body: { anio, numero_periodo: numero, fecha_inicio: `${anio}-01-01`, fecha_fin: `${anio}-12-31` } });
+    let anio = ultimo.anio;
+    let numero = ultimo.numero_periodo;
+    let per;
+    for (let intento = 0; intento < 2 * m + 2; intento += 1) {
+      if (numero >= m) { anio += 1; numero = 1; } else numero += 1;
+      per = await api('/periodos', { token: T.administrador, method: 'POST',
+        body: { anio, numero_periodo: numero } });
+      if (!(per.status === 409 && /solo podía activarse/.test(per.data?.error || ''))) break;
+    }
     ok(per.status === 201, `período ${anio}/${numero} creado (${per.status})`, JSON.stringify(per.data));
     const act = await api(`/periodos/${per.data?.id}/activar`, { token: T.administrador, method: 'POST' });
     ok(act.status === 200, `período activo para la prueba (${act.data?.generadas} evaluaciones)`);
@@ -419,6 +431,11 @@ async function main() {
 
   // ---- Catálogo de competencias (bug 2026-10-29): base, API, snapshot, migración --
   await probarCompetencias({ ok, api, abortar, puertoDb: PUERTO_DB, T });
+
+  // ---- Ventana de activación de períodos (regla 2026-10-29) -----------------------
+  // Después de competencias, que reactiva el período activo: esta cierra y
+  // reabre períodos, y lo deja activo otra vez al terminar.
+  await probarVentana({ ok, api, abortar, puertoDb: PUERTO_DB, T });
 
   // ---- 3. Diferidos: actúan sobre datos que la prueba ya no necesita ----------------
   // Desde H1 la sincronización REVOCA las sesiones de quien da de baja o cambia

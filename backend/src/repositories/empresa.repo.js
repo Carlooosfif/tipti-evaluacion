@@ -11,19 +11,25 @@ const db = require('../config/db');
 const CASTS = { frecuencia_evaluacion: '::frecuencia_evaluacion', dominios_correo: '::text[]' };
 
 module.exports = {
-  obtener: async () => {
-    const { rows } = await db.query('SELECT * FROM config_empresa LIMIT 1');
+  // `ejecutor`: el client de una transacción en curso, si la hay. Quien ya
+  // retiene una conexión NO debe pedir otra al pool (VA-01, revisión
+  // 2026-10-28-ventana-activacion): con el pool lleno de transacciones que
+  // esperan su segunda conexión, ninguna termina. `bloqueo`: 'FOR SHARE' o
+  // 'FOR UPDATE', solo dentro de una transacción.
+  obtener: async (ejecutor = db, { bloqueo = '' } = {}) => {
+    if (bloqueo && !['FOR SHARE', 'FOR UPDATE'].includes(bloqueo)) throw new Error(`bloqueo inválido: ${bloqueo}`);
+    const { rows } = await ejecutor.query(`SELECT * FROM config_empresa LIMIT 1 ${bloqueo}`);
     return rows[0] || null;
   },
 
   // Actualización dinámica de la única fila. `cambios` es un objeto
   // { columna: valor } ya validado por el service.
-  actualizar: async (cambios, usuario) => {
+  actualizar: async (cambios, usuario, ejecutor = db) => {
     const campos = Object.keys(cambios);
     const set = campos
       .map((c, i) => `${c} = $${i + 1}${CASTS[c] || ''}`)
       .join(', ');
-    const { rows } = await db.query(
+    const { rows } = await ejecutor.query(
       `UPDATE config_empresa
           SET ${set}, actualizado_en = now(), actualizado_por = $${campos.length + 1}
         RETURNING *`,

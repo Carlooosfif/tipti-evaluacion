@@ -16,12 +16,12 @@
 //     propia validación —no se puede guardar una lista que deje fuera a quien
 //     la guarda— y su propia acción en la bitácora, con la lista anterior y la
 //     nueva.
-//   * `actualizarFrecuencia()` (PUT /config-empresa/frecuencia, permiso
-//     'ciclo.configurar'): periodos_por_anio del ciclo (RF-05). Se BLOQUEA el
-//     cambio si el año EN CURSO ya tiene períodos creados — cada período
-//     conserva su propio snapshot de frecuencia (config_periodo), así que
-//     esto solo evita crear, DENTRO del mismo año, períodos bajo dos
-//     cadencias distintas y ambiguas.
+//   * `actualizarCiclo()` (PUT /config-empresa/frecuencia, permiso
+//     'ciclo.configurar'): periodos_por_anio del ciclo (RF-05) y los días para
+//     activar un período. Se BLOQUEA el cambio de frecuencia si el año EN
+//     CURSO ya tiene períodos creados — cada período conserva su propio
+//     snapshot de frecuencia (config_periodo), así que esto solo evita crear,
+//     DENTRO del mismo año, períodos bajo dos cadencias distintas y ambiguas.
 // Cada edición queda en bitácora (RF-07), con acciones distintas para poder
 // auditar quién tocó qué.
 // ============================================================================
@@ -29,6 +29,7 @@ const db = require('../config/db');
 const { AppError } = require('../middleware/error');
 const repo = require('../repositories/empresa.repo');
 const { FRECUENCIAS, periodosPorAnio } = require('../utils/periodo.util');
+const zona = require('../config/zona');
 const { normalizarDominios, dominioDe, correoPermitido } = require('../utils/dominios.util');
 
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
@@ -159,28 +160,68 @@ module.exports = {
     return { ...conPeriodosPorAnio(actualizado), advertencia, cuentas_fuera: fuera };
   },
 
-  // Frecuencia del ciclo (junto con períodos y matriz de secciones).
-  // Bloqueada si el año en curso ya tiene períodos.
-  actualizarFrecuencia: async (frecuencia_evaluacion, usuario) => {
-    if (!FRECUENCIAS.includes(frecuencia_evaluacion)) {
-      throw new AppError(400, `Frecuencia inválida: debe ser una de ${FRECUENCIAS.join(', ')}`);
-    }
-    const actual = await repo.obtener();
-    if (actual && frecuencia_evaluacion !== actual.frecuencia_evaluacion) {
-      const anioActual = new Date().getFullYear();
-      const { rows } = await db.query(
-        `SELECT 1 FROM config_periodo WHERE anio = $1 LIMIT 1`, [anioActual]);
-      if (rows.length) {
-        throw new AppError(409,
-          `Ya existen períodos creados para ${anioActual}: no se puede cambiar la frecuencia ` +
-          `de evaluación de este año (podrás cambiarla a partir de ${anioActual + 1}).`);
+  // Configuración del ciclo (permiso 'ciclo.configurar', administrador): la
+  // frecuencia y los días para activar un período. Acepta cualquiera de los
+  // dos campos, o ambos.
+  //   * frecuencia: bloqueada si el año en curso ya tiene períodos. El «año en
+  //     curso» es el de la zona de la empresa (config/zona.js), no el del
+  //     servidor.
+  //   * dias_activacion_periodo: entero de 0 a 366 (también lo impone la base).
+  actualizarCiclo: async ({ frecuencia_evaluacion, dias_activacion_periodo } = {}, usuario) => {
+    const cambios = {};
+    if (frecuencia_evaluacion !== undefined) {
+      if (!FRECUENCIAS.includes(frecuencia_evaluacion)) {
+        throw new AppError(400, `Frecuencia inválida: debe ser una de ${FRECUENCIAS.join(', ')}`);
       }
+      cambios.frecuencia_evaluacion = frecuencia_evaluacion;
     }
-    const actualizado = await repo.actualizar({ frecuencia_evaluacion }, usuario);
-    if (!actualizado) throw new AppError(404, 'No existe configuración de empresa (revisa el seed)');
-    await db.query(
-      `INSERT INTO bitacora (usuario, accion, detalle) VALUES ($1,'editar_frecuencia_evaluacion',$2)`,
-      [usuario, JSON.stringify({ frecuencia_evaluacion })]);
-    return conPeriodosPorAnio(actualizado);
+    if (dias_activacion_periodo !== undefined) {
+      // Number(null) y Number('') valen 0: sin este filtro, un campo vacío
+      // dejaría la ventana en cero días sin que nadie lo pidiera.
+      const esNumero = typeof dias_activacion_periodo === 'number'
+        || (typeof dias_activacion_periodo === 'string' && /^\s*\d+\s*$/.test(dias_activacion_periodo));
+      const dias = esNumero ? Number(dias_activacion_periodo) : NaN;
+      if (!Number.isInteger(dias) || dias < 0 || dias > 366) {
+        throw new AppError(400, 'Los días para activar un período deben ser un número entero entre 0 y 366');
+      }
+      cambios.dias_activacion_periodo = dias;
+    }
+    if (!Object.keys(cambios).length) {
+      throw new AppError(400, 'Indica la frecuencia de evaluación o los días para activar un período');
+    }
+    // Todo en UNA transacción, con la fila bloqueada (VA-02, revisión
+    // 2026-10-28-ventana-activacion): si la bitácora falla, el cambio se
+    // revierte —una política del ciclo no cambia sin dejar rastro—, y dos
+    // ediciones concurrentes se serializan, así que `anterior` es el valor que
+    // de verdad se reemplaza. El FOR UPDATE espera además a las activaciones
+    // en curso (que leen con FOR SHARE, ver periodos.service.js).
+    return db.tx(async (client) => {
+      const actual = await repo.obtener(client, { bloqueo: 'FOR UPDATE' });
+      if (!actual) throw new AppError(404, 'No existe configuración de empresa (revisa el seed)');
+      if (cambios.frecuencia_evaluacion
+          && cambios.frecuencia_evaluacion !== actual.frecuencia_evaluacion) {
+        const anioActual = Number(zona.hoy().slice(0, 4));
+        const { rows } = await client.query(
+          `SELECT 1 FROM config_periodo WHERE anio = $1 LIMIT 1`, [anioActual]);
+        if (rows.length) {
+          throw new AppError(409,
+            `Ya existen períodos creados para ${anioActual}: no se puede cambiar la frecuencia ` +
+            `de evaluación de este año (podrás cambiarla a partir de ${anioActual + 1}).`);
+        }
+      }
+      const actualizado = await repo.actualizar(cambios, usuario, client);
+      if (cambios.frecuencia_evaluacion) {
+        await client.query(
+          `INSERT INTO bitacora (usuario, accion, detalle) VALUES ($1,'editar_frecuencia_evaluacion',$2)`,
+          [usuario, JSON.stringify({ frecuencia_evaluacion: cambios.frecuencia_evaluacion })]);
+      }
+      if (cambios.dias_activacion_periodo !== undefined) {
+        await client.query(
+          `INSERT INTO bitacora (usuario, accion, detalle) VALUES ($1,'editar_dias_activacion_periodo',$2)`,
+          [usuario, JSON.stringify({ anterior: actual.dias_activacion_periodo,
+                                     nuevo: cambios.dias_activacion_periodo })]);
+      }
+      return conPeriodosPorAnio(actualizado);
+    });
   },
 };
