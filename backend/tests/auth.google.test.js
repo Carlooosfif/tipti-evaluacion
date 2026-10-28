@@ -239,10 +239,19 @@ describe('fallo de RED al verificar (503) frente a token INVÁLIDO (401)', () =>
     ['algo nuevo de una versión futura de la librería', 'otro'],
   ])('%s -> código %s, sin datos del payload', async (mensaje, codigo) => {
     verify.mockRejectedValue(new Error(mensaje));
-    await falla(auth.googleLogin(TOKEN));
-    expect(JSON.parse(logWarn.mock.calls[0][1]).codigo).toBe(codigo);
+    // Id de petición FIJO. Con uno aleatorio, el UUID entraba en el log y el
+    // patrón prohibido incluía 'abc' (de los mensajes de ejemplo), que es
+    // hexadecimal: ~0,6 % de UUID lo contienen y el test fallaba en ~1 de
+    // cada 18 corridas sin que el código hiciera nada mal.
+    await falla(auth.verificarIdentidadGoogle(TOKEN, { peticion: 'pet-h5' }));
+    expect(logWarn.mock.calls).toHaveLength(1);
+    // El log es EXACTAMENTE esto: no cabe ningún otro dato.
+    expect(JSON.parse(logWarn.mock.calls[0][1]))
+      .toEqual({ evento: 'token_rechazado', peticion: 'pet-h5', codigo });
+    // Y en particular, ningún campo del payload.
     const log = registrado(logWarn);
-    expect(log).not.toMatch(/ana\.perez|998877665544|Ana Pérez|abc|evil/);
+    expect(log).not.toMatch(/ana\.perez@tipti\.market|998877665544|Ana Pérez/);
+    expect(log).not.toContain(TOKEN);
   });
 
   test('sin id de petición explícito se genera uno', async () => {

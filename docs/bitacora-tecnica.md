@@ -887,3 +887,43 @@ H3, H6 y H7 de la revisión del 2026-10-21 siguen pendientes.
 falla porque MSYS convierte `/tmp/...` en una ruta de Windows. Hace falta
 `MSYS_NO_PATHCONV=1`. En PowerShell, como indica el README de migraciones, no
 pasa.
+
+## 2026-10-28 — Dos tests intermitentes: patrón hexadecimal y timeout en frío
+**Commit:** (este)  **Sección del documento:** 7.3 (pruebas)
+
+### Problema
+Dos fallos esporádicos en la suite, ninguno del código de producción. Se
+diagnosticaron antes de tocar nada: `auth.rutas.test.js` 30 veces aislado y la
+suite completa 10 veces en paralelo, más 5 con la caché de Jest vaciada.
+- **`auth.google.test.js` (reproducido, 1 de 10 corridas):** los 10 casos de H5
+  usaban un id de petición aleatorio (UUID), que va al log. El patrón prohibido
+  incluía `abc`, tomado de los mensajes de ejemplo (`"kid":"abc"`), y `abc` es
+  hexadecimal. Falló con `peticion: "abcc882b-…"`. Medido con 2 millones de
+  `crypto.randomUUID()`: 0,58 % por caso, ~5,7 % por corrida. Venía de `a084d43`.
+- **`auth.rutas.test.js` (no reproducido en 45 corridas):** falló una vez y la suite
+  tardó 14,1 s, frente a ~2,2 s habituales. El primer test carga toda la app en
+  frío (`isolateModules` + `require('../src/index')`): 1.380 ms bajo carga paralela
+  normal, contra el timeout de 5 s de Jest. Hipótesis: con la máquina cargada lo
+  superó. No hay estado compartido de limitador (cada test monta limitadores
+  nuevos) ni pasa por la caché de sesión.
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Id de petición en los casos de H5 | Fijo (`pet-h5`), llamando a `verificarIdentidadGoogle` | Elimina el dato aleatorio del log; los 10 casos fallan en la verificación, que es lo que se prueba |
+| Qué se vigila en el log | El log completo con `toEqual({evento, peticion, codigo})`, más los campos reales del payload (`ana.perez@tipti.market`, `998877665544`, `Ana Pérez`) y el token | Más fuerte que antes: un log exacto no admite ningún otro dato. Se quita `abc` del patrón |
+| Primer test de `auth.rutas` | Timeout explícito de 30 s (`CARGA_EN_FRIO_MS`) solo en ese test | Paga la carga en frío; los demás tardan ~150 ms y conservan los 5 s por defecto, que siguen detectando un cuelgue real |
+
+### Alternativas descartadas
+- **Subir el timeout global de Jest:** escondería cuelgues reales en toda la suite.
+- **Precargar la app en un `beforeAll`:** `isolateModules` exige un módulo nuevo por
+  entorno; precargar uno no quitaría el coste del primero.
+
+### Contrapartidas
+- El fallo de `auth.rutas` no se reprodujo: el timeout ataca la causa más plausible,
+  no una causa confirmada. Si reaparece con este margen, la hipótesis es falsa.
+
+### Verificación
+- La suite completa en paralelo (16 workers), 10 veces seguidas: **10/10 en verde**,
+  712/712 en cada una. Antes del cambio: 9/10.
+- Los dos archivos aislados: 82/82.

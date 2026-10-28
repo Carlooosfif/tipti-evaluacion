@@ -51,6 +51,13 @@ function appCon(entorno) {
 }
 const cerrar = (app) => (app.limitadores || []).forEach((l) => l.store?.shutdown?.());
 
+// El PRIMER test del archivo paga la carga en frío de toda la app
+// (isolateModules + require de src/index con pdf, exceljs, etc.): ~1,4 s en
+// una corrida paralela normal, contra los 5 s por defecto de Jest. Con la
+// máquina cargada llegó a superarlos (la suite tardó 14 s y falló una prueba).
+// Los siguientes reutilizan las dependencias ya cargadas y tardan ~150 ms.
+const CARGA_EN_FRIO_MS = 30000;
+
 describe('qué rutas de login existen según AUTH_MODE', () => {
   test('con AUTH_MODE=google, /auth/dev-login no existe (404)', async () => {
     const app = appCon({ AUTH_MODE: 'google' });
@@ -58,7 +65,7 @@ describe('qué rutas de login existen según AUTH_MODE', () => {
       expect((await request(app).post('/api/auth/dev-login').send({ correo: 'x@tipti.market' })).status)
         .toBe(404);
     } finally { cerrar(app); }
-  });
+  }, CARGA_EN_FRIO_MS);
 
   test('en desarrollo /auth/google está montado: sin token responde 400, no 404', async () => {
     const app = appCon({ AUTH_MODE: 'dev' });
