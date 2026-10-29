@@ -697,12 +697,16 @@ CREATE TABLE notificaciones_outbox (
     CHECK ((estado = 'enviando') = (reclamado_hasta IS NOT NULL AND reclamo IS NOT NULL)),
     CONSTRAINT notificaciones_outbox_estado_check
         CHECK (estado IN ('pendiente','enviando','enviado','fallido','simulado','cancelado')),
-    -- Cancelada <=> con motivo, y el motivo es de la lista cerrada.
+    -- Cancelada <=> con motivo, y el motivo es de la lista cerrada (la misma
+    -- que utils/notificaciones.util.js::MOTIVOS_CANCELACION).
+    -- 'destinatario_no_permitido': fuera de producción, el correo vigente no
+    -- está en SMTP_DESTINATARIOS_PERMITIDOS (migración 2026-10-29).
     CONSTRAINT notificaciones_outbox_cancelacion_check
         CHECK ((estado = 'cancelado') = (motivo_cancelacion IS NOT NULL)
                AND (motivo_cancelacion IS NULL OR motivo_cancelacion IN
                     ('cuenta_inexistente','cuenta_inactiva','sin_permiso','sin_pendientes',
-                     'sin_asignaciones','ya_no_lista','plantilla_retirada','sin_destinatario'))),
+                     'sin_asignaciones','ya_no_lista','plantilla_retirada','sin_destinatario',
+                     'destinatario_no_permitido'))),
     -- Lo que todavía puede salir tiene destinatario y el contexto de su tipo:
     -- el consumidor nunca encuentra una fila que no sepa revalidar.
     CONSTRAINT notificaciones_outbox_enviable_check

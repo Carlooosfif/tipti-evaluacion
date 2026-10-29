@@ -15,6 +15,8 @@
 // combinación sin arrancar el proceso — ver tests/config.validar.test.js.
 // ============================================================================
 
+const { interpretarLista, esHostDeCaptura } = require('../utils/destinatariosPermitidos.util');
+
 // Valores de .env.example y del docker-compose de desarrollo. Se rechazan
 // EXPLÍCITAMENTE en producción aunque estén definidos: el fallo más probable
 // en la práctica no es olvidar el secreto, es copiar el fichero de ejemplo tal
@@ -162,14 +164,52 @@ function revisarSmtp(errores, env) {
   }
 }
 
+// Destinatarios permitidos (2026-10-29). Fuera de producción, un SMTP REAL
+// exige la lista: si no, la base de desarrollo —con datos de muestra del
+// dominio real de la empresa— enviaría avisos de verdad a quien fuera. Con un
+// host de captura (Mailpit) no hace falta. En producción debe estar VACÍA: si
+// trae un valor, alguien está limitando por error los avisos reales. (Vacía y
+// no «ausente»: docker-compose.yml la pasa siempre, vacía si el .env no la
+// define; exigir su ausencia rompería el despliegue con Compose. DP-02 de la
+// revisión 2026-10-29.) Ver utils/destinatariosPermitidos.util.js.
+function revisarDestinatarios(errores, env, produccion) {
+  const texto = (env.SMTP_DESTINATARIOS_PERMITIDOS || '').trim();
+  if (produccion) {
+    if (texto) {
+      errores.push(error('SMTP_DESTINATARIOS_PERMITIDOS', 'invalido',
+        'Solo se usa fuera de producción (limita a quién se escribe en desarrollo). En ' +
+        'producción las notificaciones van a sus destinatarios reales: déjala vacía o quítala.'));
+    }
+    return;
+  }
+  const lista = interpretarLista(texto);
+  if (lista.errores.length) {
+    errores.push(error('SMTP_DESTINATARIOS_PERMITIDOS', 'invalido',
+      `${lista.errores.join('; ')}. Formato: dominios o correos exactos separados por coma ` +
+      '(p. ej. "miempresa-pruebas.com,persona@gmail.com").'));
+    return;
+  }
+  const host = (env.SMTP_HOST || '').trim();
+  if (host && !esHostDeCaptura(host) && !lista.dominios.size && !lista.correos.size) {
+    errores.push(error('SMTP_DESTINATARIOS_PERMITIDOS', 'ausente',
+      `Fuera de producción, con un servidor SMTP real (${host}), es obligatoria: la base de ` +
+      'desarrollo tiene correos reales de la empresa y cualquier aviso les llegaría. Pon los ' +
+      'dominios o correos de prueba (p. ej. "miempresa-pruebas.com,persona@gmail.com"), o ' +
+      'vuelve a Mailpit (SMTP_HOST=mailpit).'));
+  }
+}
+
 // Devuelve la lista de errores (vacía = configuración admisible).
-// FUERA de producción solo exige la coherencia de los plazos: los valores de
-// desarrollo son legítimos ahí, y es lo que permite que
-// `docker compose --profile dev up` siga funcionando sin secretos reales.
+// FUERA de producción solo exige la coherencia de los plazos y la lista de
+// destinatarios con un SMTP real: los valores de desarrollo son legítimos ahí,
+// y es lo que permite que `docker compose --profile dev up` siga funcionando
+// sin secretos reales.
 function validarConfiguracion(env = process.env) {
   const errores = [];
   revisarPlazos(errores, env);
-  if ((env.NODE_ENV || 'development') !== 'production') return errores;
+  const produccion = (env.NODE_ENV || 'development') === 'production';
+  revisarDestinatarios(errores, env, produccion);
+  if (!produccion) return errores;
 
   // --- H1: el login simulado no puede existir en producción ---------------
   if (env.AUTH_MODE !== 'google') {

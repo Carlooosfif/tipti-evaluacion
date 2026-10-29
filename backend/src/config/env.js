@@ -103,6 +103,10 @@ module.exports = {
   // final. Al vencer se CIERRA el socket (no se abandona la espera). Debe ser
   // como mucho la mitad del plazo de reclamo: lo exige el arranque.
   SMTP_PLAZO_TOTAL_SEGUNDOS: parseInt(process.env.SMTP_PLAZO_TOTAL_SEGUNDOS || '60', 10),
+  // Fuera de producción, a quién se permite escribir (dominios o correos
+  // exactos). Obligatoria con un SMTP real; vacía en producción. Ver
+  // utils/destinatariosPermitidos.util.js.
+  SMTP_DESTINATARIOS_PERMITIDOS: (process.env.SMTP_DESTINATARIOS_PERMITIDOS || '').trim(),
 
   // H3 — URL pública del sistema, para el enlace de los correos (que ya no
   // llevan datos de la evaluación: el detalle se ve entrando). En producción es

@@ -389,7 +389,27 @@ function almacen(filasIniciales, { cuentas, avisoVigente = true } = {}) {
 const accionesDe = (s) => s.bitacora.map((b) => b.accion);
 
 describe('consumidor — ciclo de estados', () => {
-  beforeEach(() => correo.enviar.mockReset());
+  beforeEach(() => {
+    correo.enviar.mockReset();
+    // Sin SMTP_DESTINATARIOS_PERMITIDOS (producción o Mailpit): todo permitido.
+    correo.permitido.mockReset().mockReturnValue(true);
+  });
+
+  test('destinatario fuera de SMTP_DESTINATARIOS_PERMITIDOS -> cancelado, sin enviar ni reintentar', async () => {
+    const s = almacen([{}]);
+    correo.permitido.mockImplementation((c) => c.endsWith('@tipti-evaluacion.com'));
+    const r = await consumidor.procesarLote();
+    expect(correo.permitido).toHaveBeenCalledWith('p1@x');       // el correo VIGENTE de la cuenta
+    expect(correo.enviar).not.toHaveBeenCalled();
+    expect(s.filas[0]).toMatchObject({ estado: 'cancelado', motivo_cancelacion: 'destinatario_no_permitido', reclamo: null });
+    expect(s.bitacora).toEqual([expect.objectContaining({ accion: 'correo_cancelado',
+      detalle: expect.objectContaining({ motivo: 'destinatario_no_permitido' }) })]);
+    expect(JSON.stringify(s.bitacora)).not.toContain('p1@x');
+    expect(r).toMatchObject({ procesadas: 1, cancelado: 1 });
+    s.reloj += 3_600_000;                                          // nunca se reintenta
+    await consumidor.procesarLote();
+    expect(correo.enviar).not.toHaveBeenCalled();
+  });
 
   test('pendiente -> enviado (smtp), con bitácora correo_enviado y Message-ID por clave', async () => {
     const s = almacen([{}]);

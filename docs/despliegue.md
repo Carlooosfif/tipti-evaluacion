@@ -227,9 +227,17 @@ SMTP_SECURE=false
 # en ambos casos
 SMTP_USER=evaluaciones@miempresa.com     # el correo COMPLETO de la cuenta
 SMTP_PASS=<contraseña>                   # con verificación en dos pasos: contraseña de aplicación
-SMTP_FROM=evaluaciones@miempresa.com     # la misma cuenta: Zoho rechaza otro remitente
+SMTP_FROM=evaluaciones@miempresa.com     # la cuenta o uno de sus alias: Zoho rechaza otro remitente
 APP_URL_PUBLICA=https://evaluacion.miempresa.com
 ```
+
+Comprobado el 2026-10-29 con una organización de pago y dominio propio:
+`smtppro.zoho.com:465` con `SMTP_SECURE=true`, autenticando con una cuenta
+y enviando como **un alias** de esa misma cuenta (con nombre visible,
+`Sistema de Evaluación <alias@dominio>`). Zoho aceptó la entrega a un buzón
+del propio dominio y a uno de Gmail. «Aceptado» significa que el servidor lo
+recibió para entregarlo: la llegada al buzón (y no a spam) depende de los
+registros SPF y DKIM del dominio.
 
 - **Host:** `smtp.zoho.com` para cuentas personales y de organizaciones
   gratuitas; `smtppro.zoho.com` para organizaciones de pago con dominio propio.
@@ -241,6 +249,42 @@ APP_URL_PUBLICA=https://evaluacion.miempresa.com
   la contraseña normal no sirve; se genera una específica en la configuración
   de seguridad de Zoho.
 - Conviene una cuenta dedicada (`evaluaciones@…`), no la de una persona.
+
+### Probar con un servidor real desde desarrollo
+
+En desarrollo, el correo va a Mailpit (`SMTP_HOST=mailpit`) y no sale a ningún
+buzón. Para probar la entrega real, el `.env` lleva la configuración de Zoho
+de arriba **y** `SMTP_DESTINATARIOS_PERMITIDOS`:
+
+```
+SMTP_DESTINATARIOS_PERMITIDOS=dominio-pruebas.com,persona@gmail.com
+```
+
+- Dominios (cualquier buzón de ese dominio exacto) o correos exactos,
+  separados por coma, sin distinguir mayúsculas.
+- Fuera de producción, con un `SMTP_HOST` que no sea de captura (`mailpit`,
+  `localhost`, `127.0.0.1`, `::1`), **el backend no arranca sin ella**: la
+  base de desarrollo tiene datos de muestra con el dominio real de la empresa,
+  y cualquier aviso les llegaría.
+- Un aviso a cualquier otro destinatario queda en la outbox como `cancelado`
+  con motivo `destinatario_no_permitido`, con su evento `correo_cancelado` en
+  la bitácora, y no se reintenta. `correo.service` lo rechaza además como
+  última barrera (código `EDESTINO_NO_PERMITIDO`).
+- Los dominios genéricos completos (`gmail.com`, `outlook.com`,
+  `hotmail.com`, `yahoo.com`, `icloud.com`) se rechazan al arrancar: de ellos
+  solo se admiten correos exactos.
+- Solo direcciones simples: letras, dígitos y `. _ % + -` antes de la `@`.
+  Comentarios, grupos o comillas se rechazan, en la lista y en el
+  destinatario: nodemailer los reinterpretaría y el sobre SMTP podría llevar
+  otra dirección que la comprobada.
+- **En producción debe estar vacía:** con un valor, el arranque falla, para
+  que nadie limite por error los avisos reales. (Vacía y no ausente:
+  `docker-compose.yml` la pasa siempre, vacía si el `.env` no la define.)
+
+Para alternar, cambia el `.env` y recrea solo el backend, sin el perfil `dev`
+(que relanzaría el seed y borraría los datos):
+`docker compose up -d backend`. Para volver a Mailpit: `SMTP_HOST=mailpit`,
+`SMTP_PORT=1025`, sin `SMTP_SECURE`.
 
 ### Plazos
 

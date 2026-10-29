@@ -46,7 +46,8 @@ const crypto = require('crypto');
 const net = require('net');
 const nodemailer = require('nodemailer');
 const { SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS, SMTP_FROM,
-        SMTP_PLAZO_TOTAL_SEGUNDOS, esProduccion } = require('../config/env');
+        SMTP_PLAZO_TOTAL_SEGUNDOS, SMTP_DESTINATARIOS_PERMITIDOS, esProduccion } = require('../config/env');
+const { interpretarLista, destinatarioPermitido } = require('../utils/destinatariosPermitidos.util');
 
 // Plazos por fase: siguen sirviendo para fallar PRONTO cuando una fase se
 // cuelga. El máximo de un envío completo lo pone el plazo total.
@@ -66,6 +67,11 @@ const CONFIG = Object.freeze({
   host: SMTP_HOST, port: SMTP_PORT, secure: SMTP_SECURE, user: SMTP_USER, pass: SMTP_PASS,
   from: SMTP_FROM, plazoTotalMs: SMTP_PLAZO_TOTAL_SEGUNDOS * 1000, produccion: esProduccion,
 });
+
+// Fuera de producción, a quién se permite escribir (la lista ya la validó el
+// arranque). Sin lista, o en producción, a todos.
+const LISTA = interpretarLista(SMTP_DESTINATARIOS_PERMITIDOS);
+const permitido = (correo) => destinatarioPermitido(correo, { produccion: esProduccion, lista: LISTA });
 
 // Opciones de nodemailer para una configuración. Pura: la prueban los tests
 // tal cual (H6).
@@ -160,6 +166,13 @@ function enviarConPlazo(cfg, mensaje, { lookup } = {}) {
 }
 
 async function enviar({ para, asunto, cuerpo, clave }) {
+  // Última barrera de SMTP_DESTINATARIOS_PERMITIDOS: el consumidor de la
+  // outbox ya cancela antes de llegar aquí, pero ningún otro camino puede
+  // escribir a un destinatario no permitido. Sin el destinatario en el error.
+  if (!permitido(para)) {
+    throw Object.assign(new Error('Destinatario no permitido en este entorno (SMTP_DESTINATARIOS_PERMITIDOS)'),
+      { code: 'EDESTINO_NO_PERMITIDO' });
+  }
   if (!CONFIG.host) {
     // Sin destinatario ni asunto en el log: el asunto puede llevar el nombre
     // de un evaluado.
@@ -173,5 +186,5 @@ async function enviar({ para, asunto, cuerpo, clave }) {
   });
 }
 
-module.exports = { enviar, enviarConPlazo, opcionesTransporte, modo, messageIdDesdeClave,
+module.exports = { enviar, enviarConPlazo, opcionesTransporte, modo, messageIdDesdeClave, permitido,
                    TIEMPOS_SMTP, MARGEN_TRAS_CIERRE_MS, CONFIG };

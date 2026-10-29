@@ -32,20 +32,25 @@ const MOTIVO_SI_YA_NO_APLICA = Object.freeze({
   recordatorio: 'sin_pendientes',           // ya terminó (o el período se cerró)
 });
 
+// La misma lista cerrada que el CHECK notificaciones_outbox_cancelacion_check.
 const MOTIVOS_CANCELACION = Object.freeze([
   'cuenta_inexistente', 'cuenta_inactiva', 'sin_permiso', 'sin_pendientes',
   'sin_asignaciones', 'ya_no_lista', 'plantilla_retirada', 'sin_destinatario',
+  'destinatario_no_permitido',
 ]);
 
 // Decide si un aviso puede salir. Pura: recibe la cuenta tal como está AHORA
 // en la base y si el aviso sigue teniendo sentido. Devuelve null (se envía) o
-// el motivo de cancelación.
-function motivoCancelacion({ tipo, cuenta, avisoVigente }) {
+// el motivo de cancelación. `permitido` (opcional) dice si el correo vigente
+// está en SMTP_DESTINATARIOS_PERMITIDOS: fuera de producción, un aviso a
+// cualquier otro se cancela y NO se reintenta (no es un fallo de envío).
+function motivoCancelacion({ tipo, cuenta, avisoVigente, permitido = () => true }) {
   if (!PERMISO_POR_TIPO[tipo]) throw new Error(`Tipo de notificación desconocido: ${tipo}`);
   if (!cuenta) return 'cuenta_inexistente';
   if (!cuenta.activo_app) return 'cuenta_inactiva';
   if (!puede({ rol: cuenta.rol }, PERMISO_POR_TIPO[tipo])) return 'sin_permiso';
   if (!avisoVigente) return MOTIVO_SI_YA_NO_APLICA[tipo];
+  if (!permitido(cuenta.correo)) return 'destinatario_no_permitido';
   return null;
 }
 

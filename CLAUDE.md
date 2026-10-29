@@ -364,6 +364,15 @@ lo que esa revisión queda cerrada):
 - Además, el manejador de errores ya no registra el error de un 500: código,
   id de petición y patrón de ruta; el stack, solo fuera de producción.
 
+**Destinatarios permitidos fuera de producción (2026-10-29):**
+`SMTP_DESTINATARIOS_PERMITIDOS` (dominios exactos o correos exactos; los
+dominios genéricos completos se rechazan). Con un SMTP real que no sea de
+captura, el arranque la exige; en producción debe estar vacía. Un aviso a otro
+destinatario se cancela (`destinatario_no_permitido`) y `correo.service`
+lo rechaza como última barrera. Solo direcciones simples ASCII, validadas
+sobre el texto original: lo validado es exactamente el `RCPT TO`. Ver
+`utils/destinatariosPermitidos.util.js` y `docs/despliegue.md`.
+
 **Regla práctica para un aviso nuevo:** se añade su tipo con su permiso en
 `PERMISO_POR_TIPO`, su consulta de vigencia en `outbox.repo.js::VIGENCIA` y su
 plantilla. Se encola siempre con la cédula y el contexto, nunca solo con el

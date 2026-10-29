@@ -6,7 +6,9 @@
 //   2. revalidar    — H3: el destinatario se resuelve AHORA, por cédula. Si la
 //                     cuenta ya no existe, está inactiva, no tiene el permiso
 //                     de ese aviso, o el aviso dejó de aplicar, la fila se
-//                     CANCELA con su motivo y nunca se envía.
+//                     CANCELA con su motivo y nunca se envía. Fuera de
+//                     producción, también si el correo vigente no está en
+//                     SMTP_DESTINATARIOS_PERMITIDOS (destinatario_no_permitido).
 //   3. enviar       — FUERA de toda transacción, al correo VIGENTE, con plazo
 //                     total que cierra el transporte (H7, correo.service.js).
 //   4. registrar    — transacción corta: enviado / simulado / pendiente con
@@ -54,7 +56,7 @@ const LOTE_MAXIMO_MS = 4 * SMTP_PLAZO_TOTAL_SEGUNDOS * 1000;
 
 async function procesarFila(fila) {
   const { cuenta, avisoVigente } = await outboxRepo.destinatario(fila);
-  const motivo = motivoCancelacion({ tipo: fila.tipo, cuenta, avisoVigente });
+  const motivo = motivoCancelacion({ tipo: fila.tipo, cuenta, avisoVigente, permitido: correo.permitido });
   if (motivo) {
     const ok = await outboxRepo.cancelar(fila, motivo);
     return ok ? 'cancelado' : 'perdido_reclamo';

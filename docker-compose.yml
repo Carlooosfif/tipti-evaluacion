@@ -86,6 +86,10 @@ services:
       # H6: Mailpit no habla TLS. Fuera de producción eso se admite; en
       # producción el código impone TLS (ver docs/despliegue.md, Zoho Mail).
       SMTP_SECURE: ${SMTP_SECURE:-false}
+      # Fuera de producción, con un SMTP real (no Mailpit), el arranque la exige:
+      # solo se escribe a esos dominios o correos exactos. En producción, vacía
+      # (con valor, el arranque falla).
+      SMTP_DESTINATARIOS_PERMITIDOS: ${SMTP_DESTINATARIOS_PERMITIDOS:-}
       # H3: enlace de los correos (que ya no llevan datos de la evaluación).
       APP_URL_PUBLICA: ${APP_URL_PUBLICA:-http://localhost:8080}
     volumes:

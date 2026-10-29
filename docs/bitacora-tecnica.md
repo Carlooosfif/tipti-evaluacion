@@ -1685,3 +1685,64 @@ Observación de Codex, no contada como hallazgo: con `es_muestra` NULL, el plani
   - un alta CSV presente en la fuente pasa a `sincronizado`;
   - una fila de muestra queda fuera de las bajas implícitas, y la de control sí se da de baja.
 - **Queda pendiente BM-01** (muestra adoptada por la fuente), a la espera de decisión.
+---
+
+## 2026-10-29 — Correo: en desarrollo solo se envía a destinatarios permitidos; documenta Zoho
+
+### Problema
+Para probar la entrega real con Zoho, el `.env` de desarrollo apunta a un SMTP real. Pero la base de desarrollo tiene 294 colaboradores activos con correos del dominio **real** de la empresa (`@tipti.market`): cualquier aviso de la outbox (activar un período, marcar evaluaciones, recordatorios) les habría llegado de verdad. Se comprobó antes con un contenedor de un solo uso: Zoho (`smtppro.zoho.com:465`, TLS implícito y verificado) aceptó dos correos de prueba.
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Variable | `SMTP_DESTINATARIOS_PERMITIDOS`: dominios (exactos, sin subdominios) o correos exactos, separados por coma, sin distinguir mayúsculas | Pedido |
+| Dominios genéricos | `gmail.com`, `outlook.com`, `hotmail.com`, `yahoo.com` e `icloud.com` completos se rechazan al arrancar; de ellos, solo correos exactos | Pedido: un dominio genérico abriría el envío a millones de buzones ajenos |
+| Arranque | Fuera de producción, con un `SMTP_HOST` que no sea de captura (`mailpit`, `localhost`, `127.0.0.1`, `::1`), la lista es **obligatoria**; una lista inválida aborta siempre. En producción debe estar **vacía**: con valor, aborta | Seguro por defecto: un `.env` con Zoho no puede escribir a cualquiera. En producción nadie puede limitar por error los avisos reales |
+| Destinatario no permitido | El consumidor lo cancela (`cancelado`, motivo `destinatario_no_permitido`, evento `correo_cancelado` sin correo) y no se reintenta. `correo.service.enviar()` lo rechaza además como última barrera (`EDESTINO_NO_PERMITIDO`, sin la dirección en el error) | Es la política, no un fallo de envío. Ningún otro camino puede saltársela |
+| Orden de los motivos | La lista va **después** de cuenta, permiso y vigencia | Una cuenta inactiva sigue figurando como `cuenta_inactiva` |
+| Esquema | Motivo nuevo en el CHECK `notificaciones_outbox_cancelacion_check`, en `schema.sql` y en la migración `2026-10-29-outbox-destinatario-no-permitido.sql` (DROP IF EXISTS + ADD en una transacción; la lista solo crece) | Lista cerrada de motivos en la base; un test exige que el CHECK, la migración y `MOTIVOS_CANCELACION` coincidan |
+| Sintaxis | Solo direcciones simples: ASCII, letras, dígitos y `. _ % + -` en la parte local, y dominio de etiquetas simples, comprobado sobre el texto **original** | DP-01 y DPV-01 (abajo) |
+
+### Alternativas descartadas
+- **Que el compose use Mailpit por defecto:** en producción, olvidar `SMTP_HOST` daría un error de puerto/TLS que confunde, en vez de «falta SMTP_HOST».
+- **Exigir que la variable no exista en producción:** el compose la pasa siempre, vacía si el `.env` no la define, así que rompería el despliegue (DP-02).
+- **Registrar el aviso como `fallido`:** se reintentaría y ensuciaría los fallos reales.
+
+### Contrapartidas
+- Fuera de producción, una dirección con caracteres fuera de la sintaxis simple (p. ej. un apóstrofo) no recibe nada aunque su dominio esté en la lista. Es lo conservador.
+- Un aviso cancelado por la lista no se recupera al cambiar la lista: hay que volver a generarlo.
+
+### Verificación
+- **`npm test`: 1099/1099 en 35 suites** (antes 1037). `destinatariosPermitidos.test.js` cubre:
+  - la lista, con sus rechazos;
+  - el arranque en desarrollo, en producción y con Mailpit;
+  - la cancelación;
+  - el CHECK frente al código;
+  - la barrera sin abrir conexión;
+  - un **servidor SMTP local con nodemailer real** que comprueba que el `RCPT TO` es exactamente la dirección permitida y que las variantes reinterpretables no salen.
+
+  En `outbox.test.js` se añadió el caso de cancelación sin envío ni reintento, con bitácora sin el correo.
+- **`npm run test:rbac`: 515/515.**
+- **`npm run build`**: correcto.
+- **Base de desarrollo:** la migración aplicada dos veces. El CHECK pasó de no admitir el motivo a admitirlo, y sigue habiendo una única restricción con ese nombre.
+- **Backend de desarrollo** recreado sin `--profile dev`, con `SMTP_DESTINATARIOS_PERMITIDOS=tipti-evaluacion.com`. Arrancó sano, con el correo en modo `smtp`. Dentro del contenedor, `evaluador@` y `admin@tipti-evaluacion.com` están permitidos; `@tipti.market` y la cuenta de Gmail del desarrollador, no.
+- **Cuentas de prueba** cambiadas por la API, todo con su evento en la bitácora (`editar_dominios`, `editar_administrador`, `editar_usuario`):
+  - el superadministrador añadió `tipti-evaluacion.com` a los dominios de acceso, sin lo cual la API rechazaba el correo;
+  - `MADMIN0001` pasó a `admin@tipti-evaluacion.com`;
+  - el evaluador de muestra `1710001719` (26 evaluados) pasó a `evaluador@tipti-evaluacion.com`.
+
+### Revisión independiente (Codex CLI)
+- **Primera ronda** (`docs/revisiones/2026-10-29-destinatarios-permitidos.md`): 2 hallazgos.
+- **Segunda ronda**, solo de las correcciones (`…-verificacion.md`): DP-02 conforme y un residual de DP-01.
+
+| Hallazgo | Veredicto | Corrección | Test |
+|---|---|---|---|
+| DP-01 (media): `victim(comment)@gmail.com` pasaba la lista y nodemailer enviaba a `victim@gmail.com` (también grupos y controles) | Confirmado (reproducido con SMTP local) | Sintaxis simple estricta en la lista y en el destinatario | Casos negativos y servidor SMTP local que compara el `RCPT TO` |
+| DP-02 (baja): en producción, la variable vacía o con espacios no abortaba, contra lo documentado | Confirmado | El contrato pasa a «vacía» (el compose la inyecta siempre); con valor aborta. Documentación alineada | Vacía y espacios arrancan; `,x` aborta |
+| DPV-01 (media, segunda ronda): `toLowerCase()` convertía U+212A (signo Kelvin) en `k` antes de validar; con `k@gmail.com` permitido, salía `RCPT TO:<K@gmail.com>` | Confirmado | Se valida el texto original, solo ASCII, y después se pasa a minúsculas. El destinatario no se recorta ni se normaliza antes | Kelvin y otros Unicode rechazados en la lista y en el destinatario. El test SMTP compara la parte local **exacta** e intenta el ataque de Codex. **Sin tercera ronda** (máximo 2) |
+
+### Hallazgos no buscados
+- **Exclusión silenciosa al activar un período (defecto latente, sin corregir).**
+  - Qué pasa: cuando un evaluador cambia de correo, sus evaluados conservan el anterior en `colaboradores.correo_evaluador`. `periodos.service.js::activar()` resuelve el evaluador con un `JOIN` por ese correo, así que esas personas **no generan evaluación**. El aviso de no evaluables solo cuenta `correo_evaluador IS NULL`, de modo que tampoco aparecen ahí, aunque el comentario del código afirma lo contrario.
+  - Cuándo se dispara: con el paso 1 de esta tarea, los 26 evaluados de `1710001719` quedaron en ese estado.
+  - Pendiente de decisión.
