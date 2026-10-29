@@ -14,7 +14,7 @@
 jest.mock('../src/config/db');
 jest.mock('../src/repositories/config.repo');
 jest.mock('../src/repositories/empresa.repo');
-jest.mock('../src/repositories/colaboradores.repo', () => ({ SUJETO_EVALUACION: 'TRUE' }));
+jest.mock('../src/repositories/colaboradores.repo', () => ({ SUJETO_EVALUACION: 'TRUE', condicionEvaluadorValido: () => 'TRUE' }));
 jest.mock('../src/config/zona', () => ({ ZONA_HORARIA: 'America/Guayaquil', hoy: jest.fn() }));
 
 const db = require('../src/config/db');

@@ -153,14 +153,17 @@ describe('H2 — los demás productores también invalidan tras el COMMIT', () =
     expect(eventos).toEqual(['UPDATE', 'invalidar:C-ad']);
   });
 
-  test('S2 — alta manual de una cuenta: invalida su cédula después del INSERT', async () => {
+  test('S2 — alta manual de una cuenta: invalida su cédula después del COMMIT del INSERT', async () => {
+    // Desde HC-01 (revisión 2026-10-29-huerfanos-ce03) el alta va en una
+    // transacción con el bloqueo de colaboradores.
+    transaccion(() => ({ rows: [], rowCount: 1 }));
     repo.crear.mockImplementation(async (d) => {
       eventos.push('INSERT');
       return { cedula: 'M000000099', ...d };
     });
     await usuarios.crear(usuarios.POLITICAS.usuarios,
       { correo: 'nueva@tipti.market', nombre_completo: 'Persona Nueva', rol: 'lectura' }, ADMIN);
-    expect(eventos).toEqual(['INSERT', 'invalidar:M000000099']);
+    expect(eventos).toEqual(['BEGIN', 'INSERT', 'COMMIT', 'invalidar:M000000099']);
   });
 
   test('desvincular Google', async () => {

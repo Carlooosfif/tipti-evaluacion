@@ -265,6 +265,97 @@ describe('origen: csv, sincronizado y manual (ajuste 2026-10-29)', () => {
   });
 });
 
+describe('cambio de correo de un evaluador: sus evaluados lo siguen (2026-10-29)', () => {
+  test('el plan fija quiénes lo siguen, con aviso; la huella cambia si cambian ellos', () => {
+    const p = plan([{ cedula: JEFE.cedula, correo: 'jefa.nueva@tipti.market' }]);
+    const f = fila(p, JEFE.cedula);
+    expect(f.aplicar.evaluados_siguen).toEqual([ANA.cedula]);
+    expect(f.avisos.join(' ')).toMatch(/1 colaborador\(es\) que lo tienen como evaluador pasarán a su correo nuevo/);
+    expect(p.resumen.evaluados_siguen_correo).toBe(1);
+    const ctx = contexto();
+    ctx.colaboradores = [...ctx.colaboradores, persona('1000000099', { correo: 'otro@tipti.market', correo_evaluador: 'JEFE@tipti.market' })];
+    const p2 = plan([{ cedula: JEFE.cedula, correo: 'jefa.nueva@tipti.market' }], ctx);
+    expect(fila(p2, JEFE.cedula).aplicar.evaluados_siguen.sort()).toEqual([ANA.cedula, '1000000099'].sort());
+    expect(huellaDelPlan(p, 'x')).not.toBe(huellaDelPlan(p2, 'x'));
+  });
+
+  test('CE-02: las evaluaciones activas que el seguimiento movería van en el plan y en la huella', () => {
+    // Ana apunta a JEFE, pero su evaluación activa la tiene OTRO_JEFE (p. ej. un
+    // período reabierto): seguir a JEFE por aplicarEvaluador la pasaría a JEFE.
+    const enCurso = [{ id: 77, periodo_id: 5, cedula: ANA.cedula, cedula_evaluador_actual: OTRO_JEFE.cedula, estado: 'en_progreso' }];
+    const sinEval = plan([{ cedula: JEFE.cedula, correo: 'jefa.nueva@tipti.market' }]);
+    const conEval = plan([{ cedula: JEFE.cedula, correo: 'jefa.nueva@tipti.market' }], contexto({ enCurso }));
+    const f = fila(conEval, JEFE.cedula);
+    expect(f.aplicar.evaluaciones_por_seguimiento).toEqual([{ id: 77, periodo_id: 5, cedula_evaluador_anterior: OTRO_JEFE.cedula }]);
+    expect(f.avisos.join(' ')).toMatch(/1 evaluación\(es\) del período activo de esos colaboradores tenían otro evaluador/);
+    expect(huellaDelPlan(sinEval, 'x')).not.toBe(huellaDelPlan(conEval, 'x'));
+    // La que ya es de JEFE no se mueve; y si JEFE no podrá evaluar, solo se mueve el puntero.
+    const suya = contexto({ enCurso: [{ ...enCurso[0], cedula_evaluador_actual: JEFE.cedula }] });
+    expect(fila(plan([{ cedula: JEFE.cedula, correo: 'jefa.nueva@tipti.market' }], suya), JEFE.cedula)
+      .aplicar.evaluaciones_por_seguimiento).toEqual([]);
+    expect(fila(plan([{ cedula: JEFE.cedula, correo: 'jefa.nueva@tipti.market', activo: 'no' }], contexto({ enCurso })), JEFE.cedula)
+      .aplicar.evaluaciones_por_seguimiento).toEqual([]);
+  });
+
+  test('sin cambio de correo (o solo de mayúsculas) no arrastra a nadie', () => {
+    expect(fila(plan([{ cedula: JEFE.cedula, cargo: 'Gerente' }]), JEFE.cedula).aplicar.evaluados_siguen).toEqual([]);
+    expect(fila(plan([{ cedula: JEFE.cedula, correo: 'JEFE@TIPTI.MARKET' }]), JEFE.cedula).aplicar.evaluados_siguen).toEqual([]);
+  });
+
+  test('quien tiene una asignación explícita en el archivo no se arrastra; quien tiene una fila rechazada, sí', () => {
+    const explicito = plan([{ cedula: JEFE.cedula, correo: 'jefa.nueva@tipti.market' },
+      { cedula: ANA.cedula, correo_evaluador: OTRO_JEFE.correo }]);
+    expect(fila(explicito, JEFE.cedula).aplicar.evaluados_siguen).toEqual([]);
+    const rechazada = plan([{ cedula: JEFE.cedula, correo: 'jefa.nueva@tipti.market' },
+      { cedula: ANA.cedula, correo_evaluador: 'nadie@tipti.market' }]);
+    expect(fila(rechazada, ANA.cedula).accion).toBe('rechazada');
+    expect(fila(rechazada, JEFE.cedula).aplicar.evaluados_siguen).toEqual([ANA.cedula]);
+  });
+});
+
+describe('CE-03: no se ocupa un correo con evaluados huérfanos (CSV y sincronización)', () => {
+  // Ana tiene como evaluador un correo que no es de nadie.
+  const conHuerfana = () => {
+    const ctx = contexto();
+    ctx.colaboradores = ctx.colaboradores.map((c) => (c.cedula === ANA.cedula ? { ...c, correo_evaluador: 'libre@tipti.market' } : c));
+    return ctx;
+  };
+  const ALTA = { cedula: '2000000001', nombre_completo: 'Nueva', correo: 'libre@tipti.market', rol: 'evaluador' };
+
+  test('un alta con ese correo se rechaza, nombrando a los huérfanos y diciendo qué hacer', () => {
+    const f = fila(plan([ALTA], conHuerfana()), ALTA.cedula);
+    expect(f.accion).toBe('rechazada');
+    expect(f.motivos[0]).toMatchObject({ columna: 'correo', valor: 'libre@tipti.market' });
+    expect(f.motivos[0].motivo).toMatch(/1 colaborador\(es\) tienen como evaluador este correo, que no es de ninguna cuenta \(1000000010\).*reasígnalos primero desde Asignaciones/);
+  });
+
+  test('también un cambio de correo hacia él (y en la sincronización)', () => {
+    const f = fila(plan([{ cedula: OTRO_JEFE.cedula, correo: 'LIBRE@tipti.market' }], conHuerfana(), SYNC), OTRO_JEFE.cedula);
+    expect(f.accion).toBe('rechazada');
+    expect(motivos(f)).toMatch(/no es de ninguna cuenta/);
+  });
+
+  test('si el archivo le asigna OTRO evaluador al huérfano, el alta pasa', () => {
+    const p = plan([ALTA, { cedula: ANA.cedula, correo_evaluador: JEFE.correo }], conHuerfana());
+    expect(fila(p, ALTA.cedula).accion).toBe('alta');
+  });
+
+  test('repetir el mismo correo huérfano no es una decisión (la fuente lo repite siempre): se rechaza', () => {
+    const p = plan([ALTA, { cedula: ANA.cedula, correo_evaluador: 'libre@tipti.market' }], conHuerfana(), SYNC);
+    expect(fila(p, ALTA.cedula).accion).toBe('rechazada');
+  });
+
+  test('en cascada: si la fila que decidía por el huérfano se rechaza, el alta también', () => {
+    const p = plan([ALTA, { cedula: ANA.cedula, correo_evaluador: JEFE.correo, fecha_ingreso: 'mal' }], conHuerfana());
+    expect(fila(p, ANA.cedula).accion).toBe('rechazada');
+    expect(fila(p, ALTA.cedula).accion).toBe('rechazada');
+  });
+
+  test('sin huérfanos, un correo libre se ocupa con normalidad', () => {
+    expect(fila(plan([ALTA]), ALTA.cedula).accion).toBe('alta');
+  });
+});
+
 describe('CSV-03: la identidad del evaluador (cédula) es parte del plan', () => {
   test('el cambio de evaluador lleva su cédula y su nombre', () => {
     const f = fila(plan([{ cedula: ANA.cedula, correo_evaluador: OTRO_JEFE.correo }]), ANA.cedula);

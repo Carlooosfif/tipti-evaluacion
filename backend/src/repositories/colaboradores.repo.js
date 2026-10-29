@@ -20,15 +20,31 @@ const SUJETO_EVALUACION = `c.activo_app
   AND c.rol IS DISTINCT FROM 'administrador'::rol_acceso
   AND c.rol IS DISTINCT FROM 'superadministrador'::rol_acceso`;
 
+// EVALUADOR VÁLIDO (2026-10-29): el correo_evaluador de `c` pertenece a una
+// cuenta ACTIVA con un rol que puede evaluar, y no es la propia persona. Es la
+// traducción SQL de utils/evaluabilidad.util.js ('evaluador_no_valido') y la
+// usan los TRES sitios que deciden quién es evaluable: el INSERT de
+// periodos.service.js::activar (como condición del JOIN), su aviso de no
+// evaluables y la pantalla de Asignaciones. Antes el INSERT unía solo por
+// correo: un correo que ya no era de nadie dejaba a esa persona SIN evaluación
+// y fuera del aviso (que solo contaba correo_evaluador IS NULL), y uno de una
+// cuenta inactiva o sin permiso generaba evaluaciones que nadie podía hacer.
+// `rolesParam` es el placeholder del array de roles (p. ej. '$7').
+const condicionEvaluadorValido = (ev, c, rolesParam) =>
+  `lower(${ev}.correo) = lower(${c}.correo_evaluador) AND ${ev}.activo_app
+   AND ${ev}.rol = ANY(${rolesParam}::rol_acceso[]) AND ${ev}.cedula <> ${c}.cedula`;
+
 // Toda fila COMPLETA (SELECT * / RETURNING *) sale de este repositorio por
 // cuentaPublica(): google_sub nunca llega a una respuesta (ver
 // utils/identidadGoogle.util.js). porCorreo es la excepción deliberada: solo
 // lo usa el login, que necesita el sub para exigirlo, y selecciona columnas.
 module.exports = {
   SUJETO_EVALUACION,
+  condicionEvaluadorValido,
 
-  porCorreo: async (correo) => {
-    const { rows } = await db.query(
+  // `cliente` opcional: el alta manual lo lee dentro de su transacción (HC-01).
+  porCorreo: async (correo, cliente = db) => {
+    const { rows } = await cliente.query(
       `SELECT cedula, nombre_completo, correo, cargo, area, nivel,
               formato_codigo, rol, correo_evaluador, activo_app, google_sub,
               sesion_generacion
@@ -146,13 +162,14 @@ module.exports = {
 
   // Crea un usuario MANUAL: cédula sintética (nunca choca con la fuente
   // corporativa, ver seq_cedula_manual) y origen='manual' para que la
-  // sincronización (RF-03) lo respete siempre.
+  // sincronización (RF-03) lo respete siempre. `cliente` opcional: el de la
+  // transacción del alta (HC-01).
   crear: async ({ nombre_completo, correo, cargo, area, nivel, formato_codigo,
-                  rol, correo_evaluador, jefe_reporte }) => {
-    const { rows: cedRows } = await db.query(
+                  rol, correo_evaluador, jefe_reporte }, cliente = db) => {
+    const { rows: cedRows } = await cliente.query(
       `SELECT 'M' || lpad(nextval('seq_cedula_manual')::text, 9, '0') AS cedula`);
     const cedula = cedRows[0].cedula;
-    const { rows } = await db.query(
+    const { rows } = await cliente.query(
       `INSERT INTO colaboradores
          (cedula, nombre_completo, correo, cargo, area, nivel, formato_codigo,
           rol, correo_evaluador, jefe_reporte, activo_app, origen, sincronizado_en)
@@ -197,9 +214,12 @@ module.exports = {
   // El LEFT JOIN trae el estado del formato: la UI (y el aviso al activar un
   // período) necesitan distinguir "no tiene formato" de "tiene uno que está
   // desactivado" — se arreglan en pantallas distintas.
-  listarAsignables: async ({ area, formato, estado, limit = 1000, offset = 0 } = {}) => {
+  listarAsignables: async ({ area, formato, estado, rolesEvaluador = [], limit = 1000, offset = 0 } = {}) => {
     const cond = [SUJETO_EVALUACION];
-    const params = [];
+    const params = [rolesEvaluador];
+    // `evaluador_valido` es la misma condición que usa activar(): la pantalla
+    // muestra 'evaluador no válido' con el mismo criterio con que se excluye.
+    const valido = `EXISTS (SELECT 1 FROM colaboradores ev WHERE ${condicionEvaluadorValido('ev', 'c', '$1')})`;
     if (area)    { params.push(area);    cond.push(`c.area = $${params.length}`); }
     if (formato) { params.push(formato); cond.push(`c.formato_codigo = $${params.length}`); }
     // Filtros LITERALES, no por precedencia: "sin evaluador" devuelve a todo
@@ -213,10 +233,12 @@ module.exports = {
     if (estado === 'con' || estado === 'con_evaluador') cond.push('c.correo_evaluador IS NOT NULL');
     if (estado === 'sin_formato')      cond.push('c.formato_codigo IS NULL');
     if (estado === 'formato_inactivo') cond.push('c.formato_codigo IS NOT NULL AND f.activo IS NOT TRUE');
+    if (estado === 'evaluador_no_valido') cond.push(`c.correo_evaluador IS NOT NULL AND NOT ${valido}`);
     params.push(limit, offset);
     const { rows } = await db.query(
       `SELECT c.cedula, c.nombre_completo, c.correo, c.cargo, c.area, c.nivel,
               c.formato_codigo, c.rol, c.jefe_reporte, c.correo_evaluador,
+              (c.correo_evaluador IS NOT NULL AND ${valido}) AS evaluador_valido,
               f.nombre AS formato_nombre, f.activo AS formato_activo
          FROM colaboradores c
          LEFT JOIN formatos f ON f.codigo = c.formato_codigo

@@ -39,6 +39,7 @@ const repo = require('../repositories/colaboradores.repo');
 const empresaRepo = require('../repositories/empresa.repo');
 const sesion = require('./sesion.service');
 const asignaciones = require('./asignaciones.service');
+const replica = require('./replica.service');
 
 const POLITICAS = {
   usuarios: {
@@ -139,37 +140,52 @@ module.exports = {
       throw new AppError(400, 'El nombre completo es obligatorio');
     }
 
-    const existente = await repo.porCorreo(correo);
-    if (existente) throw new AppError(409, `Ya existe un usuario con el correo ${correo}`);
-
-    // Mismo predicado que la pantalla de Asignaciones (H9): puede evaluar quien
-    // tiene el permiso de editar evaluaciones, no solo el rol 'evaluador'.
-    let jefeNombre = null;
-    if (correo_evaluador) {
-      const evaluador = await repo.porCorreo(correo_evaluador);
-      if (!evaluador) throw new AppError(400, 'El evaluador asignado no existe en el sistema');
-      if (!asignaciones.ROLES_QUE_PUEDEN_EVALUAR.includes(evaluador.rol)) {
-        throw new AppError(400,
-          `El evaluador asignado debe poder evaluar (rol ${asignaciones.ROLES_QUE_PUEDEN_EVALUAR.join(' o ')}); ` +
-          `${evaluador.correo} tiene rol ${evaluador.rol || 'ninguno'}`);
-      }
-      jefeNombre = evaluador.nombre_completo;
-    }
-
+    // HC-01 (revisión 2026-10-29-huerfanos-ce03): comprobar y ocupar el correo
+    // en UNA transacción, bajo el mismo bloqueo que los cambios de correo, la
+    // carga CSV y la sincronización. Antes el alta comprobaba y después
+    // insertaba en autocommit: un cambio de correo del evaluador confirmado en
+    // medio dejaba un evaluado NUEVO apuntando al correo viejo (un huérfano que
+    // el seguimiento no veía porque la fila aún no existía), y otra alta
+    // concurrente podía ocupar ese correo y heredarlo. Todo se lee con el
+    // client de la transacción (VA-01: nunca otra conexión del pool).
     try {
-      const creado = await repo.crear({
-        nombre_completo: nombre_completo.trim(),
-        correo: correo.trim(),
-        cargo: cargo || null,
-        area: area || null,
-        nivel: nivel || null,
-        formato_codigo: politica.admiteAsignaciones ? (formato_codigo || null) : null,
-        rol,
-        correo_evaluador: politica.admiteAsignaciones ? (correo_evaluador || null) : null,
-        jefe_reporte: jefeNombre,
+      const creado = await db.tx(async (client) => {
+        await replica.bloquearColaboradores(client);
+        const existente = await repo.porCorreo(correo, client);
+        if (existente) throw new AppError(409, `Ya existe un usuario con el correo ${correo}`);
+        // CE-03: si hay evaluados apuntando a este correo sin dueño, la cuenta
+        // nueva los heredaría. 400 con la lista: se reasignan antes.
+        await asignaciones.rechazarSiHuerfanos(client, correo);
+
+        // Mismo predicado que la pantalla de Asignaciones (H9): puede evaluar
+        // quien tiene el permiso de editar evaluaciones, no solo 'evaluador'.
+        let jefeNombre = null;
+        const conEvaluador = politica.admiteAsignaciones && correo_evaluador;
+        if (conEvaluador) {
+          const evaluador = await repo.porCorreo(correo_evaluador, client);
+          if (!evaluador) throw new AppError(400, 'El evaluador asignado no existe en el sistema');
+          if (!asignaciones.ROLES_QUE_PUEDEN_EVALUAR.includes(evaluador.rol)) {
+            throw new AppError(400,
+              `El evaluador asignado debe poder evaluar (rol ${asignaciones.ROLES_QUE_PUEDEN_EVALUAR.join(' o ')}); ` +
+              `${evaluador.correo} tiene rol ${evaluador.rol || 'ninguno'}`);
+          }
+          jefeNombre = evaluador.nombre_completo;
+        }
+
+        return repo.crear({
+          nombre_completo: nombre_completo.trim(),
+          correo: correo.trim(),
+          cargo: cargo || null,
+          area: area || null,
+          nivel: nivel || null,
+          formato_codigo: politica.admiteAsignaciones ? (formato_codigo || null) : null,
+          rol,
+          correo_evaluador: conEvaluador ? correo_evaluador : null,
+          jefe_reporte: jefeNombre,
+        }, client);
       });
-      // S2 (revisión 2026-10-28): el INSERT ya está confirmado (autocommit).
-      // Si algo cacheó la ausencia de esta cédula, deja de valer ya.
+      // S2 (revisión 2026-10-28): el INSERT ya está confirmado. Si algo cacheó
+      // la ausencia de esta cédula, deja de valer ya.
       sesion.invalidar(creado.cedula);
       await bitacora(actor.correo, politica.acciones.crear,
         { cedula: creado.cedula, correo: creado.correo, rol: creado.rol, origen: 'manual' });
@@ -177,7 +193,7 @@ module.exports = {
     } catch (e) {
       if (e.code === '23505') throw new AppError(409, 'Ya existe un usuario con ese correo');
       if (e.code === '23503') throw new AppError(400, 'El formato indicado no existe');
-      throw e;
+      throw replica.traducirBloqueo(e);     // 55P03 / 40P01 -> 409 «otra operación en curso»
     }
   },
 
@@ -218,6 +234,26 @@ module.exports = {
 
     try {
       const actualizado = await db.tx(async (client) => {
+        // Un cambio de correo arrastra a los evaluados (abajo). Se serializa
+        // con el MISMO bloqueo que la carga CSV y la sincronización (períodos y
+        // luego la tabla, con lock_timeout -> 409), ANTES de cualquier
+        // escritura, y el correo anterior se relee bajo ese bloqueo:
+        //   * CE-01: el leído antes de la transacción podía estar obsoleto (dos
+        //     cambios seguidos dejaban a los evaluados en el correo intermedio);
+        //   * CE-04: dos evaluadores que se evalúan mutuamente, cambiando de
+        //     correo a la vez, se interbloqueaban fila contra fila.
+        // Revisión 2026-10-29-correo-evaluador. Los cambios de correo son raros:
+        // el coste de serializarlos es despreciable.
+        let correoAnterior = actual.correo;
+        if (cambios.correo) {
+          await replica.bloquearColaboradores(client);
+          const { rows: [bloqueada] } = await client.query(
+            'SELECT correo FROM colaboradores WHERE cedula = $1', [cedula]);
+          correoAnterior = bloqueada.correo;
+          // CE-03: el correo destino no puede tener evaluados huérfanos (400,
+          // con la lista), comprobado bajo el bloqueo.
+          await asignaciones.rechazarSiHuerfanos(client, cambios.correo);
+        }
         if (politica.admiteAsignaciones && datos.formato_codigo !== undefined) {
           await asignaciones.aplicarFormato(client, {
             cedula, formatoCodigo: datos.formato_codigo || null, usuario: actor.correo });
@@ -232,7 +268,16 @@ module.exports = {
             'SELECT * FROM colaboradores WHERE cedula = $1', [cedula]);
           return cuentaPublica(r[0]);
         }
-        return repo.actualizar(cedula, cambios, client);
+        const cuenta = await repo.actualizar(cedula, cambios, client);
+        // Un cambio de correo arrastra a quienes la tienen como evaluadora, en
+        // esta misma transacción (asignaciones.service::seguirCambioDeCorreo):
+        // si no, apuntarían a un correo que ya no es de nadie.
+        if (cambios.correo) {
+          await asignaciones.seguirCambioDeCorreo(client, {
+            cedula, correoAnterior, usuario: actor.correo,
+            motivo: 'El evaluador cambió de correo (gestión de usuarios)' });
+        }
+        return cuenta;
       });
       // H4: tira la caché de autorización de esta cuenta (rol, activo_app y
       // correo deciden acceso). Sin esto, el cambio tardaría hasta el TTL.
@@ -244,7 +289,7 @@ module.exports = {
     } catch (e) {
       if (e.code === '23505') throw new AppError(409, 'Ya existe un usuario con ese correo');
       if (e.code === '23503') throw new AppError(400, 'El formato indicado no existe');
-      throw e;
+      throw replica.traducirBloqueo(e);     // 55P03 / 40P01 -> 409 «otra operación en curso»
     }
   },
 

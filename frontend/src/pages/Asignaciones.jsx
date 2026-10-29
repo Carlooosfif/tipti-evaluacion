@@ -23,10 +23,13 @@ import { api } from '../api.js';
 // que backend/src/utils/evaluabilidad.util.js: se señala lo que hay que
 // resolver primero (asignarle evaluador a alguien sin formato no lo vuelve
 // evaluable). null = evaluable.
+// `evaluador_valido` lo calcula el backend con la misma condición que usa al
+// activar un período (colaboradores.repo.js::condicionEvaluadorValido).
 function carencia(c) {
   if (!c.formato_codigo) return 'sin_formato';
   if (!c.formato_activo) return 'formato_inactivo';
   if (!c.correo_evaluador) return 'sin_evaluador';
+  if (c.evaluador_valido !== true) return 'evaluador_no_valido';
   return null;
 }
 
@@ -73,6 +76,7 @@ export default function Asignaciones() {
     sin_formato: colaboradores.filter((c) => carencia(c) === 'sin_formato').length,
     formato_inactivo: colaboradores.filter((c) => carencia(c) === 'formato_inactivo').length,
     sin_evaluador: colaboradores.filter((c) => carencia(c) === 'sin_evaluador').length,
+    evaluador_no_valido: colaboradores.filter((c) => carencia(c) === 'evaluador_no_valido').length,
   }), [colaboradores]);
 
   // Los FILTROS son literales (sin evaluador = no tiene evaluador, tenga o no
@@ -90,6 +94,7 @@ export default function Asignaciones() {
       if (filtros.estado === 'sin_evaluador') return !c.correo_evaluador;
       if (filtros.estado === 'sin_formato') return !c.formato_codigo;
       if (filtros.estado === 'formato_inactivo') return !!c.formato_codigo && !c.formato_activo;
+      if (filtros.estado === 'evaluador_no_valido') return !!c.correo_evaluador && c.evaluador_valido !== true;
       return true;
     });
 
@@ -186,14 +191,20 @@ export default function Asignaciones() {
       </p>
       {msj && <div className={`aviso ${msj.tipo}`} role="status">{msj.texto}</div>}
 
-      {(conteos.sin_evaluador > 0 || conteos.sin_formato > 0 || conteos.formato_inactivo > 0) && (
+      {(conteos.sin_evaluador > 0 || conteos.sin_formato > 0 || conteos.formato_inactivo > 0
+        || conteos.evaluador_no_valido > 0) && (
         <div className="aviso error">
           <strong>Hay colaboradores que no generarán evaluación:</strong>{' '}
           {[
             conteos.sin_formato && `${conteos.sin_formato} sin formato`,
             conteos.formato_inactivo && `${conteos.formato_inactivo} con formato desactivado`,
             conteos.sin_evaluador && `${conteos.sin_evaluador} sin evaluador`,
+            conteos.evaluador_no_valido && `${conteos.evaluador_no_valido} con un evaluador no válido`,
           ].filter(Boolean).join(' · ')}
+          {conteos.evaluador_no_valido > 0 && (
+            <div style={{ fontSize: 13, marginTop: 4 }}>
+              Evaluador no válido: su correo no es de una cuenta activa con permiso de evaluar. Asígnales otro.
+            </div>)}
           {conteos.formato_inactivo > 0 && (
             <div style={{ fontSize: 13, marginTop: 4 }}>
               El formato desactivado se reactiva en Formatos; asignarles evaluador no los vuelve evaluables.
@@ -228,6 +239,7 @@ export default function Asignaciones() {
               <option value="sin_evaluador">Sin evaluador</option>
               <option value="sin_formato">Sin formato</option>
               <option value="formato_inactivo">Con formato desactivado</option>
+              <option value="evaluador_no_valido">Con evaluador no válido</option>
             </select>
             <span style={{ color: 'var(--gris)', fontSize: 13 }}>· {visibles.length} colaboradores</span>
           </div>
@@ -292,7 +304,8 @@ export default function Asignaciones() {
                     </select>
                   </td>
                   <td>{c.correo_evaluador
-                    ? <>{c.jefe_reporte}<div style={{ fontSize: 12, color: 'var(--gris)' }}>{c.correo_evaluador}</div></>
+                    ? <>{c.jefe_reporte}<div style={{ fontSize: 12, color: 'var(--gris)' }}>{c.correo_evaluador}</div>
+                        {c.evaluador_valido !== true && <span className="chip atencion_prioritaria">evaluador no válido</span>}</>
                     : <span className="chip atencion_prioritaria">sin evaluador</span>}</td>
                   <td>
                     <select style={{ width: 200 }} value={c.correo_evaluador || ''}

@@ -53,7 +53,8 @@ describe('superadministrador gestiona administradores', () => {
   test('crea un administrador', async () => {
     const r = await svc.crear(P_ADMINS, nuevaCuenta('administrador'), SUPER);
     expect(r.rol).toBe('administrador');
-    expect(repo.crear).toHaveBeenCalledWith(expect.objectContaining({ rol: 'administrador' }));
+    // Con el client de su transacción (HC-01).
+    expect(repo.crear).toHaveBeenCalledWith(expect.objectContaining({ rol: 'administrador' }), expect.anything());
   });
 
   test('el rol es implícito al crear un administrador; en /usuarios es obligatorio (400)', async () => {

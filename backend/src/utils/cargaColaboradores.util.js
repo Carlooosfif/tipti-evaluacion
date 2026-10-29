@@ -37,6 +37,7 @@
 const crypto = require('crypto');
 const { combinarFuenteConLocal, estaVacio } = require('./sincronizacion.util');
 const { correoPermitido } = require('./dominios.util');
+const { mensajeEvaluadosHuerfanos } = require('./evaluabilidad.util');
 
 const VERSION_PLAN = 'carga-colaboradores-v1';
 
@@ -371,6 +372,11 @@ function planificar(entradas, contexto, opciones = {}) {
 
     let rechazos = 0;
     const rechazar = (f, columna, valor, motivo) => { f.motivos.push({ columna, valor, motivo }); rechazos += 1; };
+    // Quienes reciben OTRO evaluador en una fila válida del archivo (CE-03,
+    // abajo): dejarán de apuntar al correo huérfano. Repetir el mismo correo
+    // huérfano no cuenta como decisión: la fuente corporativa lo repite en cada
+    // sincronización, y entonces la regla no protegería nada.
+    const evaluadorEnElArchivo = new Set(vivas().filter((v) => v.evaluadorNuevo).map((v) => v.datos.cedula));
     for (const f of vivas()) {
       const nuevoCorreo = !f.local || minus(f.persona.correo) !== minus(f.local.correo);
       if (nuevoCorreo) {
@@ -384,6 +390,18 @@ function planificar(entradas, contexto, opciones = {}) {
         if (mismos.length > 1) {
           rechazar(f, 'correo', f.persona.correo,
             `otro colaborador del archivo usa el mismo correo (filas ${mismos.map((m) => m.fila).join(', ')})`);
+          continue;
+        }
+        // CE-03: ocupar un correo al que apuntan evaluados HUÉRFANOS (sin dueño
+        // en la base) los haría evaluados de esta cuenta sin que nadie lo
+        // decidiera. No cuentan quienes reciben otro evaluador en una fila
+        // válida del archivo. Dentro del bucle, porque rechazar esa otra fila
+        // vuelve a dejarlos huérfanos.
+        const huerfanos = dueno ? [] : contexto.colaboradores.filter((c) => c.correo_evaluador
+          && minus(c.correo_evaluador) === minus(f.persona.correo) && !evaluadorEnElArchivo.has(c.cedula))
+          .map((c) => c.cedula);
+        if (huerfanos.length) {
+          rechazar(f, 'correo', f.persona.correo, mensajeEvaluadosHuerfanos(huerfanos));
           continue;
         }
       }
@@ -415,6 +433,11 @@ function planificar(entradas, contexto, opciones = {}) {
     e.cedula_evaluador_actual === cedula && ['en_progreso', 'reabierta'].includes(e.estado)).length;
   const evaluadosPor = (correo) => contexto.colaboradores.filter((c) =>
     c.activo_app && minus(c.correo_evaluador) === minus(correo)).length;
+
+  // Quienes reciben una asignación EXPLÍCITA de evaluador en esta carga: el
+  // cambio de correo de su evaluador anterior no los arrastra (lo suyo ya lo
+  // decide su fila). Ver `evaluados_siguen` abajo.
+  const conEvaluadorExplicito = new Set(vivas().filter((f) => f.evaluadorNuevo).map((f) => f.datos.cedula));
 
   const resultado = filas.map((f) => {
     const base = { fila: f.fila, cedula: f.datos.cedula || f.cedula, nombre: f.persona?.nombre_completo
@@ -465,6 +488,31 @@ function planificar(entradas, contexto, opciones = {}) {
     if (local?.rol && f.cambiosPersona.includes('correo')) {
       avisos.push('Cambia el correo de una cuenta del sistema: se cerrarán sus sesiones abiertas.');
     }
+    // Quienes la tienen como evaluadora la SIGUEN a su correo nuevo
+    // (asignaciones.service::seguirCambioDeCorreo, 2026-10-29). Van en el plan
+    // —y en la huella— para que confirmar no arrastre a otros que los vistos.
+    const evaluadosSiguen = local && f.cambiosPersona.includes('correo')
+      ? contexto.colaboradores.filter((c) => c.cedula !== local.cedula && !conEvaluadorExplicito.has(c.cedula)
+          && c.correo_evaluador && minus(c.correo_evaluador) === minus(local.correo)).map((c) => c.cedula)
+      : [];
+    if (evaluadosSiguen.length) {
+      avisos.push(`${evaluadosSiguen.length} colaborador(es) que lo tienen como evaluador pasarán a su correo nuevo.`);
+    }
+    // Si la cuenta podrá evaluar tras la carga, el seguimiento pasa por
+    // aplicarEvaluador, que propaga al período activo: una evaluación activa de
+    // esos evaluados con OTRO evaluador pasaría a esta persona. Va en el plan
+    // —y en la huella— como las reasignaciones explícitas (CE-02 de la revisión
+    // 2026-10-29-correo-evaluador). Si no podrá evaluar, solo se mueve el
+    // puntero y no se toca ninguna evaluación.
+    const podraEvaluar = f.activoFinal === true && roles.includes(f.persona?.rol);
+    const movidasPorSeguimiento = podraEvaluar
+      ? contexto.enCurso.filter((e) => evaluadosSiguen.includes(e.cedula) && e.cedula_evaluador_actual !== local.cedula)
+        .map((e) => ({ id: e.id, periodo_id: e.periodo_id, cedula_evaluador_anterior: e.cedula_evaluador_actual }))
+      : [];
+    if (movidasPorSeguimiento.length) {
+      avisos.push(`${movidasPorSeguimiento.length} evaluación(es) del período activo de esos colaboradores tenían ` +
+        'otro evaluador y pasarán a esta persona.');
+    }
     if (f.formatoNuevo && local) {
       const ev = enCursoDe(local.cedula);
       if (ev.length) avisos.push(`Tiene una evaluación en el período activo: conserva su formato; ` +
@@ -483,6 +531,8 @@ function planificar(entradas, contexto, opciones = {}) {
         evaluador: f.evaluadorNuevo || null,
         evaluador_cedula: f.evaluadorCedula || null,
         evaluaciones_reasignadas: reasignadas.map((e) => e.id),
+        evaluados_siguen: evaluadosSiguen,
+        evaluaciones_por_seguimiento: movidasPorSeguimiento,
       } };
   });
 
@@ -499,6 +549,7 @@ function planificar(entradas, contexto, opciones = {}) {
     reasignaciones: resultado.filter((r) => r.aplicar?.evaluador).length,
     cambios_formato: resultado.filter((r) => r.aplicar?.formato).length,
     pasan_a_sincronizado: resultado.filter((r) => r.cambios.some((c) => c.campo === 'origen')).length,
+    evaluados_siguen_correo: resultado.reduce((a, r) => a + (r.aplicar?.evaluados_siguen?.length || 0), 0),
     campos_conservados: resultado.reduce((a, r) => a + (r.conservados?.length || 0), 0),
     con_avisos: resultado.filter((r) => r.avisos.length).length,
   };

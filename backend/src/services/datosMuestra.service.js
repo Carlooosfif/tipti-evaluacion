@@ -25,6 +25,7 @@
 // ni duplica al reintentar.
 // ============================================================================
 const db = require('../config/db');
+const { AppError } = require('../middleware/error');
 const configRepo = require('../repositories/config.repo');
 const empresaRepo = require('../repositories/empresa.repo');
 const motor = require('./motor.service');
@@ -357,6 +358,22 @@ async function cargarConfiguracionTipti(usuario) {
   const { rows: existe } = await db.query(`SELECT 1 FROM formatos WHERE codigo = 'ED-1A2'`);
   if (existe.length) return { formatos_creados: 0, colaboradores_creados: 0, ya_cargada: true };
 
+  // CE-03 también aquí (HC-02, revisión 2026-10-29-huerfanos-ce03): ninguno
+  // de los correos generados puede ocupar uno al que ya apunten evaluados sin
+  // dueño, o un evaluador de muestra los heredaría. Se comprueba ANTES de
+  // escribir nada: el generador no es transaccional y no debe quedar a medias.
+  const colaboradores = generarColaboradoresTipti();
+  const { rows: ocupados } = await db.query(
+    `SELECT DISTINCT lower(c.correo_evaluador) AS correo FROM colaboradores c
+      WHERE lower(c.correo_evaluador) = ANY($1::text[])
+        AND NOT EXISTS (SELECT 1 FROM colaboradores ev WHERE lower(ev.correo) = lower(c.correo_evaluador))`,
+    [colaboradores.map((c) => c.correo.toLowerCase())]);
+  if (ocupados.length) {
+    throw new AppError(409, `No se generan los datos de muestra: ${ocupados.length} de sus correos ya figuran ` +
+      'como evaluador de colaboradores existentes, sin ser de ninguna cuenta. Reasígnalos primero desde Asignaciones.',
+    { correos: ocupados.map((o) => o.correo) });
+  }
+
   for (const [codigo, nombre, niveles, secciones] of FORMATOS_TIPTI) {
     await configRepo.crearFormato({ codigo, nombre, niveles, descripcion: null,
       etiqueta_objetivos: null, etiqueta_competencias: null }, usuario, { esMuestra: true });
@@ -385,7 +402,6 @@ async function cargarConfiguracionTipti(usuario) {
     }
   }
 
-  const colaboradores = generarColaboradoresTipti();
   for (const c of colaboradores) {
     await db.query(
       `INSERT INTO colaboradores

@@ -18,7 +18,7 @@ jest.mock('../src/config/db');
 jest.mock('../src/config/dbOutbox');
 jest.mock('../src/repositories/config.repo');
 jest.mock('../src/repositories/empresa.repo');
-jest.mock('../src/repositories/colaboradores.repo', () => ({ SUJETO_EVALUACION: 'TRUE' }));
+jest.mock('../src/repositories/colaboradores.repo', () => ({ SUJETO_EVALUACION: 'TRUE', condicionEvaluadorValido: () => 'TRUE' }));
 jest.mock('../src/services/correo.service');
 // «Hoy» dentro de la ventana de activación de 2026-Q3 (hasta el 31/07/2026).
 jest.mock('../src/config/zona', () => ({ ZONA_HORARIA: 'America/Guayaquil', hoy: () => '2026-07-15' }));

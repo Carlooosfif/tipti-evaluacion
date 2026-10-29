@@ -207,11 +207,46 @@ y contradecía al enrutador, y la anterior a esta incluía al superadmin.
 
 - La **cédula** es el identificador único del colaborador.
 - Un colaborador es **evaluable** solo si tiene formato válido (asignado y
-  activo) **Y** evaluador asignado. La regla vive en una sola función pura,
-  `utils/evaluabilidad.util.js::motivoNoEvaluable()`, y se traduce a SQL en
-  `periodos.service.js::activar()`. Quien no cumpla queda excluido de la
-  generación de período con aviso explícito, separado por motivo (sin formato
-  / formato desactivado / sin evaluador) — nunca con un fallo silencioso.
+  activo) **Y** evaluador asignado **Y válido**: su correo es el de una cuenta
+  activa con permiso de evaluar que no es la propia persona. La regla vive en
+  una sola función pura, `utils/evaluabilidad.util.js::motivoNoEvaluable()`;
+  su traducción SQL es `colaboradores.repo.js::condicionEvaluadorValido`, que
+  usan el INSERT y el aviso de `periodos.service.js::activar()` y la pantalla
+  de Asignaciones. Quien no cumpla queda excluido de la generación de período
+  con aviso explícito, separado por motivo (sin formato / formato desactivado
+  / sin evaluador / evaluador no válido) — nunca con un fallo silencioso.
+- **Un cambio de correo de una cuenta arrastra a sus evaluados** (2026-10-29):
+  `asignaciones.service::seguirCambioDeCorreo`, en la misma transacción y
+  después de escribir el correo, por `aplicarEvaluador`. Lo llaman la gestión
+  de usuarios y de administradores y la réplica (CSV y sincronización, con la
+  lista en el plan y en la huella). Si la cuenta ya no puede evaluar, el
+  puntero la sigue igual (nadie hereda el correo viejo) y activar() informa a
+  esos evaluados como «evaluador no válido». Un camino nuevo que cambie el
+  correo de una cuenta debe llamarlo.
+- **Nadie ocupa un correo con evaluados huérfanos** (CE-03, 2026-10-29):
+  crear una cuenta, o cambiarle el correo, hacia un correo al que apuntan
+  evaluados sin dueño se rechaza (400 en Usuarios y Administradores, fila
+  rechazada en CSV y sincronización) con la lista y la indicación de
+  reasignarlos antes desde Asignaciones. Si no, los heredaría sin que nadie lo
+  decidiera. En la réplica solo exime asignarle al huérfano OTRO evaluador en
+  su fila; repetir el mismo correo no cuenta (la fuente lo repite siempre).
+  Todo camino que ocupa o cambia un correo de cuenta lo hace bajo el MISMO
+  bloqueo (`replica.bloquearColaboradores`): el alta manual también, en una
+  transacción (HC-01; antes, en autocommit, una carrera podía crear y heredar
+  un huérfano). El generador de datos de muestra comprueba sus correos antes
+  de escribir nada (409).
+  Texto único: `evaluabilidad.util.js::mensajeEvaluadosHuerfanos`; consulta:
+  `asignaciones.service::evaluadosHuerfanosDe`.
+- **Deuda planificada: la asignación futura debería guardar la CÉDULA del
+  evaluador, no su correo.** `colaboradores.correo_evaluador` es un puntero por
+  CONTACTO: todo lo anterior (seguir el cambio de correo, «evaluador no
+  válido», rechazar la ocupación de correos huérfanos) son defensas alrededor
+  de esa decisión. Con `cedula_evaluador` (FK a `colaboradores`) la identidad
+  no dependería del contacto, como ya ocurre en `evaluaciones` e
+  `historial_reasignacion`, y las tres defensas sobrarían. No se hizo ya
+  porque cambia el esquema y a todos los consumidores de `correo_evaluador`
+  (activación, Asignaciones, CSV, sincronización, la fuente corporativa, que
+  identifica al evaluador por correo, y el frontend).
 - Las **cuentas de sistema** (administrador, superadministrador) no son sujetos
   de evaluación: no llevan formato y no cuentan en esos avisos. El criterio
   está centralizado en `colaboradores.repo.js::SUJETO_EVALUACION`.

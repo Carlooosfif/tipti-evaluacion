@@ -45,6 +45,7 @@ import { probarOutbox } from './outbox.pg.mjs';
 import { probarCompetencias } from './competencias.pg.mjs';
 import { probarVentana } from './ventana.pg.mjs';
 import { probarCarga, prepararOrigenAntesDeSincronizar, comprobarOrigenTrasSincronizar } from './carga.pg.mjs';
+import { probarCambioCorreoEvaluador } from './evaluador.pg.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const RAIZ = path.resolve(AQUI, '..', '..', '..');
@@ -448,6 +449,10 @@ async function main() {
   // activo que deja la ventana. Antes de los diferidos: la sincronización
   // de después vuelve a fijar la réplica desde la fuente.
   await probarCarga({ ok, api, abortar, puertoDb: PUERTO_DB, T });
+  // El evaluador cambia de correo: sus evaluados lo siguen y un huérfano se
+  // informa (2026-10-29). Necesita el período activo; no toca las cuentas de T.
+  await probarCambioCorreoEvaluador({ ok, api, abortar, puertoDb: PUERTO_DB, T,
+    excluir: [evaluadorU.correo, lecturaU.correo, 'admin.do@tipti.market', 'superadmin@tipti.market'] });
   // Origen csv frente a la sincronización real de los diferidos (ajuste 2026-10-29).
   const previoOrigen = await prepararOrigenAntesDeSincronizar({ ok, abortar, puertoDb: PUERTO_DB });
 

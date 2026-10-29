@@ -35,6 +35,7 @@ const { AppError } = require('../middleware/error');
 const repo = require('../repositories/colaboradores.repo');
 const evaluacionesRepo = require('../repositories/evaluaciones.repo');
 const { rolesCon } = require('../config/permisos');
+const { mensajeEvaluadosHuerfanos } = require('../utils/evaluabilidad.util');
 
 // ROLES QUE PUEDEN EVALUAR — predicado ÚNICO del sistema.
 //
@@ -123,6 +124,97 @@ async function aplicarEvaluador(client, { cedula, correoEvaluadorNuevo, usuario,
             evaluaciones_actualizadas: afectadas.length };
 }
 
+// ----------------------------------------------------------------------------
+// CAMBIO DE CORREO DE UNA CUENTA: sus evaluados la siguen (2026-10-29).
+//
+// colaboradores.correo_evaluador es un PUNTERO por correo a una persona. Si
+// esa persona cambia de correo y el puntero no la sigue, sus evaluados apuntan
+// a un correo que ya no es de nadie: activar() no les generaba evaluación (y
+// no lo decía), y si después otra cuenta recibía ese correo, la heredaba como
+// evaluadora sin que nadie lo decidiera.
+//
+// Lo llama, en la MISMA transacción y DESPUÉS de escribir el correo nuevo,
+// todo camino que cambie el correo de una cuenta: gestión de usuarios y de
+// administradores (usuarios.service.js) y la réplica (CSV y sincronización,
+// replica.service.js). Cada evaluado pasa por aplicarEvaluador: validación,
+// propagación al período activo (que normalmente no mueve nada: las
+// evaluaciones van por CÉDULA y la persona es la misma) y su bitácora.
+// Los llamadores ya tienen la tabla bloqueada (bloquearColaboradores): así dos
+// cambios de correo no se interbloquean ni leen un correo anterior obsoleto.
+//
+// Si la cuenta ya NO puede evaluar (inactiva o sin permiso), aplicarEvaluador
+// la rechazaría y el cambio de correo fallaría por algo ajeno. En ese caso el
+// puntero se actualiza igual —sigue siendo la misma persona, y así nadie
+// hereda el correo viejo—, con su bitácora; esos evaluados siguen sin un
+// evaluador válido y activar() los informa como 'evaluador_no_valido'.
+//
+// Devuelve las cédulas que siguieron el cambio (la réplica las compara con su
+// plan confirmado).
+// ----------------------------------------------------------------------------
+async function seguirCambioDeCorreo(client, { cedula, correoAnterior, usuario, motivo }) {
+  const { rows: [cuenta] } = await client.query(
+    `SELECT cedula, correo, nombre_completo, rol, activo_app FROM colaboradores WHERE cedula = $1`, [cedula]);
+  if (!cuenta || !correoAnterior || cuenta.correo.toLowerCase() === String(correoAnterior).toLowerCase()) {
+    return { seguidos: [], evaluaciones_actualizadas: 0 };
+  }
+  const { rows: evaluados } = await client.query(
+    `SELECT cedula FROM colaboradores
+      WHERE lower(correo_evaluador) = lower($1) AND cedula <> $2
+      ORDER BY cedula FOR UPDATE`, [correoAnterior, cedula]);
+  if (!evaluados.length) return { seguidos: [], evaluaciones_actualizadas: 0 };
+
+  const puedeEvaluar = cuenta.activo_app && ROLES_QUE_PUEDEN_EVALUAR.includes(cuenta.rol);
+  let evaluacionesActualizadas = 0;
+  for (const e of evaluados) {
+    if (puedeEvaluar) {
+      // Normalmente no mueve nada del período activo (las evaluaciones van por
+      // cédula y la persona es la misma), pero si una evaluación activa tenía
+      // OTRO evaluador (p. ej. un período reabierto), pasa a esta persona, como
+      // en cualquier asignación. Se cuenta, y la réplica lo exige en su plan
+      // (CE-02 de la revisión 2026-10-29-correo-evaluador).
+      const r = await aplicarEvaluador(client, { cedula: e.cedula, correoEvaluadorNuevo: cuenta.correo, usuario,
+        motivo: motivo || 'El evaluador cambió de correo' });
+      evaluacionesActualizadas += r.evaluaciones_actualizadas;
+    } else {
+      await client.query(
+        `UPDATE colaboradores SET correo_evaluador = $2, jefe_reporte = $3 WHERE cedula = $1`,
+        [e.cedula, cuenta.correo, cuenta.nombre_completo]);
+    }
+  }
+  await bitacora(client, usuario, 'seguir_cambio_correo_evaluador', {
+    cedula, evaluados: evaluados.length, evaluaciones_actualizadas: evaluacionesActualizadas,
+    via: puedeEvaluar ? 'aplicarEvaluador' : 'solo_puntero_evaluador_no_valido' });
+  return { seguidos: evaluados.map((e) => e.cedula), evaluaciones_actualizadas: evaluacionesActualizadas };
+}
+
+// Evaluados HUÉRFANOS de un correo (CE-03): apuntan a él como evaluador y no
+// es de ninguna cuenta. Ocupar ese correo (crear una cuenta o cambiarle el
+// correo a otra) se rechaza mientras existan: la cuenta los heredaría sin que
+// nadie lo decidiera. `cliente` es el client de la transacción del llamador, o
+// el pool si no hay transacción (alta manual).
+//
+// Sin carrera práctica entre comprobar y ocupar: ningún camino de la
+// aplicación crea punteros a un correo sin dueño (aplicarEvaluador exige que
+// la cuenta exista y la carga valida el evaluador); solo pueden venir de datos
+// anteriores a 2026-10-29 o de SQL directo.
+async function evaluadosHuerfanosDe(cliente, correo) {
+  const { rows } = await cliente.query(
+    `SELECT c.cedula, c.nombre_completo FROM colaboradores c
+      WHERE lower(c.correo_evaluador) = lower($1)
+        AND NOT EXISTS (SELECT 1 FROM colaboradores ev WHERE lower(ev.correo) = lower($1))
+      ORDER BY c.cedula`, [String(correo).trim()]);
+  return rows;
+}
+
+async function rechazarSiHuerfanos(cliente, correo) {
+  const huerfanos = await evaluadosHuerfanosDe(cliente, correo);
+  if (huerfanos.length) {
+    throw new AppError(400, `No se puede usar el correo ${String(correo).trim()}: ` +
+      `${mensajeEvaluadosHuerfanos(huerfanos.map((h) => h.cedula))}.`,
+    { evaluados_huerfanos: huerfanos.map((h) => ({ cedula: h.cedula, nombre: h.nombre_completo })) });
+  }
+}
+
 // Núcleo compartido de la asignación de FORMATO (mismo motivo que arriba).
 // A diferencia del evaluador, NO propaga: la evaluación ya instanciada
 // snapshoteó su formato y sus pesos.
@@ -190,11 +282,11 @@ async function evaluacionesEnCurso(client, cedula) {
 }
 
 module.exports = {
-  listar: (filtros) => repo.listarAsignables(filtros),
+  listar: (filtros) => repo.listarAsignables({ ...filtros, rolesEvaluador: ROLES_QUE_PUEDEN_EVALUAR }),
   evaluadoresValidos: () => repo.listarEvaluadoresValidos(ROLES_QUE_PUEDEN_EVALUAR),
-  sinEvaluador: () => repo.listarAsignables({ estado: 'sin_evaluador', limit: 5000 }),
-  sinFormato: () => repo.listarAsignables({ estado: 'sin_formato', limit: 5000 }),
-  formatoInactivo: () => repo.listarAsignables({ estado: 'formato_inactivo', limit: 5000 }),
+  sinEvaluador: () => repo.listarAsignables({ estado: 'sin_evaluador', limit: 5000, rolesEvaluador: ROLES_QUE_PUEDEN_EVALUAR }),
+  sinFormato: () => repo.listarAsignables({ estado: 'sin_formato', limit: 5000, rolesEvaluador: ROLES_QUE_PUEDEN_EVALUAR }),
+  formatoInactivo: () => repo.listarAsignables({ estado: 'formato_inactivo', limit: 5000, rolesEvaluador: ROLES_QUE_PUEDEN_EVALUAR }),
 
   // NO se exige formato previo: imponía un orden artificial (formato primero,
   // evaluador después) sobre datos que el admin está construyendo en la misma
@@ -301,5 +393,8 @@ module.exports = {
   // transacción, para que no exista un segundo camino con garantías distintas.
   aplicarEvaluador,
   aplicarFormato,
+  seguirCambioDeCorreo,
+  evaluadosHuerfanosDe,
+  rechazarSiHuerfanos,
   ROLES_QUE_PUEDEN_EVALUAR,
 };

@@ -9,7 +9,8 @@
 //      asignaciones.service (aplicarFormato / aplicarEvaluador), con sus
 //      validaciones, su propagación por CÉDULA al período activo, su
 //      historial y su bitácora. Va después de las personas para que un
-//      evaluador dado de alta en la misma carga ya exista.
+//      evaluador dado de alta en la misma carga ya exista. Después, los
+//      evaluados de quien cambió de correo lo siguen (seguirCambioDeCorreo).
 // Antes la sincronización escribía formato y evaluador con su propio UPDATE:
 // no validaba nada y su propagación nunca llegaba al período activo (llamaba
 // a propagarReasignacion sin las cédulas, y esta comparaba null con null).
@@ -140,6 +141,24 @@ async function aplicarPlan(client, plan, { usuario, motivo, tocadas = new Set() 
       }
       evaluacionesActualizadas += r.evaluaciones_actualizadas;
     }
+  }
+
+  // 2b. Cambios de correo: quienes tenían a esa persona como evaluadora la
+  // siguen (asignaciones.service::seguirCambioDeCorreo, 2026-10-29). Después
+  // de las asignaciones explícitas del archivo, que mandan sobre esto: así,
+  // quien recibió un evaluador en su propia fila ya no apunta al correo viejo.
+  // Invariante como en CSV-V01: arrastra exactamente a quienes fijó el plan.
+  const ordenadas = (l) => [...l].sort();
+  for (const f of aplicables) {
+    if (f.accion === 'alta' || f.aplicar.persona?.correo === undefined) continue;
+    const anterior = f.cambios.find((c) => c.campo === 'correo')?.antes;
+    const r = await asignaciones.seguirCambioDeCorreo(client, {
+      cedula: f.cedula, correoAnterior: anterior, usuario, motivo: `${motivo}: el evaluador cambió de correo` });
+    if (JSON.stringify(ordenadas(r.seguidos)) !== JSON.stringify(ordenadas(f.aplicar.evaluados_siguen || []))
+        || r.evaluaciones_actualizadas !== (f.aplicar.evaluaciones_por_seguimiento || []).length) {
+      throw new Error(`El cambio de correo de ${f.cedula} no arrastra a los evaluados del plan confirmado`);
+    }
+    evaluacionesActualizadas += r.evaluaciones_actualizadas;
   }
 
   // 3. Bajas implícitas (solo la sincronización las pide). `origen` y

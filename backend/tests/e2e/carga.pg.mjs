@@ -274,7 +274,12 @@ export async function prepararOrigenAntesDeSincronizar({ ok, abortar, puertoDb }
     ok(altas.length === 2 && altas.every((a) => a.origen === 'csv' && a.activo_app),
       'antes de sincronizar: las altas del CSV son origen csv y están activas', JSON.stringify(altas));
     // Los datos de muestra (los generó la e2e al principio) activos ahora.
-    const muestra = (await su.query(`SELECT cedula FROM colaboradores WHERE es_muestra AND activo_app ORDER BY cedula`)).rows.map((m) => m.cedula);
+    // Solo los que la fuente NO trae: la regla protege de la AUSENCIA. Las
+    // cédulas de muestra son aleatorias y alguna puede coincidir con una de la
+    // fuente; si esta la trae inactiva, es una baja explícita, legítima.
+    const enFuente = new Set(fuente.map((f) => String(f.cedula)));
+    const muestra = (await su.query(`SELECT cedula FROM colaboradores WHERE es_muestra AND activo_app ORDER BY cedula`))
+      .rows.map((m) => m.cedula).filter((c) => !enFuente.has(c));
     ok(muestra.length > 0, `antes de sincronizar: hay ${muestra.length} colaboradores de muestra activos`);
     return { enFuente: String(elegido.cedula), muestra };
   } finally {
@@ -309,7 +314,7 @@ export async function comprobarOrigenTrasSincronizar({ ok, puertoDb, previo, res
        WHERE cedula = ANY($1) AND activo_app`, [previo.muestra])).rows[0].n;
     const muestraEnBajas = previo.muestra.filter((c) => implicitas.includes(c)).length;
     ok(siguen === previo.muestra.length && muestraEnBajas === 0,
-      `datos de muestra + sincronizar: los ${previo.muestra.length} de muestra siguen activos, ninguno es baja implícita`,
+      `datos de muestra + sincronizar: los ${previo.muestra.length} de muestra que la fuente no trae siguen activos, ninguno es baja implícita`,
       `siguen ${siguen}/${previo.muestra.length}, en bajas implícitas: ${muestraEnBajas}`);
   } finally {
     await su.end();

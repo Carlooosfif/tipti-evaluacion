@@ -333,6 +333,14 @@ async function probarMigracion({ ok, su, api, abortar, T, outboxRepo, consumidor
   // atribuyera por correo, el aviso de A le llegaría a B.
   await su.query(`UPDATE colaboradores SET correo = 'mig.a.nuevo.e2e@tipti.market' WHERE cedula = $1`, [A]);
   await su.query(`UPDATE colaboradores SET correo = 'mig.c.nuevo.e2e@tipti.market' WHERE cedula = $1`, [C]);
+  // Sus evaluados los siguen, como hace la aplicación desde 2026-10-29
+  // (seguirCambioDeCorreo). Si no, quedarían huérfanos en el correo viejo de A
+  // y crear B con él se rechazaría (CE-03): lo que esta prueba necesita es que
+  // B reutilice el BUZÓN, no que herede evaluados.
+  await su.query(`UPDATE colaboradores SET correo_evaluador = 'mig.a.nuevo.e2e@tipti.market'
+                   WHERE lower(correo_evaluador) = 'mig.a.viejo.e2e@tipti.market'`);
+  await su.query(`UPDATE colaboradores SET correo_evaluador = 'mig.c.nuevo.e2e@tipti.market'
+                   WHERE lower(correo_evaluador) = 'mig.c.viejo.e2e@tipti.market'`);
   await su.query('UPDATE colaboradores SET activo_app = FALSE WHERE cedula = $1', [D]);
   const B = await crear('mig.a.viejo.e2e@tipti.market', 'Mig B');
   await asignar(evaluados[3].cedula, 'mig.a.viejo.e2e@tipti.market');

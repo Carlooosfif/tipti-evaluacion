@@ -14,16 +14,17 @@
 //   * Pre-instanciación: se crean las filas de competencias desde el catálogo,
 //     con puntaje NULL: el evaluador solo califica, no construye la estructura.
 //   * Exclusión explícita: quien NO es evaluable (sin formato, con formato
-//     desactivado o sin evaluador — ver utils/evaluabilidad.util.js) queda
-//     fuera de la generación y se reporta por motivo, en tres avisos
-//     separados. Nunca un fallo silencioso.
+//     desactivado, sin evaluador o con un evaluador no válido — ver
+//     utils/evaluabilidad.util.js) queda fuera de la generación y se reporta
+//     por motivo, en cuatro avisos separados. Nunca un fallo silencioso.
 // ============================================================================
 const db = require('../config/db');
 const { AppError } = require('../middleware/error');
 const configRepo = require('../repositories/config.repo');
 const empresaRepo = require('../repositories/empresa.repo');
 const outboxRepo = require('../repositories/outbox.repo');
-const { SUJETO_EVALUACION } = require('../repositories/colaboradores.repo');
+const { SUJETO_EVALUACION, condicionEvaluadorValido } = require('../repositories/colaboradores.repo');
+const { ROLES_QUE_PUEDEN_EVALUAR } = require('./asignaciones.service');
 const { periodosPorAnio, etiquetaPeriodo, configDesdeSecciones, fechaInicioPeriodo,
         fechaFinPeriodo, ventanaActivacion, fechaLegible } = require('../utils/periodo.util');
 const { PERMISO_POR_TIPO, plantillas } = require('../utils/notificaciones.util');
@@ -180,17 +181,19 @@ module.exports = {
                   $4::numeric > 0, $5::numeric > 0, $4, $5
              FROM colaboradores c
              -- El evaluador se resuelve a su CÉDULA aquí: es lo que queda
-             -- grabado como identidad. El JOIN es además la garantía de que el
-             -- evaluador asignado existe de verdad como colaborador; si no
-             -- existiera, esa fila simplemente no genera evaluación (y aparece
-             -- en el aviso de no evaluables como "sin evaluador").
-             JOIN colaboradores ev ON lower(ev.correo) = lower(c.correo_evaluador)
+             -- grabado como identidad. El JOIN exige además que sea un
+             -- evaluador VÁLIDO (cuenta activa, con permiso de evaluar, que no
+             -- sea la propia persona: colaboradores.repo.js::
+             -- condicionEvaluadorValido). Quien no lo tenga no genera
+             -- evaluación y aparece en el aviso como 'evaluador_no_valido':
+             -- la misma condición, negada, en la consulta de abajo.
+             JOIN colaboradores ev ON ${condicionEvaluadorValido('ev', 'c', '$7')}
             WHERE c.activo_app AND c.formato_codigo = $6
               AND c.correo_evaluador IS NOT NULL
            ON CONFLICT (anio, numero_periodo, cedula) DO NOTHING
            RETURNING id`,
           [id, periodo.anio, periodo.numero_periodo,
-           cfg.objetivos, cfg.competencias, codigo]);
+           cfg.objetivos, cfg.competencias, codigo, ROLES_QUE_PUEDEN_EVALUAR]);
         insertadas += rowCount;
         nuevas.push(...(creadas || []).map((r) => r.id));
       }
@@ -203,17 +206,24 @@ module.exports = {
       // Antes este aviso solo contaba "sin evaluador" y excluía a propósito a
       // los de formato inactivo, que desaparecían sin dejar rastro.
       // La clasificación es la de utils/evaluabilidad.util.js, traducida a SQL
-      // con la MISMA precedencia (sin formato > formato inactivo > sin evaluador).
+      // con la MISMA precedencia (sin formato > formato inactivo > sin
+      // evaluador > evaluador no válido). 'evaluador_no_valido' es la
+      // condición del JOIN del INSERT, negada: quien tiene un correo de
+      // evaluador que no es de una cuenta activa con permiso de evaluar (p. ej.
+      // un evaluador que cambió de correo) ya no se pierde en silencio.
+      const valido = `EXISTS (SELECT 1 FROM colaboradores ev WHERE ${condicionEvaluadorValido('ev', 'c', '$1')})`;
       const { rows: noEvaluables } = await client.query(
         `SELECT c.cedula, c.nombre_completo, c.area, c.formato_codigo,
                 CASE WHEN c.formato_codigo IS NULL THEN 'sin_formato'
                      WHEN f.activo IS NOT TRUE     THEN 'formato_inactivo'
-                     ELSE 'sin_evaluador' END AS motivo
+                     WHEN c.correo_evaluador IS NULL THEN 'sin_evaluador'
+                     ELSE 'evaluador_no_valido' END AS motivo
            FROM colaboradores c
            LEFT JOIN formatos f ON f.codigo = c.formato_codigo
           WHERE ${SUJETO_EVALUACION}
-            AND (c.formato_codigo IS NULL OR f.activo IS NOT TRUE OR c.correo_evaluador IS NULL)
-          ORDER BY c.area, c.nombre_completo`);
+            AND (c.formato_codigo IS NULL OR f.activo IS NOT TRUE OR c.correo_evaluador IS NULL
+                 OR NOT ${valido})
+          ORDER BY c.area, c.nombre_completo`, [ROLES_QUE_PUEDEN_EVALUAR]);
 
       const porMotivo = (motivo) => {
         const colaboradores = noEvaluables.filter((c) => c.motivo === motivo);
@@ -222,6 +232,7 @@ module.exports = {
       const sinFormato = porMotivo('sin_formato');
       const formatoInactivo = porMotivo('formato_inactivo');
       const sinEvaluador = porMotivo('sin_evaluador');
+      const evaluadorNoValido = porMotivo('evaluador_no_valido');
 
       // Pre-instanciar detalle de competencias para las evaluaciones que las
       // usan. El administrador puede habilitar esta sección en CUALQUIER
@@ -291,6 +302,7 @@ module.exports = {
                                     sin_formato: sinFormato.total,
                                     formato_inactivo: formatoInactivo.total,
                                     sin_evaluador: sinEvaluador.total,
+                                    evaluador_no_valido: evaluadorNoValido.total,
                                     notificaciones_encoladas: encoladas })]);
 
       return {
@@ -300,6 +312,7 @@ module.exports = {
           sin_formato: sinFormato,
           formato_inactivo: formatoInactivo,
           sin_evaluador: sinEvaluador,
+          evaluador_no_valido: evaluadorNoValido,
         },
         // Se conserva en la raíz por compatibilidad con consumidores previos
         // de la respuesta de activar (ver PanelAdmin.jsx).

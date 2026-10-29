@@ -1746,3 +1746,111 @@ Para probar la entrega real con Zoho, el `.env` de desarrollo apunta a un SMTP r
   - Qué pasa: cuando un evaluador cambia de correo, sus evaluados conservan el anterior en `colaboradores.correo_evaluador`. `periodos.service.js::activar()` resuelve el evaluador con un `JOIN` por ese correo, así que esas personas **no generan evaluación**. El aviso de no evaluables solo cuenta `correo_evaluador IS NULL`, de modo que tampoco aparecen ahí, aunque el comentario del código afirma lo contrario.
   - Cuándo se dispara: con el paso 1 de esta tarea, los 26 evaluados de `1710001719` quedaron en ese estado.
   - Pendiente de decisión.
+---
+
+## 2026-10-29 — El evaluador cambia de correo: sus evaluados lo siguen, y «evaluador no válido» como motivo de no evaluable
+
+### Problema
+`colaboradores.correo_evaluador` señala al evaluador **por su correo**. Cuando el evaluador cambiaba de correo, sus evaluados seguían apuntando al anterior y pasaban dos cosas:
+- `activar()` no les generaba evaluación, porque une por ese correo;
+- el aviso de no evaluables tampoco los nombraba, porque solo contaba `correo_evaluador IS NULL`, aunque su comentario decía lo contrario.
+
+Además, si otra cuenta recibía después el correo viejo, heredaba a esos evaluados. Se manifestó al cambiar el correo de `1710001719`: sus 26 evaluados quedaron fuera.
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Capa 1: seguir el cambio | `asignaciones.service::seguirCambioDeCorreo`, en la misma transacción y después de escribir el correo. Cada evaluado pasa por `aplicarEvaluador`, con bitácora y propagación al período activo, más un resumen `seguir_cambio_correo_evaluador` | Pedido; un solo núcleo para todos los caminos |
+| Quién lo llama | `usuarios.service::actualizar` (usuarios y administradores) y `replica.service::aplicarPlan` (CSV y sincronización, paso 2b, después de las asignaciones explícitas del archivo) | Son los únicos caminos que reescriben el correo de una cuenta existente (punto 4) |
+| Cuenta que ya no puede evaluar | El puntero la sigue igual, sin `aplicarEvaluador`, con su bitácora; esos evaluados quedan como «evaluador no válido» | `aplicarEvaluador` la rechazaría y el cambio de correo fallaría por algo ajeno. Dejar el puntero en el correo viejo permitiría que otro lo heredara |
+| Réplica: plan y huella | El plan fija `evaluados_siguen` y `evaluaciones_por_seguimiento`, con aviso en la vista previa. Al aplicar, si se arrastra a otros o se mueven otras evaluaciones, se revierte todo | Igual que CSV-V01 y CE-02: confirmar no puede hacer más que lo visto |
+| Capa 2: motivo nuevo | `evaluador_no_valido`: el correo no es de una cuenta activa con permiso de evaluar, o es el de la propia persona. Precedencia sin formato > formato inactivo > sin evaluador > evaluador no válido. La función pura falla cerrada | Pedido; nadie queda fuera sin aparecer en el aviso |
+| Una sola condición SQL | `colaboradores.repo.js::condicionEvaluadorValido`. La usan el JOIN del INSERT de `activar()`, el aviso (negada) y la pantalla de Asignaciones (`evaluador_valido`) | El INSERT y el aviso son complementos exactos por construcción |
+| Concurrencia (CE-01, CE-04) | Un cambio de correo en Usuarios toma `replica.bloquearColaboradores` (períodos y luego la tabla, con `lock_timeout` → 409) antes de escribir, y relee el correo bajo bloqueo | Dos cambios seguidos dejaban a los evaluados en el correo intermedio; dos evaluadores mutuos podían interbloquearse |
+
+### Alternativas descartadas
+- **Guardar la cédula del evaluador en la asignación futura:** elimina la herencia por correo de raíz, pero cambia el esquema y todos los consumidores de `correo_evaluador`. Queda como opción para CE-03.
+- **Que el cambio de contacto nunca reasigne el período activo:** contradice el pedido («por aplicarEvaluador, con propagación»). Se optó por declararlo en el plan (CE-02).
+
+### Contrapartidas
+- **Cambio de comportamiento en `activar()`:** un evaluador **inactivo o sin permiso** ya no genera evaluaciones que nadie podía hacer; esas personas se informan como «evaluador no válido».
+- **Autoevaluación:** quien se tenía a sí mismo como evaluador también queda fuera; `aplicarEvaluador` ya lo prohibía.
+- **Usuarios:** un cambio de correo serializa con la carga y la sincronización, y espera como mucho 5 s; si no, 409.
+
+### Verificación
+- **`npm test`: 1122/1122 en 36 suites** (antes 1099):
+  - `seguirCorreoEvaluador.test.js` (12): el núcleo, los dos llamadores de Usuarios, el bloqueo antes de escribir con relectura, y los 409;
+  - casos nuevos del plan y de la réplica: lista y huella, asignación explícita, fila rechazada, CE-02 y la invariante;
+  - la regla pura con el motivo nuevo;
+  - los mocks de `colaboradores.repo` ganan la condición nueva.
+- **`npm run test:rbac`: 520/520** (antes 515). `evaluador.pg.mjs`, contra PostgreSQL real:
+  - cambiar por la API el correo de un evaluador con 15 evaluados: los 15 lo siguen y queda la bitácora;
+  - un evaluado nuevo de ese evaluador recibe su evaluación al activar, evaluada por él por cédula;
+  - un correo huérfano no genera evaluación y aparece nombrado como «evaluador no válido» en la respuesta, en la bitácora y en Asignaciones. Fueron 2: el de la prueba y un huérfano que dejaron otras pruebas.
+- **`npm run build`**: correcto.
+- **Reparación de desarrollo (punto 3):** los 26 evaluados de `1710001719` pasaron de `xavier.torres287@tipti.market` a `evaluador@tipti-evaluacion.com` con el núcleo nuevo. Quedaron 26 `asignar_evaluador`, el resumen y un `reparar_evaluados_correo`. Después no queda ningún evaluador no válido en la base de desarrollo.
+- Sin cambios de `schema.sql` ni de `seed.py`.
+
+### Revisión independiente (Codex CLI)
+- **Primera ronda** (`docs/revisiones/2026-10-29-correo-evaluador.md`): 4 hallazgos, 2 altos y 2 medios.
+- **Segunda ronda**, solo de las correcciones (`…-verificacion.md`): sin hallazgos.
+
+| Hallazgo | Veredicto | Corrección | Test |
+|---|---|---|---|
+| CE-01 (media): el correo anterior se leía fuera de la transacción; dos cambios seguidos dejaban a los evaluados en el intermedio | Confirmado | Bloqueo de la carga CSV y relectura bajo bloqueo | Unitario: usa el correo releído y bloquea antes de escribir |
+| CE-02 (alta): el seguimiento podía mover evaluaciones activas que no estaban en el plan ni en la huella, y el resumen contaba 0 | Confirmado | `evaluaciones_por_seguimiento` en el plan y en la huella, con aviso; invariante y suma | Unitario (huella, aviso, casos sin movimiento) y servicio (se mueve y cuenta 1) |
+| CE-03 (alta): un alta o un correo destino hereda punteros huérfanos sin asignación explícita | Confirmado | Decidido: opción (a), ver «Ajuste CE-03» abajo | Ver abajo |
+| CE-04 (media): interbloqueo entre dos evaluadores mutuos que cambian de correo a la vez | Confirmado (inferido) | El mismo bloqueo de tabla que CE-01: los cambios de correo se serializan | Unitario: orden de bloqueo y 55P03/40P01 → 409. **Sin prueba de concurrencia en PostgreSQL** |
+
+### Hallazgos no buscados
+- **El INSERT de `activar()` generaba evaluaciones para evaluadores inactivos o sin permiso** (unía solo por correo). Nadie podía completarlas. Queda corregido por la misma condición.
+### Ajuste CE-03: nadie ocupa un correo con evaluados huérfanos (decisión 2026-10-29, opción a)
+**Problema.** Un evaluado «huérfano» tiene en `correo_evaluador` un correo que no es de ninguna cuenta. Si una cuenta ocupaba ese correo (alta o cambio de correo), pasaba a evaluarlo sin que nadie lo decidiera, porque la evaluabilidad se resuelve por correo.
+
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Regla | Ocupar un correo con huérfanos se **rechaza**. En Usuarios y Administradores, crear o cambiar el correo da 400 con `detalle.evaluados_huerfanos`. En CSV y sincronización, la fila se rechaza con la lista. En ambos casos se indica reasignarlos primero desde Asignaciones | Decisión (a) |
+| Una sola regla | Texto: `evaluabilidad.util.js::mensajeEvaluadosHuerfanos`. Consulta: `asignaciones.service::evaluadosHuerfanosDe` / `rechazarSiHuerfanos`. Planificador: dentro del bucle de validación, para respetar las cascadas | Un solo mensaje y una sola definición |
+| Exención en la réplica | Solo exime asignarle al huérfano **otro** evaluador en una fila válida del archivo. Repetir el mismo correo huérfano no cuenta | La fuente corporativa repite el evaluador de todos en cada sincronización: si repetirlo eximiera, la regla no protegería nada |
+| Alta manual (HC-01) | Va en una transacción, bajo el mismo bloqueo (`replica.bloquearColaboradores`), y lee, comprueba e inserta con el client de esa transacción (`porCorreo` y `crear` aceptan `cliente`) | En autocommit, un cambio de correo simultáneo podía dejar un evaluado nuevo apuntando al correo viejo, y otra alta podía heredarlo |
+| Datos de muestra (HC-02) | El generador comprueba sus correos **antes** de escribir nada; si alguno tiene huérfanos, 409 | No es transaccional: no puede quedar a medias |
+
+**Deuda planificada (opción c): guardar la CÉDULA del evaluador en la asignación futura.**
+- **Por qué es la solución de fondo:** `colaboradores.correo_evaluador` señala a la persona por su contacto. Las tres defensas de hoy existen solo por eso:
+  - seguir el cambio de correo;
+  - «evaluador no válido»;
+  - rechazar la ocupación de correos huérfanos.
+- **Qué cambia con ella:** con `cedula_evaluador` (FK a `colaboradores`), la identidad no dependería del contacto, como ya ocurre en `evaluaciones` e `historial_reasignacion`, y esas defensas sobrarían.
+- **Por qué no ahora:** cambia el esquema y a todos los consumidores de `correo_evaluador`: activación, Asignaciones, CSV, sincronización, la fuente corporativa (que identifica al evaluador por correo) y el frontend.
+
+Queda registrada en `CLAUDE.md`.
+
+**Verificación.**
+- **`npm test`: 1135/1135 en 36 suites.** Se añadieron:
+  - casos CE-03 del planificador: alta, cambio de correo y sincronización, exención, repetición que no exime, cascada;
+  - el servicio con CSV y sincronización;
+  - Usuarios y Administradores al crear y al cambiar el correo, con la comprobación bajo el bloqueo y nada escrito;
+  - HC-01: el alta transaccional y con el client de la transacción;
+  - HC-02: el generador, 409 sin escribir.
+
+  Se ajustaron `revocacion.test.js` (la invalidación ahora va después del COMMIT del alta) y `cuentas.test.js` (el alta recibe el client).
+- **`npm run test:rbac`** (cifra en la sección «Verificación final» de abajo). La parte E de `evaluador.pg.mjs` prueba los tres caminos contra PostgreSQL real con un huérfano real:
+  - crear en Usuarios y en Administradores da 400 con la lista y no se crea nada;
+  - cambiar un correo hacia el huérfano da 400 y el correo no cambia;
+  - un alta por CSV deja la fila rechazada, nombrando al huérfano.
+- **Dos pruebas e2e ajustadas.**
+  - **Migración de la outbox.** Su preparación renombraba cuentas por SQL y creaba otra con el correo viejo, al que aún apuntaba un evaluado: exactamente lo que CE-03 prohíbe. Ahora, al renombrar por SQL, también mueve los punteros, como hace la aplicación desde hoy.
+  - **«Datos de muestra + sincronizar».** HC-02 cambió el orden de consumo de los aleatorios del generador, y una cédula de muestra coincidió con una de la fuente, que la trae inactiva: eso es una baja **explícita**, que la regla permite. La comprobación ahora se limita a los de muestra que la fuente no trae.
+
+**Revisión independiente (Codex, una ronda, `docs/revisiones/2026-10-29-huerfanos-ce03.md`).** Al terminar, el script avisó de que Codex había cambiado `backend/tests/e2e/outbox.pg.mjs`. Era un **falso positivo**: ese archivo lo edité yo mientras corría la revisión, y el registro de Codex no tiene ninguna escritura suya.
+
+| Hallazgo | Veredicto | Corrección | Test |
+|---|---|---|---|
+| HC-01 (alta): carrera en el alta manual. Comprobaba, leía al evaluador y luego insertaba en autocommit, así que podía crear un huérfano nuevo y que otra alta lo heredara | Confirmado (reproducido con servicios reales y pausas deterministas) | Alta en transacción bajo el bloqueo común, con el client de la transacción | Unitario: orden de bloqueo, client y comprobación dentro. **Sin segunda ronda de Codex** (pedida una) y **sin prueba de concurrencia en PostgreSQL** |
+| HC-02 (baja): el generador de datos de muestra ocupaba correos sin comprobar huérfanos | Confirmado | Comprobación previa, 409 sin escribir nada | Unitario. **Sin segunda ronda** |
+### Verificación final de la tarea
+- **`npm test`: 1135/1135 en 36 suites.**
+- **`npm run test:rbac`: 523/523.** La parte H comprueba que los 242 de muestra que la fuente no trae siguen activos.
+- **`npm run build`**: correcto.
+- **Base de desarrollo:** sin evaluadores no válidos; los 26 evaluados de `1710001719` están reparados.
+- **Esquema:** esta tarea no toca `schema.sql` ni `seed.py`. Sigue pendiente aplicar en otras bases la migración `2026-10-29-outbox-destinatario-no-permitido.sql`, de la tarea de destinatarios permitidos; la de desarrollo ya la tiene.

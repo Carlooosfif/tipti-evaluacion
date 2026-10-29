@@ -58,6 +58,14 @@ function responder(s, sql, p = []) {
     s.colaboradores.push(fila);
     return { rows: [], rowCount: 1 };
   }
+  // seguirCambioDeCorreo (2026-10-29): la cuenta y quienes la tienen de evaluadora.
+  if (/SELECT cedula, correo, nombre_completo, rol, activo_app FROM colaboradores WHERE cedula = \$1/.test(sql)) {
+    return { rows: [porCedula(s, p[0])].filter(Boolean).map((c) => ({ ...c })) };
+  }
+  if (/WHERE lower\(correo_evaluador\) = lower\(\$1\) AND cedula <> \$2/.test(sql)) {
+    return { rows: s.colaboradores.filter((c) => c.cedula !== p[1] && c.correo_evaluador
+      && c.correo_evaluador.toLowerCase() === p[0].toLowerCase()).map((c) => ({ cedula: c.cedula })) };
+  }
   // Copias, como pg: una fila leída no cambia si después se actualiza.
   if (/SELECT \* FROM colaboradores WHERE cedula = \$1 FOR UPDATE/.test(sql)) {
     return { rows: [porCedula(s, p[0])].filter(Boolean).map((c) => ({ ...c })) };
@@ -241,6 +249,53 @@ describe('confirmar', () => {
     expect(despues).toHaveLength(3);
   });
 
+  test('cambiar por CSV el correo de un evaluador: sus evaluados lo siguen, se avisa en la vista previa y queda en bitácora', async () => {
+    const archivo = csv(['cedula;correo', '1000000001;jefa.nueva@tipti.market']);
+    const vp = await carga.vistaPrevia(archivo, 'correo.csv');
+    const fila = vp.filas.find((f) => f.cedula === '1000000001');
+    expect(fila.avisos.join(' ')).toMatch(/1 colaborador\(es\) que lo tienen como evaluador pasarán a su correo nuevo/);
+    expect(vp.resumen.evaluados_siguen_correo).toBe(1);
+    eventos = [];
+    await carga.confirmar(archivo, 'correo.csv', vp.huella, 'admin.do@tipti.market');
+    expect(porCedula(estado, '1000000010')).toMatchObject({ correo_evaluador: 'jefa.nueva@tipti.market', jefe_reporte: 'Jefa Uno' });
+    const acciones = sqlCon(/INSERT INTO bitacora/).map((s) => (/VALUES \(\$1,\$2/.test(s.sql) ? s.p[1] : 'literal'));
+    expect(acciones).toEqual(expect.arrayContaining(['asignar_evaluador', 'seguir_cambio_correo_evaluador']));
+    // La evaluación del período activo ya era de esa persona (por cédula): no se mueve.
+    expect(estado.evaluaciones[0].cedula_evaluador_actual).toBe('1000000001');
+  });
+
+  test('CE-02: si el seguimiento mueve una evaluación activa, estaba en la vista previa y se cuenta', async () => {
+    estado.evaluaciones[0].cedula_evaluador_actual = '1000000002';     // Ana: su evaluación la tiene Jefe Dos
+    const archivo = csv(['cedula;correo', '1000000001;jefa.nueva@tipti.market']);
+    const vp = await carga.vistaPrevia(archivo, 'x.csv');
+    expect(vp.filas.find((f) => f.cedula === '1000000001').avisos.join(' ')).toMatch(/pasarán a esta persona/);
+    const r = await carga.confirmar(archivo, 'x.csv', vp.huella, 'admin');
+    expect(r.evaluaciones_actualizadas).toBe(1);
+    expect(estado.evaluaciones[0].cedula_evaluador_actual).toBe('1000000001');
+  });
+
+  test('quien recibe un evaluador explícito en el mismo archivo no se arrastra (manda su fila)', async () => {
+    const archivo = csv(['cedula;correo;correo_evaluador', '1000000001;jefa.nueva@tipti.market;', '1000000010;;jefe2@tipti.market']);
+    const vp = await carga.vistaPrevia(archivo, 'x.csv');
+    expect(vp.resumen.evaluados_siguen_correo).toBe(0);
+    await carga.confirmar(archivo, 'x.csv', vp.huella, 'admin');
+    expect(porCedula(estado, '1000000010').correo_evaluador).toBe('jefe2@tipti.market');
+  });
+
+  test('si al aplicar se arrastrara a otros que los del plan, se revierte TODO', async () => {
+    const asignaciones = require('../src/services/asignaciones.service');
+    const archivo = csv(['cedula;correo;area', '1000000001;jefa.nueva@tipti.market;Otra']);
+    const vp = await carga.vistaPrevia(archivo, 'x.csv');
+    const espia = jest.spyOn(asignaciones, 'seguirCambioDeCorreo').mockResolvedValue({ seguidos: ['1000000010', 'INTRUSO'] });
+    try {
+      const e = await errorDe(carga.confirmar(archivo, 'x.csv', vp.huella, 'admin'));
+      expect(e.message).toMatch(/no arrastra a los evaluados del plan/);
+      expect(porCedula(estado, '1000000001')).toMatchObject({ correo: 'jefe@tipti.market', area: 'Operaciones' });
+    } finally {
+      espia.mockRestore();
+    }
+  });
+
   test.each([undefined, '', 'abc', 'G'.repeat(64)])('huella ausente o mal formada (%j): 400 sin abrir transacción', async (h) => {
     expect((await errorDe(carga.confirmar(ARCHIVO, 'x', h, 'admin'))).status).toBe(400);
     expect(db.tx).not.toHaveBeenCalled();
@@ -394,6 +449,23 @@ describe('sincronización sobre el núcleo compartido', () => {
     expect(e.message).toMatch(/no coincide con el plan/);
     expect(porCedula(estado, '1000000010').area).toBe('Operaciones');
     expect(porCedula(estado, '1000000002').activo_app).toBe(true);
+  });
+
+  test('CE-03: CSV y sincronización no ocupan un correo con evaluados huérfanos (fila rechazada, nada escrito)', async () => {
+    porCedula(estado, '1000000010').correo_evaluador = 'libre@tipti.market';      // Ana: huérfana
+    const archivo = csv(['cedula;nombre_completo;correo;rol', '2000000009;Nueva Cuenta;libre@tipti.market;evaluador']);
+    const vp = await carga.vistaPrevia(archivo, 'x.csv');
+    expect(vp.filas[0]).toMatchObject({ accion: 'rechazada', motivos: [expect.objectContaining({ columna: 'correo',
+      motivo: expect.stringMatching(/\(1000000010\).*reasígnalos primero desde Asignaciones/) })] });
+    await carga.confirmar(archivo, 'x.csv', vp.huella, 'admin');
+    expect(porCedula(estado, '2000000009')).toBeUndefined();
+
+    const [jefe, jefe2, ana] = base().colaboradores;
+    fuente([desdeBase(jefe), desdeBase(jefe2), desdeBase(ana, { correo_evaluador: 'libre@tipti.market' }),
+      { cedula: '2000000009', nombre_completo: 'Nueva Cuenta', correo: 'libre@tipti.market', rol: 'evaluador', activo_app: true }]);
+    const r = await sincronizacion.ejecutar('admin');
+    expect(r.rechazadas.find((x) => x.cedula === '2000000009').motivos[0].motivo).toMatch(/no es de ninguna cuenta/);
+    expect(porCedula(estado, '2000000009')).toBeUndefined();
   });
 
   test('la sincronización también toma el bloqueo con lock_timeout y traduce el 55P03', async () => {

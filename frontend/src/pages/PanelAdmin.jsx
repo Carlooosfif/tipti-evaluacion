@@ -17,7 +17,7 @@ import { problemasCatalogo, describirProblema, MENSAJES, LARGO_MAXIMO_NOMBRE } f
 // funciones); configura marca y dominios en "Configuración del negocio".
 // ============================================================================
 // Resumen de quién quedó FUERA de la generación al activar un período, por
-// motivo. Los tres van separados porque se arreglan en pantallas distintas:
+// motivo. Los cuatro van separados porque se arreglan en pantallas distintas:
 // formato y evaluador en "Asignaciones", formato desactivado en "Formatos"
 // (reactivándolo) — ver periodos.service.js::activar.
 function resumenNoEvaluables(r) {
@@ -32,6 +32,11 @@ function resumenNoEvaluables(r) {
   }
   if (n.sin_evaluador?.total) {
     partes.push(`${n.sin_evaluador.total} sin evaluador asignado`);
+  }
+  // Su correo de evaluador no es de una cuenta activa con permiso de evaluar
+  // (p. ej. el evaluador cambió de correo antes de 2026-10-29, o se dio de baja).
+  if (n.evaluador_no_valido?.total) {
+    partes.push(`${n.evaluador_no_valido.total} con un evaluador no válido`);
   }
   if (!partes.length) return '';
   const donde = n.formato_inactivo?.total
