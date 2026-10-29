@@ -142,7 +142,7 @@ export default function Dashboard() {
                 )}
               </div>
               <div className="tarjeta">
-                <h3 style={{ marginTop: 0 }}>Plan de desarrollo individual</h3>
+                <h3 style={{ marginTop: 0 }}>Plan de desarrollo individual sugerido</h3>
                 {!pdi && <p style={{ color: 'var(--gris)' }}>Sin período cerrado con competencias.</p>}
                 {pdi && !pdi.brechas.length && <p className="aviso ok">Sin brechas frente a su cohorte.</p>}
                 {pdi && pdi.brechas.slice(0, 4).map((b) => (
