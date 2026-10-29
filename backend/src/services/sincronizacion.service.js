@@ -25,7 +25,9 @@
 //     ausencia en ella no es una orden. La carga CSV NO da bajas implícitas.
 //   * origen 'sincronizado': sus altas lo llevan, y una fila 'csv' que la
 //     fuente trae (y se acepta) pasa a 'sincronizado'; desde entonces la
-//     fuente manda sobre ella, también para darla de baja.
+//     fuente manda sobre ella, también para darla de baja. Lo mismo un dato
+//     de muestra que la fuente trae y se acepta: pasa a es_muestra=false
+//     (BM-01), en el plan, la huella y la bitácora.
 //   * reactivar: NO. Un `activo_app: true` en la fuente no reactiva a quien
 //     el administrador desactivó; solo `false` explícito da de baja.
 //
@@ -88,6 +90,7 @@ function sincronizarEnTx(fuente, usuario, tocadas) {
         altas: s.nuevos, bajas: s.bajas + s.bajas_implicitas, modificados: s.modificados,
         reasignaciones: s.reasignaciones, evaluaciones_actualizadas: r.evaluacionesActualizadas,
         campos_conservados: s.campos_conservados, rechazados: s.rechazados,
+        dejan_de_ser_muestra: s.dejan_de_ser_muestra,
       };
       const eventos = [
         ...plan.filas.filter((f) => TIPO_EVENTO[f.accion]).map((f) => ({
@@ -99,10 +102,15 @@ function sincronizarEnTx(fuente, usuario, tocadas) {
       // tiene que corregir en la fuente.
       const rechazadas = plan.filas.filter((f) => f.accion === 'rechazada')
         .map((f) => ({ cedula: f.cedula, motivos: f.motivos }));
+      // Las adopciones de datos de muestra (BM-01), también enteras: los
+      // eventos se recortan a 50, y desde la adopción la fuente puede darlas
+      // de baja; la bitácora tiene que decir quiénes fueron.
+      const dejanDeSerMuestra = plan.filas.filter((f) => f.aplicar?.deja_de_ser_muestra).map((f) => f.cedula);
       await client.query(
         `INSERT INTO bitacora (usuario, accion, detalle) VALUES ($1,'sincronizar',$2)`,
-        [usuario, JSON.stringify({ resumen, rechazadas, eventos: eventos.slice(0, 50) })]);
-      return { resumen, eventos, rechazadas };
+        [usuario, JSON.stringify({ resumen, rechazadas, dejan_de_ser_muestra: dejanDeSerMuestra,
+          eventos: eventos.slice(0, 50) })]);
+      return { resumen, eventos, rechazadas, dejan_de_ser_muestra: dejanDeSerMuestra };
     } catch (e) {
       throw replica.traducirBloqueo(e);
     }

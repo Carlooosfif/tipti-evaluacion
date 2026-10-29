@@ -254,12 +254,20 @@ export async function prepararOrigenAntesDeSincronizar({ ok, abortar, puertoDb }
     const formatos = new Set((await su.query('SELECT codigo FROM formatos WHERE activo')).rows.map((f) => f.codigo));
     const libre = (f) => !cedulas.has(String(f.cedula)) && !correos.has(String(f.correo).toLowerCase());
     const evaluadorDe = (f) => fuente.find((e) => String(e.correo).toLowerCase() === String(f.correo_evaluador).toLowerCase());
-    const elegido = fuente.find((f) => f.rol == null && f.activo_app === true && f.correo && libre(f)
+    const aceptable = (f) => f.rol == null && f.activo_app === true && f.correo && libre(f)
       && formatos.has(f.formato_codigo) && evaluadorDe(f)?.rol === 'evaluador' && evaluadorDe(f).activo_app === true
-      && libre(evaluadorDe(f)) && String(evaluadorDe(f).cedula) !== String(f.cedula));
+      && libre(evaluadorDe(f)) && String(evaluadorDe(f).cedula) !== String(f.cedula);
+    const elegido = fuente.find(aceptable);
     if (!elegido) abortar('origen: no hay en la fuente nadie que dar de alta como csv y que la sincronización acepte');
+    // BM-01: otra persona de la fuente, como dato de muestra (origen
+    // sincronizado, el DEFAULT): al aceptarla, deja de ser muestra.
+    const deMuestra = fuente.find((f) => aceptable(f) && String(f.cedula) !== String(elegido.cedula)
+      && String(f.correo).toLowerCase() !== String(elegido.correo).toLowerCase());
+    if (!deMuestra) abortar('BM-01: no hay en la fuente una segunda persona que la sincronización acepte');
     await su.query(`INSERT INTO colaboradores (cedula, nombre_completo, correo, activo_app, origen)
        VALUES ($1, $2, $3, TRUE, 'csv')`, [String(elegido.cedula), elegido.nombre_completo, elegido.correo]);
+    await su.query(`INSERT INTO colaboradores (cedula, nombre_completo, correo, activo_app, es_muestra)
+       VALUES ($1, $2, $3, TRUE, TRUE)`, [String(deMuestra.cedula), deMuestra.nombre_completo, deMuestra.correo]);
     // La migración, dos veces sobre esta base (creada con el schema.sql
     // nuevo): no falla y no cambia el enum.
     const migracion = fs.readFileSync(fileURLToPath(new URL('../../../db/migraciones/2026-10-29-origen-csv.sql', import.meta.url)), 'utf8');
@@ -281,7 +289,7 @@ export async function prepararOrigenAntesDeSincronizar({ ok, abortar, puertoDb }
     const muestra = (await su.query(`SELECT cedula FROM colaboradores WHERE es_muestra AND activo_app ORDER BY cedula`))
       .rows.map((m) => m.cedula).filter((c) => !enFuente.has(c));
     ok(muestra.length > 0, `antes de sincronizar: hay ${muestra.length} colaboradores de muestra activos`);
-    return { enFuente: String(elegido.cedula), muestra };
+    return { enFuente: String(elegido.cedula), muestra, muestraEnFuente: String(deMuestra.cedula) };
   } finally {
     await su.end();
   }
@@ -304,6 +312,18 @@ export async function comprobarOrigenTrasSincronizar({ ok, puertoDb, previo, res
     ok(f?.origen === 'sincronizado' && f.activo_app && !rechazo && evento?.campos?.includes('origen'),
       'una fila csv que la fuente trae pasa a sincronizado (evento con el campo origen)',
       `${JSON.stringify(f)} evento: ${JSON.stringify(evento)} rechazo: ${JSON.stringify(rechazo)}`);
+    // BM-01: la fila de muestra que la fuente trae deja de ser muestra, con su
+    // evento y su cuenta en la bitácora; y desde ahí cumple el WHERE de las
+    // bajas implícitas.
+    const m = (await su.query(`SELECT es_muestra, activo_app, origen = 'sincronizado' AND NOT es_muestra AS sujeta
+       FROM colaboradores WHERE cedula = $1`, [previo.muestraEnFuente])).rows[0];
+    const eventoM = (respuesta.data?.eventos || []).find((e) => e.cedula === previo.muestraEnFuente);
+    const bit = (await su.query(`SELECT detalle FROM bitacora WHERE accion = 'sincronizar' ORDER BY id DESC LIMIT 1`)).rows[0]?.detalle;
+    ok(m?.es_muestra === false && m.activo_app && m.sujeta && eventoM?.campos?.includes('es_muestra')
+       && respuesta.data?.resumen?.dejan_de_ser_muestra >= 1 && bit?.resumen?.dejan_de_ser_muestra >= 1
+       && bit?.dejan_de_ser_muestra?.includes(previo.muestraEnFuente),
+    'BM-01: un dato de muestra que la fuente trae deja de ser muestra (evento, resumen y bitácora) y queda sujeto a bajas implícitas',
+    `${JSON.stringify(m)} evento: ${JSON.stringify(eventoM)} bitácora: ${JSON.stringify(bit?.resumen)}`);
     // Ninguna baja implícita alcanzó a una fila que no fuera de la fuente.
     const ajenas = (await su.query(`SELECT count(*)::int AS n FROM colaboradores
        WHERE cedula = ANY($1) AND origen <> 'sincronizado'`, [implicitas])).rows[0].n;

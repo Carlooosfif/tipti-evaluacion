@@ -1854,3 +1854,39 @@ Queda registrada en `CLAUDE.md`.
 - **`npm run build`**: correcto.
 - **Base de desarrollo:** sin evaluadores no válidos; los 26 evaluados de `1710001719` están reparados.
 - **Esquema:** esta tarea no toca `schema.sql` ni `seed.py`. Sigue pendiente aplicar en otras bases la migración `2026-10-29-outbox-destinatario-no-permitido.sql`, de la tarea de destinatarios permitidos; la de desarrollo ya la tiene.
+## 2026-10-29 — BM-01: un dato de muestra que trae la fuente deja de ser muestra
+
+### Problema
+Las bajas implícitas de la sincronización excluyen `es_muestra = true`: su ausencia en la fuente no dice nada. Pero una fila de muestra cuya cédula **sí** trae la fuente, y que la sincronización acepta, conservaba `es_muestra = true`. Desde ese momento es de la fuente, y si la fuente dejaba de traerla nunca se habría dado de baja.
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Transición | Al aceptar la fila, la sincronización la pasa a `es_muestra = false`, igual que `csv → sincronizado`. Es un cambio `es_muestra` del plan: entra en la acción (`sin_cambios` pasa a `modificacion`), en la vista previa (`cambios`), en la huella y en `resumen.dejan_de_ser_muestra` | Desde la adopción la fuente es su verdad, también para darla de baja |
+| Solo la sincronización | La carga CSV no la cambia, como tampoco cambia el origen. Una fila rechazada sigue siendo muestra | Un CSV no prueba que la persona esté en la fuente |
+| Escritura | `replica.aplicarPlan` añade `es_muestra = FALSE` al UPDATE solo si el plan lo dice (`aplicar.deja_de_ser_muestra`) | El plan decide y la escritura no improvisa |
+| Bitácora | `resumen.dejan_de_ser_muestra`, el evento `modificacion` con el campo `es_muestra` y, **entera**, la lista `dejan_de_ser_muestra` con las cédulas (también en la respuesta) | Los eventos se recortan a 50 (BM-R01): la lista completa garantiza que la bitácora diga quiénes fueron |
+| Evaluaciones | No se tocan: las que el generador creó siguen con `evaluaciones.es_muestra = true` | Son puntajes sintéticos; reetiquetarlos los presentaría como reales |
+
+### Alternativas descartadas
+- **Rechazar la fila de muestra que trae la fuente:** dejaría a una persona real fuera de la sincronización hasta que alguien borrara a mano el dato de muestra.
+- **Guardar todos los eventos en la bitácora:** cambiaba un recorte que ya existía y que no es de esta tarea; la lista dedicada resuelve lo que BM-01 necesita.
+
+### Contrapartidas
+- Una persona adoptada conserva sus evaluaciones de muestra en el histórico, marcadas como tales.
+
+### Verificación
+- **`npm test`: 1141/1141 en 36 suites.** Planificador: transición, acción, contador, huella, que sin la marca vuelve a ser baja implícita, y que el rechazo, el CSV y las demás filas no la llevan. Servicio: escritura, evento, bitácora y respuesta, y una segunda sincronización que ya no la trae y la da de baja. BM-R01: más de 50 eventos con la adopción fuera de ellos y su cédula en la lista.
+- **`npm run test:rbac`: 524/524.** Nuevo en la parte H: una persona de la fuente insertada como muestra queda, tras sincronizar sobre PostgreSQL real, con `es_muestra = false`, cumple el predicado de las bajas implícitas, y su cédula figura en el evento, el resumen y `bitacora.detalle.dejan_de_ser_muestra`.
+- **`npm run build`:** correcto (sin cambios de frontend).
+- Sin cambios en `schema.sql`, `seed.py` ni migraciones.
+
+### Revisión independiente (Codex, `docs/revisiones/2026-10-29-muestra-adoptada-bm01.md` y `-2.md`)
+| Hallazgo | Veredicto | Corrección | Test |
+|---|---|---|---|
+| BM-R01 (media): la bitácora recorta los eventos a 50, así que una adopción podía quedar sin identidad en la auditoría | Confirmado (reproducido con 51 eventos) | Lista completa `dejan_de_ser_muestra` en el detalle de la bitácora y en la respuesta | Servicio (52 eventos, la adopción fuera de los 50) y e2e (cédula en el detalle) |
+
+Segunda pasada: sin hallazgos. Un script suyo con 54 adopciones, 5 fuera de los 50 eventos y 2 rechazos comprobó que la lista coincide exactamente con los UPDATE escritos.
+
+### Hallazgos no buscados
+- El recorte de eventos a 50 en la bitácora de la sincronización ya existía y sigue igual para el resto de eventos; solo las rechazadas y ahora las adopciones van enteras.

@@ -99,7 +99,8 @@ async function aplicarPlan(client, plan, { usuario, motivo, tocadas = new Set() 
   const aplicables = plan.filas.filter((f) => f.aplicar && f.accion !== 'sin_cambios');
 
   // 1. Personas. El origen lo decide el plan: el de la operación en un alta;
-  // en una modificación, solo la transición csv -> sincronizado.
+  // en una modificación, solo la transición csv -> sincronizado. Igual
+  // es_muestra: solo la transición true -> false de la sincronización (BM-01).
   for (const f of aplicables) {
     const { persona, activo, origen } = f.aplicar;
     if (f.accion === 'alta') {
@@ -116,6 +117,7 @@ async function aplicarPlan(client, plan, { usuario, motivo, tocadas = new Set() 
       const sets = cols.map((c, i) => `${c} = $${i + 2}${COLUMNAS_PERSONA[c]}`);
       sets.push(`activo_app = $${cols.length + 2}`, 'sincronizado_en = now()');
       if (origen) sets.push(`origen = $${cols.length + 3}::origen_colaborador`);
+      if (f.aplicar.deja_de_ser_muestra) sets.push('es_muestra = FALSE');
       await client.query(`UPDATE colaboradores SET ${sets.join(', ')} WHERE cedula = $1`,
         [f.cedula, ...valores, activo, ...(origen ? [origen] : [])]);
     }

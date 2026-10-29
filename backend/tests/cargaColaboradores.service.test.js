@@ -422,6 +422,42 @@ describe('sincronización sobre el núcleo compartido', () => {
     expect(sqlCon(/AND NOT es_muestra/)).toHaveLength(1);
   });
 
+  test('BM-01: un dato de muestra que la fuente trae deja de ser muestra (bitácora) y vuelve a estar sujeto a bajas implícitas', async () => {
+    estado.colaboradores.push(persona('4000000001', { correo: 'muestra1@tipti.market', es_muestra: true }));
+    const [jefe, jefe2, ana] = base().colaboradores;
+    fuente([desdeBase(jefe), desdeBase(jefe2), desdeBase(ana), desdeBase(porCedula(estado, '4000000001'))]);
+    const r = await sincronizacion.ejecutar('admin.do@tipti.market');
+    expect(porCedula(estado, '4000000001')).toMatchObject({ es_muestra: false, activo_app: true });
+    expect(r.resumen.dejan_de_ser_muestra).toBe(1);
+    expect(r.eventos).toEqual(expect.arrayContaining([{ tipo: 'modificacion', cedula: '4000000001', campos: ['es_muestra'] }]));
+    const bitacora = JSON.parse(sqlCon(/INSERT INTO bitacora .*'sincronizar'/)[0].p[1]);
+    expect(bitacora.resumen.dejan_de_ser_muestra).toBe(1);
+    expect(bitacora.eventos).toEqual(expect.arrayContaining([{ tipo: 'modificacion', cedula: '4000000001', campos: ['es_muestra'] }]));
+    expect(bitacora.dejan_de_ser_muestra).toEqual(['4000000001']);
+    expect(r.dejan_de_ser_muestra).toEqual(['4000000001']);
+
+    // Desde ahora es de la fuente: si deja de traerla, baja implícita.
+    fuente([desdeBase(jefe), desdeBase(jefe2), desdeBase(ana)]);
+    const r2 = await sincronizacion.ejecutar('admin.do@tipti.market');
+    expect(r2.eventos).toEqual(expect.arrayContaining([{ tipo: 'baja_implicita', cedula: '4000000001' }]));
+    expect(porCedula(estado, '4000000001').activo_app).toBe(false);
+  });
+
+  test('BM-R01: la adopción queda en la bitácora con su cédula aunque los eventos pasen de 50', async () => {
+    const extra = Array.from({ length: 51 }, (_, i) => persona(String(5000000000 + i), { correo: `p${i}@tipti.market` }));
+    const MUESTRA = persona('4000000001', { correo: 'muestra1@tipti.market', es_muestra: true });
+    estado.colaboradores.push(...extra, MUESTRA);
+    const [jefe, jefe2, ana] = base().colaboradores;
+    fuente([desdeBase(jefe), desdeBase(jefe2), desdeBase(ana),
+      ...extra.map((p) => desdeBase(p, { area: 'Logística' })), desdeBase(MUESTRA)]);
+    const r = await sincronizacion.ejecutar('admin.do@tipti.market');
+    expect(r.eventos.length).toBeGreaterThan(50);
+    const bitacora = JSON.parse(sqlCon(/INSERT INTO bitacora .*'sincronizar'/)[0].p[1]);
+    expect(bitacora.eventos).toHaveLength(50);
+    expect(bitacora.eventos.map((e) => e.cedula)).not.toContain('4000000001');
+    expect(bitacora.dejan_de_ser_muestra).toEqual(['4000000001']);
+  });
+
   test('la escritura no da de baja a un dato de muestra aunque el plan lo pidiera: rowCount 0 y se revierte todo', async () => {
     const replica = require('../src/services/replica.service');
     estado.colaboradores.push(persona('4000000001', { correo: 'muestra1@tipti.market', es_muestra: true }));

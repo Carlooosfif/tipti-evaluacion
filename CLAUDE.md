@@ -454,7 +454,10 @@ para los dos caminos:
   explícita de la fuente sí los alcanza. **Una fila `csv` que la fuente trae, y que se acepta, pasa a
   `sincronizado`**: desde entonces la fuente manda sobre ella, también para
   darla de baja. Al revés no: un CSV no saca a nadie de la fuente. Una fila
-  `csv` que la fuente trae pero se rechaza sigue siendo `csv`. `planificar()`
+  `csv` que la fuente trae pero se rechaza sigue siendo `csv`. Igual un dato
+  de muestra (BM-01): si la sincronización lo acepta, pasa a `es_muestra =
+  false` (cambio del plan, huella, y bitácora con la lista entera de cédulas);
+  sus evaluaciones de muestra siguen marcadas. `planificar()`
   exige la opción `origen` (sin valor por defecto). Migración:
   `db/migraciones/2026-10-29-origen-csv.sql`.
 - Lectura del archivo sin dependencias (`utils/csv.util.js`): BOM, UTF-8 o

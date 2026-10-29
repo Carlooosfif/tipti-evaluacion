@@ -32,7 +32,9 @@
 //     en la fuente, y su ausencia en ella no dice nada. Una fila 'csv' que la fuente
 //     trae (y que se acepta) pasa a 'sincronizado': desde ese momento la fuente
 //     es su verdad, también para darla de baja. Al revés no: un CSV que
-//     modifica a alguien sincronizado no lo saca de la fuente.
+//     modifica a alguien sincronizado no lo saca de la fuente. Igual con un
+//     dato de muestra que la fuente trae y se acepta: pasa a es_muestra=false
+//     (BM-01).
 // ============================================================================
 const crypto = require('crypto');
 const { combinarFuenteConLocal, estaVacio } = require('./sincronizacion.util');
@@ -318,6 +320,10 @@ function planificar(entradas, contexto, opciones = {}) {
     // ser 'manual' (rechazado arriba).
     if (!local) f.origenNuevo = origen;
     else if (origen === 'sincronizado' && local.origen !== 'sincronizado') f.origenNuevo = 'sincronizado';
+    // Lo mismo con un dato de muestra que la fuente trae (BM-01): deja de ser
+    // muestra, y desde entonces la fuente manda sobre él, también para darlo
+    // de baja. Un CSV no lo cambia, como tampoco cambia el origen.
+    f.dejaDeSerMuestra = origen === 'sincronizado' && local?.es_muestra === true;
 
     if (f.datos.formato) {
       const formato = formatos.get(minus(f.datos.formato));
@@ -451,6 +457,7 @@ function planificar(entradas, contexto, opciones = {}) {
       cambios.push({ campo: 'activo', antes: local.activo_app, despues: f.activoFinal });
     }
     if (local && f.origenNuevo) cambios.push({ campo: 'origen', antes: local.origen, despues: f.origenNuevo });
+    if (f.dejaDeSerMuestra) cambios.push({ campo: 'es_muestra', antes: true, despues: false });
     if (f.formatoNuevo) cambios.push({ campo: 'formato', antes: local?.formato_codigo ?? null, despues: f.formatoNuevo });
     // Las evaluaciones del período activo que la reasignación MOVERÁ, con su
     // evaluador anterior (CSV-V01): las que ya tienen al nuevo no cambian. Van
@@ -527,6 +534,7 @@ function planificar(entradas, contexto, opciones = {}) {
         persona: local ? Object.fromEntries(f.cambiosPersona.map((c) => [c, f.persona[c] ?? null])) : f.persona,
         activo: f.activoFinal,
         origen: f.origenNuevo || null,
+        deja_de_ser_muestra: f.dejaDeSerMuestra,
         formato: f.formatoNuevo || null,
         evaluador: f.evaluadorNuevo || null,
         evaluador_cedula: f.evaluadorCedula || null,
@@ -549,6 +557,7 @@ function planificar(entradas, contexto, opciones = {}) {
     reasignaciones: resultado.filter((r) => r.aplicar?.evaluador).length,
     cambios_formato: resultado.filter((r) => r.aplicar?.formato).length,
     pasan_a_sincronizado: resultado.filter((r) => r.cambios.some((c) => c.campo === 'origen')).length,
+    dejan_de_ser_muestra: resultado.filter((r) => r.aplicar?.deja_de_ser_muestra).length,
     evaluados_siguen_correo: resultado.reduce((a, r) => a + (r.aplicar?.evaluados_siguen?.length || 0), 0),
     campos_conservados: resultado.reduce((a, r) => a + (r.conservados?.length || 0), 0),
     con_avisos: resultado.filter((r) => r.avisos.length).length,

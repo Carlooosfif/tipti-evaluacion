@@ -256,6 +256,44 @@ describe('origen: csv, sincronizado y manual (ajuste 2026-10-29)', () => {
     expect(fila(plan([{ cedula: DE_CSV.cedula, area: 'Logística' }], conCsv()), DE_CSV.cedula).aplicar.origen).toBeNull();
   });
 
+  describe('BM-01: un dato de muestra que la fuente trae deja de ser muestra', () => {
+    const MUESTRA = persona('4000000002', { correo: 'muestra2@tipti.market', es_muestra: true });
+    const conMuestra = () => { const c = contexto(); c.colaboradores = [...c.colaboradores, MUESTRA]; return c; };
+
+    test('la sincronización que la acepta la pasa a es_muestra=false, aunque no cambie nada más', () => {
+      const p = plan([{ cedula: MUESTRA.cedula }], conMuestra(), SYNC);
+      const f = fila(p, MUESTRA.cedula);
+      expect(f.accion).toBe('modificacion');
+      expect(f.cambios).toEqual([{ campo: 'es_muestra', antes: true, despues: false }]);
+      expect(f.aplicar.deja_de_ser_muestra).toBe(true);
+      expect(p.resumen.dejan_de_ser_muestra).toBe(1);
+    });
+
+    test('desde entonces vuelve a estar sujeta a bajas implícitas', () => {
+      const ctx = conMuestra();
+      ctx.colaboradores = ctx.colaboradores.map((c) => (c.cedula === MUESTRA.cedula ? { ...c, es_muestra: false } : c));
+      expect(plan([{ cedula: JEFE.cedula }], ctx, SYNC).bajasImplicitas.map((b) => b.cedula)).toContain(MUESTRA.cedula);
+    });
+
+    test('si se rechaza, sigue siendo muestra; un CSV no la cambia; el resto no se marca', () => {
+      const rechazada = fila(plan([{ cedula: MUESTRA.cedula, correo: 'mal' }], conMuestra(), SYNC), MUESTRA.cedula);
+      expect(rechazada.accion).toBe('rechazada');
+      expect(rechazada.aplicar).toBeUndefined();
+      const porCsv = fila(plan([{ cedula: MUESTRA.cedula }], conMuestra()), MUESTRA.cedula);
+      expect(porCsv.accion).toBe('sin_cambios');
+      expect(porCsv.aplicar.deja_de_ser_muestra).toBe(false);
+      expect(fila(plan([{ cedula: ANA.cedula }], conMuestra(), SYNC), ANA.cedula).aplicar.deja_de_ser_muestra).toBe(false);
+    });
+
+    test('entra en la huella', () => {
+      const entradas = [{ fila: 1, crudo: { cedula: MUESTRA.cedula } }];
+      const ctx = conMuestra();
+      ctx.colaboradores = ctx.colaboradores.map((c) => (c.cedula === MUESTRA.cedula ? { ...c, es_muestra: false } : c));
+      expect(huellaDelPlan(planificar(entradas, conMuestra(), SYNC), 'x'))
+        .not.toBe(huellaDelPlan(planificar(entradas, ctx, SYNC), 'x'));
+    });
+  });
+
   test('el cambio de origen entra en la huella', () => {
     const entradas = [{ fila: 1, crudo: { cedula: DE_CSV.cedula } }];
     const conOrigen = planificar(entradas, conCsv(), SYNC);
