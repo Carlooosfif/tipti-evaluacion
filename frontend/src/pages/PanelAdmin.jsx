@@ -50,6 +50,11 @@ function plazoActivacion(p) {
   return p.activable ? fecha : <span style={{ color: 'var(--rojo)' }}>vencido el {fecha}</span>;
 }
 
+// «Generar datos de muestra» solo existe fuera de producción; producción exige
+// AUTH_MODE=google (config/validar.js), así que es el mismo indicador que
+// esconde el login simulado (Login.jsx).
+const DATOS_MUESTRA = import.meta.env.VITE_AUTH_MODE !== 'google';
+
 export default function PanelAdmin() {
   const [periodos, setPeriodos] = useState([]);
   const [formatos, setFormatos] = useState([]);
@@ -259,11 +264,19 @@ export default function PanelAdmin() {
         <button className="boton" onClick={() => accion(
           () => api('/sincronizacion', { method: 'POST' }),
           (r) => `Sincronización: ${r.resumen.altas} altas, ${r.resumen.bajas} bajas, ` +
-                 `${r.resumen.reasignaciones} reasignaciones (${r.resumen.evaluaciones_actualizadas} evaluaciones actualizadas)`)}>
+                 `${r.resumen.reasignaciones} reasignaciones (${r.resumen.evaluaciones_actualizadas} evaluaciones actualizadas)` +
+                 (r.resumen.rechazados
+                   ? `; ${r.resumen.rechazados} registros rechazados: ${r.rechazadas.slice(0, 5).map((x) =>
+                       `${x.cedula} (${x.motivos.map((m) => `${m.columna}: ${m.motivo}`).join('; ')})`).join(', ')}` +
+                     (r.rechazadas.length > 5 ? ' y más (ver Auditoría)' : '')
+                   : ''))}>
           Sincronizar ahora</button>
       </div>
 
-      <div className="tarjeta">
+      {/* Solo en desarrollo (mismo criterio que el login simulado): en
+          producción la ruta ni existe y la base se carga por CSV, desde
+          Colaboradores. */}
+      {DATOS_MUESTRA && <div className="tarjeta">
         <h2>Datos de muestra</h2>
         <p style={{ color: 'var(--gris)' }}>
           Carga la configuración COMPLETA de Tipti (4 formatos con sus secciones y pesos,
@@ -275,7 +288,7 @@ export default function PanelAdmin() {
         <button className="boton secundario" onClick={() => accion(
           () => api('/datos-muestra/generar', { method: 'POST' }),
           (r) => r.mensaje)}>Generar datos de muestra</button>
-      </div>
+      </div>}
 
       <FormularioCrearFormato onCreado={cargar} setMsj={setMsj} />
 

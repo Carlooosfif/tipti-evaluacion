@@ -95,16 +95,18 @@ describe('H2 — la sincronización invalida DESPUÉS del COMMIT', () => {
   // Réplica: BAJA explícita (100), MODIFICACIÓN de rol (200), BAJA implícita
   // (300, ausente en la fuente), una sin cambios (400) y un ALTA (500, solo
   // en la fuente: S2, puede dejar atrás un null cacheado).
-  const REPLICA = [local('100'), local('200'), local('300'), local('400')];
+  const REPLICA = [local('00100'), local('00200'), local('00300'), local('00400')];
   const FUENTE = [
-    { ...local('100'), activo_app: false },
-    { ...local('200'), rol: 'lectura' },
-    local('400'),
-    local('500'),
+    { ...local('00100'), activo_app: false },
+    { ...local('00200'), rol: 'lectura' },
+    local('00400'),
+    local('00500'),
   ];
   beforeEach(() => fs.writeFileSync(rutaFuente, JSON.stringify(FUENTE)));
   const replica = (falloEnBitacora) => (sql) => {
-    if (/SELECT \* FROM colaboradores/.test(sql)) return { rows: REPLICA };
+    // El contexto del núcleo compartido (replica.service::leerContexto).
+    if (/FROM colaboradores ORDER BY cedula/.test(sql)) return { rows: REPLICA };
+    if (/dominios_correo FROM config_empresa/.test(sql)) return { rows: [{ dominios_correo: ['tipti.market'] }] };
     if (falloEnBitacora && /INSERT INTO bitacora/.test(sql)) throw Object.assign(new Error('x'), { code: '23514' });
     return { rows: [], rowCount: 1 };
   };
@@ -115,7 +117,7 @@ describe('H2 — la sincronización invalida DESPUÉS del COMMIT', () => {
     expect(r.resumen).toMatchObject({ altas: 1, bajas: 2, modificados: 1 });
     expect(invalidadasDentro()).toEqual([]);
     expect(invalidadasDespues().sort())
-      .toEqual(['invalidar:100', 'invalidar:200', 'invalidar:300', 'invalidar:500']);
+      .toEqual(['invalidar:00100', 'invalidar:00200', 'invalidar:00300', 'invalidar:00500']);
   });
 
   test('si la transacción falla, se invalida igual (tras el ROLLBACK) y el error sube', async () => {

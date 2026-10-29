@@ -44,6 +44,7 @@ import { probarRevocacion } from './revocacion.pg.mjs';
 import { probarOutbox } from './outbox.pg.mjs';
 import { probarCompetencias } from './competencias.pg.mjs';
 import { probarVentana } from './ventana.pg.mjs';
+import { probarCarga, prepararOrigenAntesDeSincronizar, comprobarOrigenTrasSincronizar } from './carga.pg.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const RAIZ = path.resolve(AQUI, '..', '..', '..');
@@ -101,6 +102,9 @@ const CUERPO_VACIO_INOCUO = new Set([
   'PUT /api/formatos/:codigo', 'PATCH /api/formatos/:codigo/estado',
   'PUT /api/formatos/:codigo/ponderaciones', 'PUT /api/formatos/:codigo/competencias',
   'PATCH /api/evaluaciones/:id',
+  // Carga CSV: con un cuerpo JSON vacío no hay archivo (400), y confirmar
+  // además exige la huella de una vista previa.
+  'POST /api/colaboradores/carga/vista-previa', 'POST /api/colaboradores/carga/confirmar',
 ]);
 const DIFERIDOS = new Set(['POST /api/sincronizacion']);
 
@@ -109,12 +113,9 @@ const DIFERIDOS = new Set(['POST /api/sincronizacion']);
 // pero un 5xx no se cuenta como fallo del RBAC: se informa APARTE en el
 // resumen. Si el defecto deja de reproducirse, la prueba lo dice para que se
 // quite de aquí y no se quede una excepción muerta.
-const DEFECTOS_CONOCIDOS = {
-  'POST /api/sincronizacion':
-    'Un registro de la fuente cuyo correo ya pertenece a OTRA cédula en la réplica viola '
-    + 'colaboradores_correo_key y revierte la sincronización ENTERA con un 500. Con los datos de '
-    + 'muestra se reproduce siempre (comparten el patrón de correos con la fuente simulada).',
-};
+// (Vacío desde 2026-10-29: la sincronización ya no aborta con 500 por un
+// correo de otra cédula — rechaza esa fila con su motivo; ver los diferidos.)
+const DEFECTOS_CONOCIDOS = {};
 const defectosVistos = [];
 const defectosNoReproducidos = [];
 
@@ -158,22 +159,27 @@ let respuestasInspeccionadas = 0;
 // `plazo` (ms), opcional: corta la petición en vez de esperar sin límite (una
 // prueba de bloqueo no puede bloquearse ella misma; VAV-01, revisión
 // 2026-10-28-ventana-activacion-verificacion).
-async function api(ruta, { token, method = 'GET', body, plazo } = {}) {
+// `csv` (Buffer), opcional: se envía en bruto como text/csv (carga de
+// colaboradores), en lugar de `body` como JSON. `texto` de la respuesta va
+// en el resultado para las que no son JSON (la plantilla).
+async function api(ruta, { token, method = 'GET', body, plazo, csv } = {}) {
   const r = await fetch(`${API}${ruta}`, {
     method,
     signal: plazo ? AbortSignal.timeout(plazo) : undefined,
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: { 'Content-Type': csv ? 'text/csv' : 'application/json',
+               ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: csv || (body === undefined ? undefined : JSON.stringify(body)),
   });
   const ct = r.headers.get('content-type') || '';
-  const texto = await r.text();
+  // Bytes y no r.text(): text() quita el BOM, y la plantilla CSV debe llevarlo.
+  const texto = Buffer.from(await r.arrayBuffer()).toString('utf8');
   let data = null;
   if (ct.includes('json')) { try { data = JSON.parse(texto); } catch { data = null; } }
   respuestasInspeccionadas += 1;
   if (contieneClave(data, 'google_sub') || texto.includes('google_sub')) {
     fugasGoogleSub.push(`${method} ${ruta} -> ${r.status}`);
   }
-  return { status: r.status, data };
+  return { status: r.status, data, texto, tipo: ct };
 }
 async function responde() {
   try { return (await fetch(`${API}/health`, { signal: AbortSignal.timeout(1500) })).ok; } catch { return false; }
@@ -437,6 +443,14 @@ async function main() {
   // reabre períodos, y lo deja activo otra vez al terminar.
   await probarVentana({ ok, api, abortar, puertoDb: PUERTO_DB, T });
 
+  // ---- Carga CSV de colaboradores (2026-10-29): vista previa, huella, rollback,
+  // lock_timeout, D1/D2 y concurrencia con Asignaciones. Necesita el período
+  // activo que deja la ventana. Antes de los diferidos: la sincronización
+  // de después vuelve a fijar la réplica desde la fuente.
+  await probarCarga({ ok, api, abortar, puertoDb: PUERTO_DB, T });
+  // Origen csv frente a la sincronización real de los diferidos (ajuste 2026-10-29).
+  const previoOrigen = await prepararOrigenAntesDeSincronizar({ ok, abortar, puertoDb: PUERTO_DB });
+
   // ---- 3. Diferidos: actúan sobre datos que la prueba ya no necesita ----------------
   // Desde H1 la sincronización REVOCA las sesiones de quien da de baja o cambia
   // de rol o correo. Por eso va lo último: después de ella ninguna petición usa
@@ -459,6 +473,16 @@ async function main() {
       } else {
         ok(res.status !== 401 && res.status !== 403 && res.status < 500,
           `${rol} · ${k} -> permitido (${SIN_CUERPO[k]})`, `recibió ${res.status}`);
+      }
+      // D2 (antes, defecto conocido): el registro 1710001123 de la fuente
+      // trae admin.do@tipti.market, que en la réplica es de MADMIN0001, y
+      // rol administrador. Ya no aborta: esa fila se rechaza con su motivo.
+      if (k === 'POST /api/sincronizacion') {
+        const fila = res.data?.rechazadas?.find((x) => x.cedula === '1710001123');
+        ok(res.status === 200 && fila?.motivos?.some((m) => m.columna === 'rol'),
+          'sincronización: el registro con rol administrador se RECHAZA con su motivo, el resto se aplica (D2/D3)',
+          `${res.status} ${JSON.stringify(res.data?.resumen)} ${JSON.stringify(fila)}`);
+        await comprobarOrigenTrasSincronizar({ ok, puertoDb: PUERTO_DB, previo: previoOrigen, respuesta: res });
       }
     }
   }

@@ -103,18 +103,21 @@ $t0 = Get-Date
 # ErrorActionPreference=Stop, CADA línea de stderr de un programa externo se
 # convierte en un error que corta el script (lo hizo en el primer uso). Durante
 # la llamada se relaja, y el resultado se juzga por el código de salida.
-$codificacionAnterior = $OutputEncoding
+# $OutputEncoding tiene que ser el GLOBAL (2026-10-29): asignado en el ámbito
+# del script, 5.1 lo ignora al canalizar a un programa externo y seguía usando
+# ASCII — todas las tildes del prompt le llegaban a Codex como '?'.
+$codificacionAnterior = $global:OutputEncoding
 $consolaAnterior = [Console]::OutputEncoding
 $preferenciaAnterior = $ErrorActionPreference
 try {
-  $OutputEncoding = $utf8
+  $global:OutputEncoding = $utf8
   [Console]::OutputEncoding = $utf8
   $ErrorActionPreference = 'Continue'
   $salida = $prompt | & codex exec --sandbox workspace-write -C $raiz - 2>&1
   $codigo = $LASTEXITCODE
 } finally {
   $ErrorActionPreference = $preferenciaAnterior
-  $OutputEncoding = $codificacionAnterior
+  $global:OutputEncoding = $codificacionAnterior
   [Console]::OutputEncoding = $consolaAnterior
 }
 [System.IO.File]::WriteAllText($log, (($salida | ForEach-Object { "$_" }) -join "`r`n"), $utf8)

@@ -5,3 +5,6 @@
 *.jpg binary
 *.pdf binary
 *.xlsx binary
+# Archivos CSV reales de Excel para los tests de la carga: se versionan BYTE A
+# BYTE (CRLF, Windows-1252, BOM). Con eol=lf, git los reescribiría.
+backend/tests/fixtures/csv/** binary

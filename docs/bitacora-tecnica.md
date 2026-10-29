@@ -1432,3 +1432,256 @@ PostgreSQL 16.15 desechable con el backend real y sin dobles:
   `2026-10-28-ventana-activacion-verificacion`. Los informes de esta tarea son
   anteriores al cambio y no llevan el foco en la cabecera: está en esta entrada
   (puntos revisados) y en los propios informes, que lo resumen en su alcance.
+
+## 2026-10-29 — Carga CSV de colaboradores con vista previa, y núcleo compartido con la sincronización
+**Commit:** (este)  **Sección del documento:** 4 (RF-03), 7.3 (pruebas), 7.4 (resultados)
+
+### Problema
+El administrador (RRHH) necesitaba cargar la base de colaboradores desde un CSV,
+viendo antes exactamente qué iba a pasar, en lugar de depender de «Generar datos
+de muestra». Se pidió reutilizar el núcleo de la sincronización (RF-03). El
+diagnóstico mostró que no se podía, porque la sincronización decidía y escribía
+en el mismo bucle, con sus propios INSERT/UPDATE de formato y evaluador:
+- **D1.** Sus reasignaciones nunca llegaban al período activo: llamaba a
+  `propagarReasignacion` sin las cédulas, y la función comparaba `null` con
+  `null` y salía sin hacer nada.
+- **D2.** Un correo que en la réplica ya era de otra cédula abortaba toda la
+  sincronización con un 500. Era el defecto conocido; en la fuente de Tipti lo
+  provoca la fila `1710001123`, con `admin.do@tipti.market`, que localmente es de
+  `MADMIN0001`.
+- **D3.** La fuente podía conceder cualquier rol, también administrador y
+  superadministrador.
+- **D4.** No validaba ni el formato (un formato inexistente daba un 500 por la
+  FK) ni el evaluador.
+
+`docs/modelo-datos-tipti.md`, citado en el pedido, no existe: las columnas salen
+de la fuente corporativa, del generador de muestras y del esquema.
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Núcleo compartido | Decidir: `utils/cargaColaboradores.util.js::planificar()`, puro. Escribir: `services/replica.service.js::aplicarPlan()`. La sincronización y el CSV usan los dos | Un solo camino con las mismas garantías; D1-D4 se corrigen en ambos |
+| Escritura de formato y evaluador | Por `aplicarFormato` y `aplicarEvaluador`, en una segunda pasada, después de las personas | Sus validaciones, su propagación por cédula y su bitácora; además, un evaluador dado de alta en el mismo archivo ya existe cuando se asigna |
+| Rechazo | Por fila completa, con fila, columna, valor y motivo, también en la sincronización (decisión 4) | Nunca un 500 por un dato, y nunca media fila aplicada |
+| Validación contra el estado proyectado | Se itera hasta que nada cambia | Un evaluador nuevo en el mismo archivo es válido; rechazar a alguien invalida en cascada a quien lo tenía de evaluador |
+| Rol | Solo `evaluador`, `lectura` o vacío, en CSV y sincronización (decisión 1). Las cuentas manuales y las de administración no se tocan, tampoco por bajas implícitas | Separación de funciones: RRHH no gestiona cuentas de administración |
+| Cédula | De 5 a 15 letras o dígitos. Un dígito verificador ecuatoriano inválido es solo un aviso, igual que «parece que Excel quitó el 0» (decisión 2) | Hay pasaportes de extranjeros |
+| Bajas | Ausencia en el CSV ≠ baja; `activo = no` sí. `activo = si` reactiva en el CSV y no en la sincronización (decisión 3) | Pedido; la sincronización conserva su comportamiento |
+| Confirmación | Huella SHA-256 del plan (incluye el SHA-256 del archivo), sin estado en el servidor. Al confirmar, bajo bloqueo, se recalcula el plan y se compara | Compara lo que va a pasar, no marcas de tiempo; sin tabla nueva ni caducidades. No se firma porque no da poder: se aplica siempre el plan recalculado |
+| Bloqueo | `SET LOCAL lock_timeout = '5s'`; luego períodos (FOR SHARE) y luego `LOCK TABLE colaboradores IN EXCLUSIVE MODE`. 55P03/40P01 → 409 «Hay otra operación en curso…» | Ajuste pedido. EXCLUSIVE y no SHARE ROW EXCLUSIVE, porque este último no choca con los FOR UPDATE de otras transacciones. Períodos primero: es el orden de `activar` |
+| Vista previa | Transacción REPEATABLE READ, READ ONLY | Una foto coherente que no puede escribir |
+| Formato del archivo | Sin dependencias: BOM, UTF-8 estricto o Windows-1252, `;` o `,`, RFC 4180 estricto, 1 MB / 5 000 filas, cabeceras tolerantes y columna desconocida = archivo rechazado | Lo que exporta Excel en Windows; una errata en la cabecera no puede pasar por «columna ausente» |
+| `propagarReasignacion` | El evaluador anterior se toma de cada evaluación (CTE con `FOR UPDATE OF e`) | Hallazgo durante la e2e (ver abajo) |
+| Datos de muestra | La ruta solo se monta fuera de producción; la tarjeta solo se ve fuera del modo `google` | Pedido |
+| Permiso | `colaboradores.cargar` (solo administrador); `docs/matriz-rbac.md` regenerada | Pedido |
+
+### Alternativas descartadas
+- **Un camino paralelo para el CSV:** habría duplicado las reglas y dejado D1-D4
+  en la sincronización.
+- **Guardar la vista previa en el servidor (tabla + id):** necesita caducidad y
+  limpieza, y no detecta mejor los cambios.
+- **Una versión global de la tabla para invalidar la vista previa:** cualquier
+  cambio ajeno obligaría a repetirla.
+- **Una dependencia para leer CSV:** `TextDecoder` (ICU completo en la imagen) y
+  un parser de unas 50 líneas con tests bastan.
+- **Corregir solo el campo inválido y aplicar el resto de la fila:** el
+  resultado sería distinto de lo que dice el archivo.
+
+### Contrapartidas
+- **La sincronización cambia de comportamiento:**
+  - una fila inválida ya no se aplica en parte, aunque traiga `activo_app: false`;
+  - `fecha_ingreso` también se actualiza en las modificaciones;
+  - `jefe_reporte` ya no se lee de la fuente: lo deriva `aplicarEvaluador`;
+  - una baja explícita puede ir acompañada de otros cambios;
+  - las reasignaciones ahora sí llegan al período activo, y cada una deja su
+    entrada `asignar_evaluador` en la bitácora.
+- **Mientras se confirma una carga o corre una sincronización,** el resto de
+  escrituras sobre colaboradores, y la activación, el cierre o la reapertura de
+  períodos, esperan (como mucho 5 s, y si no, 409). Las lecturas no esperan.
+- ~~Las filas creadas por CSV llevan `origen = 'sincronizado'`.~~ Corregido
+  antes del commit: ver «Ajuste: origen `csv`» al final de esta entrada.
+- **El rol no se puede quitar por carga** (un vacío conserva): se degrada desde
+  Usuarios.
+- **Un intercambio de correos entre dos personas** se rechaza: hay que hacerlo
+  en dos cargas.
+- **Efecto retroactivo de D1 (punto 5, fuera de esta tarea):** en desarrollo no
+  hay ningún período activo, así que hoy hay **0** evaluaciones activas cuyo
+  evaluador no coincida con el vigente. En la e2e, que sí tiene período activo,
+  aparecieron 3, todas causadas por cambios de correo de evaluadores en otras
+  pruebas.
+
+### Verificación
+- **`npm test`: 1025/1025 en 34 suites** (antes, 896 en 29). Nuevos:
+  - `csv.util.test.js` (22), con tres archivos reales en `tests/fixtures/csv/`:
+    - dos exportados por **Excel 16 por COM** desde un libro con tildes, ñ, un 0
+      inicial y un campo con `;` y `,`: «CSV» (Windows-1252, `,` porque es el
+      separador de lista de este equipo) y «CSV UTF-8» (con BOM);
+    - uno escrito a mano como lo exporta Excel en español: `;`, Windows-1252,
+      CRLF, un campo con salto de línea y `;;;;` al final. No se cambió la
+      configuración regional (decisión 6).
+
+    `.gitattributes` los marca binarios: con `eol=lf`, git habría reescrito los
+    CRLF.
+  - `cargaColaboradores.util.test.js` (62): cabeceras, interpretación por fila,
+    fusión, bajas, rechazos, proyección y cascada, avisos y huella.
+  - `cargaColaboradores.service.test.js` (19): base simulada en memoria con
+    ROLLBACK real y los núcleos reales de Asignaciones. Cubre:
+    - vista previa de solo lectura;
+    - en la confirmación, el orden de bloqueo, las dos pasadas, la bitácora, la
+      invalidación después del COMMIT y los 409 (huella, archivo distinto,
+      55P03, 40P01);
+    - el rollback cuando falla la bitácora;
+    - D1, D2 (también sin rol de por medio) y D3 en la sincronización.
+  - `cargaColaboradores.rutas.test.js` (8): el cuerpo llega en bytes, 413, 400,
+    la huella viaja por la URL, la plantilla, y datos de muestra ausentes en
+    producción.
+  - `propagarReasignacion.test.js` (3).
+  - Ajustes: `revocacion.test.js` (consultas del contexto, cédulas de 5
+    caracteres) e `integridad.test.js` (contrato nuevo de la cédula anterior).
+- **`npm run test:rbac`: 508/508** (antes 473). Nuevo, `carga.pg.mjs`, contra
+  PostgreSQL real:
+  - la plantilla lleva BOM;
+  - la vista previa de un Windows-1252 con `;` acierta en el resumen y en las
+    tildes, y **no escribe** (colaboradores, bitácora sin la de usuario
+    `sistema`, historial y md5 de las filas idénticos);
+  - una huella ajena → 409; un cambio concurrente → 409 «repite la vista
+    previa»; con un trigger que hace fallar la bitácora → 500 y **nada
+    aplicado**;
+  - con una fila bloqueada por otra transacción → **409 en 5 020 ms**;
+  - al confirmar: altas con evaluador del mismo archivo, la reasignación llega
+    al período activo con historial por cédula (D1), la baja se aplica, la fila
+    con correo de otra cédula se rechaza (D2) y queda el evento con el SHA-256;
+  - un evaluado con correo de evaluador huérfano → 200 y el historial correcto;
+  - carga y Asignaciones a la vez, y carga y **activación del período** a la vez
+    (generando de verdad una evaluación): 200/200, sin 500 ni interbloqueo.
+
+  La sincronización deja de figurar como defecto conocido y ahora se comprueba:
+  200, y la fila `1710001123` rechazada con su motivo.
+- **`npm run build`** (frontend): correcto.
+- **Desarrollo:** backend y frontend reconstruidos sin `--profile dev`. Sin
+  cambios de esquema.
+- **Navegador real** (Chrome sin ventana, script fuera del repo):
+  - se subió el fixture con `;`;
+  - la vista previa mostró «3 filas, Windows-1252, separador «;»», las tildes,
+    la ñ y el salto de línea bien, el aviso del 0 inicial y el botón «Confirmar
+    carga (3 cambios)»;
+  - la confirmación aplicó, con el aviso junto al botón y dentro de la vista;
+  - las 3 filas de prueba se borraron después (quedan sus eventos en la
+    bitácora, que es append-only).
+
+### Hallazgos no buscados
+- **`propagarReasignacion` daba 500 si el correo del evaluador anterior ya no
+  era de nadie.** Pasa cuando un evaluador cambia de correo: sus evaluados
+  conservan el viejo en `colaboradores.correo_evaluador`, la cédula anterior
+  salía NULL y `historial_reasignacion.cedula_anterior` es NOT NULL. Afectaba a
+  Asignaciones, a la sincronización y a la carga. Lo destapó la e2e, con datos
+  que dejan otros módulos. Ahora el anterior se toma de cada evaluación.
+- **El script de revisión de Codex nunca le pasó bien las tildes.** En Windows
+  PowerShell 5.1, `$OutputEncoding` asignado dentro de un script no se aplica al
+  canalizar a un programa externo: hay que usar el global. Se comprobó desde el
+  ámbito de un script: antes `espec?ficamente`, ahora `específicamente`. Codex
+  confirmó en la segunda ronda que el prompt le llegó con tildes. Los prompts
+  anteriores se entendieron igual, pero con caracteres perdidos.
+- **El consumidor de correos escribe en la bitácora en segundo plano** (usuario
+  `sistema`). Un «nada escrito» que cuente toda la bitácora es intermitente; la
+  e2e la excluye.
+- **`fetch().text()` quita el BOM**: la e2e lee los bytes para comprobar el de
+  la plantilla.
+
+### Revisión independiente (Codex CLI)
+**Primera ronda** (`docs/revisiones/2026-10-28-carga-csv.md`): 5 hallazgos, 2
+altos y 3 medios. **Segunda ronda**, que solo verifica las correcciones
+(`docs/revisiones/2026-10-28-carga-csv-verificacion.md`): las cinco corregidas, y
+1 hallazgo medio residual (CSV-V01).
+
+| Hallazgo | Veredicto | Corrección | Test |
+|---|---|---|---|
+| CSV-01 (alta): las bajas implícitas alcanzaban cuentas de administración de origen sincronizado | Confirmado (heredado) | Quedan excluidos administrador y superadministrador, además de las manuales | Unitario: ninguno de los dos entra en las bajas |
+| CSV-02 (media): se aceptaba como evaluador a quien la misma sincronización iba a dar de baja | Confirmado | Las bajas implícitas se calculan antes de validar y entran inactivas en el estado proyectado | Unitario: rechazo; Codex comprobó además la cascada |
+| CSV-03 (alta): la huella no fijaba la cédula del evaluador | Confirmado | Cédula y nombre del evaluador en el plan (y en la huella). Al aplicar se comprueba que el núcleo resolvió el mismo correo | Unitario: cambiar el titular del correo cambia la huella; Codex: confirmar → 409 sin escrituras |
+| CSV-04 (media): `"Ana"Maria` se leía como `AnaMaria` | Confirmado | Tras una comilla de cierre solo vale un separador o un fin de fila; si no, 400 con fila y campo | Unitario, con los casos válidos |
+| CSV-05 (media): las celdas fuera de las columnas se perdían | Confirmado | Un dato fuera de las columnas, o bajo un título vacío, rechaza la fila; las celdas sobrantes vacías se toleran | Unitario; Codex: integración por la vista previa |
+| CSV-V01 (media, segunda ronda): la huella no fijaba qué evaluaciones activas se reasignan | Confirmado | El plan lleva la lista exacta (id, período y evaluador anterior). Los períodos se bloquean (FOR SHARE) antes de `colaboradores`, en el orden de `activar`. Si la propagación no mueve exactamente esas, se revierte todo | Unitario: cambiar una evaluación activa por otra cambia la huella. e2e: carga + activación simultáneas sin interbloqueo. **No pasó por una tercera ronda de Codex** (máximo 2) |
+### Ajuste: origen `csv` (pedido antes del commit)
+**Problema.** Las altas por CSV llevaban `origen = 'sincronizado'`. En una
+instalación que combinara las dos vías, la siguiente sincronización habría dado
+de baja implícita a todo el que vino solo por CSV, porque la fuente no lo trae.
+
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Valor nuevo | `origen_colaborador` = `('manual', 'sincronizado', 'csv')`, con `csv` al final, en `schema.sql` y en la migración idempotente `db/migraciones/2026-10-29-origen-csv.sql` (`ADD VALUE IF NOT EXISTS`) | `ADD VALUE` añade al final. Con el mismo orden, una base nueva y una migrada tienen el enum idéntico |
+| Origen de un alta | Cada operación lo declara: `planificar()` exige `origen` y no tiene valor por defecto (`csv` en la carga, `sincronizado` en RF-03). `aplicarPlan` lo escribe desde el plan | Si un camino nuevo olvida el origen, el planificador lanza un error. Antes había un `'sincronizado'` cableado en el INSERT |
+| Bajas implícitas | Solo filas `sincronizado`, por lista blanca, en el plan y otra vez en el `WHERE` del UPDATE, que además exige `rowCount = 1` o revierte todo | Ni `csv` ni `manual` vinieron de la fuente, así que su ausencia en ella no dice nada |
+| Transición | Una fila `csv` que la fuente trae, **y que se acepta**, pasa a `sincronizado`, aunque no cambie nada más. Es un cambio `origen` del plan, así que entra en la acción, la huella, los eventos y la bitácora, y cuenta en `resumen.pasan_a_sincronizado` | Desde ese momento la fuente es su verdad, también para darla de baja |
+| Casos sin transición | Si la fila de la fuente se rechaza, sigue `csv`. Un CSV sobre una fila `sincronizado` no cambia su origen | Una fila rechazada no se acepta de la fuente. Un CSV no saca a nadie de ella |
+| Reetiquetado | Ninguno | La carga CSV no se publicó con el origen viejo. Si una base de pruebas tuviera filas así, el evento `cargar_colaboradores_csv` dice cuáles fueron alta |
+
+**Alternativas descartadas.**
+- Excluir `csv` con «todo menos manual»: un valor futuro del enum quedaría expuesto a bajas por defecto.
+- Una columna booleana aparte: dos fuentes de verdad para lo mismo.
+- Que un CSV convierta en `csv` una fila sincronizada: la sacaría de la fuente en silencio.
+
+**Contrapartidas.**
+- Una fila `csv` que la fuente nunca trae solo se da de baja con `activo = no` o desde Asignaciones/Usuarios.
+- Los **datos de muestra** siguen tomando el DEFAULT `sincronizado`, así que la sincronización los da de baja implícita. En la e2e fueron 249. No es un comportamiento nuevo: es de antes y queda pendiente de decidir aparte (ver la revisión).
+
+**Verificación.**
+- **`npm test`: 1034/1034 en 34 suites** (antes 1025):
+  - `cargaColaboradores.util.test.js` suma 7 casos de origen: obligatorio, alta por cada vía, bajas, transición, rechazo sin transición, sentido inverso y huella;
+  - `cargaColaboradores.service.test.js` suma 2:
+    - cargar por CSV y sincronizar: el ausente sigue activo y `csv`; el presente pasa a `sincronizado` con el evento `campos: ['origen']`; y una segunda sincronización sin él lo da de baja;
+    - una baja implícita que no encuentra su fila revierte todo.
+- **`npm run test:rbac`: 513/513** (antes 508). La parte H corre alrededor de la sincronización **real** de los diferidos:
+  - migración aplicada dos veces sobre la base nueva, enum `{manual,sincronizado,csv}`;
+  - las altas del CSV siguen activas y `csv`;
+  - una persona de la fuente dada de alta como `csv` pasa a `sincronizado`;
+  - las 249 bajas implícitas son todas `sincronizado`.
+- **Base de desarrollo (migrada):** antes `{manual,sincronizado}`. La migración aplicada dos veces da `{manual,sincronizado,csv}`; la segunda vez, con el aviso `enum label "csv" already exists, skipping`.
+- **`npm run build`**: correcto.
+
+**Revisión independiente (Codex, una ronda, `docs/revisiones/2026-10-29-origen-csv.md`).**
+- **0 hallazgos.** Codex ejecutó 36 casos propios del planificador y 5 del escritor.
+- Sin Docker, no verificó la migración sobre un enum viejo ni los bloqueos reales; los cubren la e2e y la base de desarrollo de arriba.
+- Señaló como **heredado, no defecto del ajuste**, que los datos de muestra toman `sincronizado`.
+- El script marcó «Codex cambió `CLAUDE.md` y la bitácora». Era un **falso positivo**: esos archivos los edité yo mientras corría la revisión, y el registro de Codex no tiene ninguna escritura suya.
+### Ajuste: las bajas implícitas excluyen los datos de muestra (decisión del 2026-10-29)
+**Problema.** «Generar datos de muestra» inserta sin `origen`, así que esas filas toman el DEFAULT `sincronizado`. La siguiente sincronización las daba de baja implícita: en la e2e, 249 de golpe.
+
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Regla | Las bajas implícitas excluyen `es_muestra = true`. Se aplica en el planificador (`c.es_muestra !== true`) y en la escritura (`AND NOT es_muestra` en el `WHERE`, con `rowCount = 1` o se revierte todo), igual que la regla de origen | Los datos de muestra no vienen de la fuente; su ausencia en ella no es una baja |
+| Contexto | `leerContexto` lee `es_muestra` | El planificador la necesita |
+| Baja explícita | Sigue alcanzando a una fila de muestra (`activo_app: false` en la fuente) | La regla protege de la ausencia, no de una orden |
+
+**Alternativa descartada.** Dar a los datos de muestra `origen = 'manual'`: la carga y la sincronización los rechazarían («se gestiona desde Usuarios»), y además mezclaría dos conceptos.
+
+**Contrapartida.** Los datos de muestra ya no desaparecen al sincronizar: conviven con los de la fuente hasta que se desactivan a mano.
+
+**Verificación.**
+- **`npm test`: 1037/1037** (antes 1034). Se añadió 1 caso unitario: excluido por ausencia, pero la baja explícita sí lo alcanza. Y 2 de servicio:
+  - muestra + sincronizar: las de muestra siguen activas, y la de la fuente se da de baja;
+  - un plan que pidiera dar de baja a una de muestra: `rowCount` 0 y se revierte todo.
+- **`npm run test:rbac`: 515/515** (antes 513). La e2e genera los datos de muestra por HTTP y los sincroniza con la fuente real: los **291** de muestra activos siguen activos, ninguno figura entre las bajas implícitas, y el total de bajas implícitas pasó de 249 a **0**.
+
+**Revisión independiente (Codex, una ronda, `docs/revisiones/2026-10-29-bajas-muestra.md`).** 1 hallazgo medio, **pendiente de decisión**:
+
+| Hallazgo | Veredicto | Corrección | Test |
+|---|---|---|---|
+| BM-01 (media): una fila de muestra que la fuente trae y se acepta sigue con `es_muestra = true`; si después desaparece de la fuente, la exclusión la mantiene activa para siempre | Confirmado (reproducido por Codex con el planificador y el escritor reales sobre un cliente simulado) | **Pendiente de decisión:** (a) al aceptarla, pasarla a `es_muestra = false`, igual que `csv` → `sincronizado`; o (b) rechazar en la sincronización una fila de la fuente que coincida con una de muestra | — |
+
+Observación de Codex, no contada como hallazgo: con `es_muestra` NULL, el planificador planificaría la baja y el `WHERE` no la haría (`NOT NULL` es desconocido). No se puede dar porque la columna es `NOT NULL`, y aun así la discrepancia acabaría en un rollback, no en una escritura indebida.
+### Verificación manual en PostgreSQL (`docs/revisiones/2026-10-28-carga-csv-pg.md`)
+- **Puntos 1–6 conformes,** sobre PostgreSQL 16.15 desechable, con el servidor Express real y `app_rw`:
+  - orden de bloqueo en ambos sentidos, sin interbloqueo;
+  - `lock_timeout` → 409 en unos 5 020 ms;
+  - atomicidad ante el fallo final de la bitácora;
+  - huellas obsoletas → 409;
+  - propagación con evaluador huérfano y concurrente;
+  - fuente de Tipti con `1710001123` rechazada.
+- **CPG-01 (media):** las altas por CSV se daban de baja al sincronizar. Lo corrigió el ajuste del origen `csv`.
+- **En la segunda pasada, conformes:**
+  - la migración, dos veces, sobre una base nueva y sobre la de HEAD;
+  - un alta CSV ausente de la fuente sigue activa y `csv`;
+  - un alta CSV presente en la fuente pasa a `sincronizado`;
+  - una fila de muestra queda fuera de las bajas implícitas, y la de control sí se da de baja.
+- **Queda pendiente BM-01** (muestra adoptada por la fuente), a la espera de decisión.

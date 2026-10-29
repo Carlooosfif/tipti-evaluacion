@@ -29,6 +29,7 @@ Separación de funciones y mínimo privilegio: ningún rol hereda de otro.
 | `ciclo.configurar` | Frecuencia del ciclo de evaluación | — | ✅ | — | — |
 | `usuarios.gestionar` | Crear, editar y desactivar cuentas de evaluador y de lectura | — | ✅ | — | — |
 | `colaboradores.ver` | Consultar la base maestra de colaboradores | — | ✅ | — | — |
+| `colaboradores.cargar` | Cargar la base de colaboradores desde un CSV (vista previa y confirmación) | — | ✅ | — | — |
 | `asignaciones.gestionar` | Asignar formato y evaluador a cada colaborador | — | ✅ | — | — |
 | `periodos.gestionar` | Crear, activar, cerrar y reabrir períodos; enviar recordatorios | — | ✅ | — | — |
 | `periodos.ver` | Consultar los períodos | — | ✅ | ✅ | — |
@@ -40,7 +41,7 @@ Separación de funciones y mínimo privilegio: ningún rol hereda de otro.
 | `evaluaciones.editarCualquiera` | Editar una evaluación sin ser su evaluador asignado *(capacidad de servicio)* | — | ✅ | — | — |
 | `evaluaciones.reabrir` | Reabrir una evaluación marcada como lista | — | ✅ | — | — |
 | `sincronizacion.ejecutar` | Sincronizar con la base maestra corporativa | — | ✅ | — | — |
-| `datosMuestra.generar` | Cargar los datos de muestra | — | ✅ | — | — |
+| `datosMuestra.generar` | Cargar los datos de muestra (solo fuera de producción) | — | ✅ | — | — |
 | `reportes.exportar` | Descargar el PDF individual y el consolidado en Excel | — | ✅ | — | — |
 | `analitica.ver` | Consultar tendencias y planes de desarrollo | — | ✅ | — | ✅ |
 | `analitica.gestionar` | Entrenar, clasificar y corregir el modelo | — | ✅ | — | — |
@@ -74,6 +75,9 @@ alguien puede editar una evaluación que no tiene asignada).
 | PUT | `/api/usuarios/:cedula` | `usuarios.gestionar` | — | ✅ | — | — |
 | PATCH | `/api/usuarios/:cedula/estado` | `usuarios.gestionar` | — | ✅ | — | — |
 | GET | `/api/colaboradores` | `colaboradores.ver` | — | ✅ | — | — |
+| GET | `/api/colaboradores/carga/plantilla` | `colaboradores.cargar` | — | ✅ | — | — |
+| POST | `/api/colaboradores/carga/vista-previa` | `colaboradores.cargar` | — | ✅ | — | — |
+| POST | `/api/colaboradores/carga/confirmar` | `colaboradores.cargar` | — | ✅ | — | — |
 | GET | `/api/asignaciones` | `asignaciones.gestionar` | — | ✅ | — | — |
 | GET | `/api/asignaciones/evaluadores` | `asignaciones.gestionar` | — | ✅ | — | — |
 | GET | `/api/asignaciones/sin-evaluador` | `asignaciones.gestionar` | — | ✅ | — | — |

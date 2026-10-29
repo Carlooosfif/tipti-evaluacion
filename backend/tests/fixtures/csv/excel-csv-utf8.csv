@@ -1,0 +1,4 @@
+﻿cedula,nombre_completo,correo,cargo,area,nivel,region,ciudad,fecha_ingreso,formato,correo_evaluador,rol,activo
+0912345675,Íñigo Muñoz Peña,inigo.munoz@tipti.market,Jefe de Logística,Operaciones,Supervisor,Costa,Guayaquil,15/03/2024,ED-3A4,,evaluador,si
+1710034065,María José Ñáñez,maria.nanez@tipti.market,"Analista; Compras, Senior",Compras,Analista,Sierra,Quito,01/12/2023,ED-3A4,inigo.munoz@tipti.market,,sí
+AB1234567,Zoë Brontë,zoe.bronte@tipti.market,Diseñadora UX,Tecnología,Analista,Sierra,Cuenca,,,,lectura,

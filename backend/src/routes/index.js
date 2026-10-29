@@ -18,6 +18,7 @@ const db = require('../config/db');
 
 const auth = require('../controllers/auth.controller');
 const colaboradores = require('../controllers/colaboradores.controller');
+const cargaColaboradores = require('../controllers/cargaColaboradores.controller');
 const evaluaciones = require('../controllers/evaluaciones.controller');
 const periodos = require('../controllers/periodos.controller');
 const formatos = require('../controllers/formatos.controller');
@@ -94,6 +95,14 @@ router.patch('/usuarios/:cedula/estado', ...permitir('usuarios.gestionar'), usua
 
 // --- Base maestra (RB-13) ---
 router.get('/colaboradores', ...permitir('colaboradores.ver'), colaboradores.listar);
+// Carga CSV en dos pasos: la vista previa no escribe; confirmar reenvía el
+// archivo con la huella de la vista previa y aplica solo si el plan no cambió
+// (ver services/cargaColaboradores.service.js). El archivo llega en bruto.
+router.get('/colaboradores/carga/plantilla', ...permitir('colaboradores.cargar'), cargaColaboradores.plantilla);
+router.post('/colaboradores/carga/vista-previa', ...permitir('colaboradores.cargar'),
+  ...cargaColaboradores.cuerpoCsv, cargaColaboradores.vistaPrevia);
+router.post('/colaboradores/carga/confirmar', ...permitir('colaboradores.cargar'),
+  ...cargaColaboradores.cuerpoCsv, cargaColaboradores.confirmar);
 
 // --- Asignaciones (Fase 4): qué formato le toca a cada colaborador y quién lo
 // evalúa. El evaluador reutiliza la propagación de reasignaciones (RF-03); el
@@ -140,8 +149,12 @@ router.post('/evaluaciones/:id/reabrir', ...permitir('evaluaciones.reabrir'), ev
 router.post('/sincronizacion', ...permitir('sincronizacion.ejecutar'), sincronizacion.ejecutar);
 
 // --- Datos de muestra (Fase 3): idempotente y marcado es_muestra; nunca pisa
-// un período real ---
-router.post('/datos-muestra/generar', ...permitir('datosMuestra.generar'), datosMuestra.generar);
+// un período real. Solo fuera de producción (2026-10-29): en una instalación
+// real la base de colaboradores se carga por CSV. Igual que el login de
+// desarrollo, en producción la ruta ni se monta (404). ---
+if (!esProduccion) {
+  router.post('/datos-muestra/generar', ...permitir('datosMuestra.generar'), datosMuestra.generar);
+}
 
 // --- Reportes (RF-06) ---
 router.get('/evaluaciones/:id/pdf', ...permitir('reportes.exportar'), reportes.pdf);

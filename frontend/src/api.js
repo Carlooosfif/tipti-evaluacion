@@ -45,6 +45,25 @@ export async function descargarAutenticado(ruta) {
   return resp;
 }
 
+// Envía un archivo TAL CUAL (sus bytes, sin JSON ni multipart): la carga CSV
+// decide la codificación en el servidor (Windows-1252 o UTF-8). Mismos
+// errores y misma regla del 401 que api().
+export async function enviarArchivo(ruta, archivo) {
+  const resp = await fetch(`/api${ruta}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'text/csv',
+      'X-Nombre-Archivo': encodeURIComponent(archivo.name || 'archivo.csv'),
+      ...(token() ? { Authorization: `Bearer ${token()}` } : {}),
+    },
+    body: archivo,
+  });
+  if (cerrarSiRevocada(resp)) return undefined;
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw Object.assign(new Error(data.error || `Error ${resp.status}`), { data, status: resp.status });
+  return data;
+}
+
 export async function api(ruta, opciones = {}) {
   const resp = await fetch(`/api${ruta}`, {
     ...opciones,

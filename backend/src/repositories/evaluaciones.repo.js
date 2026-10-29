@@ -106,15 +106,29 @@ module.exports = {
   // misma persona cambió de correo no hay reasignación que propagar, y si
   // cambió la persona la hay aunque conserve el correo (caso raro, pero la
   // cédula lo resuelve sin ambigüedad).
-  propagarReasignacion: async (client, { cedula, cedulaAnterior, cedulaNueva,
-                                          correoAnterior, correoNuevo, jefeNuevo, usuario, motivo }) => {
-    if ((cedulaAnterior || null) === (cedulaNueva || null)) return [];
+  //
+  // El evaluador ANTERIOR de cada evaluación es el que ELLA tiene (su
+  // snapshot, cedula_evaluador_actual), no el que se deduce de
+  // colaboradores.correo_evaluador (2026-10-29). Antes se pasaba ese correo
+  // resuelto a cédula, y no siempre resuelve: cuando un evaluador cambia de
+  // correo, sus evaluados conservan el viejo en correo_evaluador; al
+  // reasignarlos, la cédula anterior salía NULL y el historial (NOT NULL)
+  // abortaba la operación entera con un 500 — en Asignaciones, en la
+  // sincronización y en la carga CSV. Se comparan y se registran evaluación
+  // por evaluación: solo cambian las que no tienen ya al nuevo evaluador.
+  propagarReasignacion: async (client, { cedula, cedulaNueva, correoNuevo, jefeNuevo, usuario, motivo }) => {
+    if (!cedulaNueva) return [];
     const { rows: afectadas } = await client.query(
-      `UPDATE evaluaciones e
+      `WITH previas AS (
+         SELECT e.id, e.correo_evaluador_actual AS correo_anterior, e.cedula_evaluador_actual AS cedula_anterior
+           FROM evaluaciones e JOIN config_periodo p ON p.id = e.periodo_id
+          WHERE p.estado = 'activo' AND e.cedula = $1 AND e.cedula_evaluador_actual IS DISTINCT FROM $4
+          FOR UPDATE OF e)
+       UPDATE evaluaciones e
           SET correo_evaluador_actual=$2, jefe_actual=$3, cedula_evaluador_actual=$4
-         FROM config_periodo p
-        WHERE p.id = e.periodo_id AND p.estado='activo' AND e.cedula=$1
-        RETURNING e.id`,
+         FROM previas
+        WHERE e.id = previas.id
+        RETURNING e.id, previas.correo_anterior, previas.cedula_anterior`,
       [cedula, correoNuevo, jefeNuevo, cedulaNueva]);
     for (const ev of afectadas) {
       await client.query(
@@ -122,8 +136,8 @@ module.exports = {
            (evaluacion_id, evaluador_anterior, evaluador_nuevo,
             cedula_anterior, cedula_nueva, motivo, usuario_admin)
          VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [ev.id, correoAnterior, correoNuevo, cedulaAnterior, cedulaNueva, motivo, usuario]);
+        [ev.id, ev.correo_anterior, correoNuevo, ev.cedula_anterior, cedulaNueva, motivo, usuario]);
     }
-    return afectadas;
+    return afectadas.map((ev) => ({ id: ev.id }));
   },
 };

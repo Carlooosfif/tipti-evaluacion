@@ -47,7 +47,7 @@ docker compose build backend frontend && docker compose --profile dev up -d
 docker compose --profile dev down -v && docker compose --profile dev up --build
 
 # Verificación obligatoria antes de cerrar cualquier tarea
-npm test          # backend  (896/896 al momento de escribir esto)
+npm test          # backend  (1025/1025 al momento de escribir esto)
 npm run build     # frontend
 
 # Si cambias permisos o rutas
@@ -173,8 +173,9 @@ deben estar en la política de quien actúa.
 simplicidad y por alcance de Capstone.
 
 **DRY en la reasignación de evaluador.** La propagación vive en una única
-función, `evaluacionesRepo.propagarReasignacion()`, usada tanto por la
-sincronización automática (RF-03) como por la asignación manual del admin.
+función, `evaluacionesRepo.propagarReasignacion()`, usada por la
+sincronización automática (RF-03), la carga CSV y la asignación manual del
+admin (las dos primeras, a través de `aplicarEvaluador`).
 Actualiza solo las evaluaciones del período activo e inserta en
 `historial_reasignacion`. No duplicar esta lógica en ningún camino nuevo.
 
@@ -376,12 +377,50 @@ con autorización por permisos explícitos, dominios de acceso múltiples
 sobre una pila desechable. Antes: H8 (corrección posterior al cierre), el
 renombrado `trimestre` → `numero_periodo` y los hallazgos de integridad H5-H11.
 
-**Defecto conocido, pendiente y ajeno al RBAC:** la sincronización (RF-03)
-aborta ENTERA con un 500 si un registro de la fuente trae un correo que en la
-réplica ya pertenece a otra cédula (viola `colaboradores_correo_key` dentro de
-la transacción). Debería omitir ese registro con motivo, como hacen las
-asignaciones masivas. La prueba e2e lo informa en cada corrida y avisa cuando
-deje de reproducirse.
+**Corregido (2026-10-29), antes defecto conocido:** la sincronización (RF-03)
+ya no aborta con un 500 cuando un registro de la fuente trae un correo que en
+la réplica es de otra cédula: esa fila se rechaza con su motivo y el resto se
+aplica. Lo cerró la extracción del núcleo de la carga CSV (ver abajo).
+
+**Carga CSV de colaboradores y núcleo compartido con la sincronización
+(2026-10-29).** El administrador carga la base desde Colaboradores en dos
+pasos: vista previa (no escribe; devuelve el plan y su huella) y confirmación
+(reenvía el archivo con la huella; bajo bloqueo se recalcula el plan y, si la
+huella no coincide, 409 y hay que repetir la vista previa). Un mismo núcleo
+para los dos caminos:
+- **Decidir:** `utils/cargaColaboradores.util.js::planificar()` (puro). Rechazo
+  por FILA con fila, columna, valor y motivo; nunca un 500 por un dato. Se
+  valida contra el estado PROYECTADO (un evaluador dado de alta en el mismo
+  archivo vale) y en cascada. Rol solo `evaluador`/`lectura`/vacío; cuentas
+  manuales y de administración no se tocan, tampoco por bajas implícitas. El
+  plan fija la cédula del evaluador y las evaluaciones exactas que se moverán.
+- **Escribir:** `services/replica.service.js::aplicarPlan()`, en dos pasadas
+  (personas; después formato y evaluador por `aplicarFormato`/
+  `aplicarEvaluador`). Bloqueo con `lock_timeout` de 5 s: períodos (FOR
+  SHARE) y luego `colaboradores` (EXCLUSIVE), el mismo orden que `activar`; si
+  no se obtiene, 409 «Hay otra operación en curso…».
+- Diferencias deliberadas: el CSV no da bajas por ausencia y `activo = si`
+  reactiva; la sincronización da bajas implícitas y no reactiva.
+- **Origen de cada fila** (`origen_colaborador`: `manual`, `sincronizado`,
+  `csv`). Las altas del CSV llevan `csv`; las de la sincronización,
+  `sincronizado`. Las bajas implícitas **solo alcanzan a `sincronizado` que
+  no sea dato de muestra** (lista blanca, más `NOT es_muestra`, en el
+  planificador y en el `WHERE` de la escritura), nunca a `csv`, `manual` ni
+  `es_muestra = true`: su ausencia en la fuente no dice nada. Una baja
+  explícita de la fuente sí los alcanza. **Una fila `csv` que la fuente trae, y que se acepta, pasa a
+  `sincronizado`**: desde entonces la fuente manda sobre ella, también para
+  darla de baja. Al revés no: un CSV no saca a nadie de la fuente. Una fila
+  `csv` que la fuente trae pero se rechaza sigue siendo `csv`. `planificar()`
+  exige la opción `origen` (sin valor por defecto). Migración:
+  `db/migraciones/2026-10-29-origen-csv.sql`.
+- Lectura del archivo sin dependencias (`utils/csv.util.js`): BOM, UTF-8 o
+  Windows-1252, `;` o `,`, RFC 4180 estricto, 1 MB y 5 000 filas.
+- «Generar datos de muestra» solo existe fuera de producción.
+
+**`propagarReasignacion` toma el evaluador anterior de cada EVALUACIÓN**, no
+del correo del colaborador: cuando un evaluador cambia de correo, sus evaluados
+conservan el viejo en `correo_evaluador`, y deducir la cédula de ahí daba NULL
+y un 500 en Asignaciones, sincronización y carga.
 
 **Login con Google (A-01): implementado.** `POST /api/auth/google` verifica el
 ID token (firma, audiencia, emisor y vencimiento, y además los vuelve a

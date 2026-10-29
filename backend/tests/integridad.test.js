@@ -103,7 +103,9 @@ describe('H6 — la identidad del evaluador es la CÉDULA, no el correo', () => 
 
     const args = evaluacionesRepo.propagarReasignacion.mock.calls[0][1];
     expect(args.cedulaNueva).toBe(JEFE_NUEVO.cedula);
-    expect(args.cedulaAnterior).toBe(JEFE_VIEJO.cedula);
+    // La cédula ANTERIOR ya no se deduce del correo del colaborador: la toma
+    // propagarReasignacion de cada evaluación (ver el test de abajo).
+    expect(args).not.toHaveProperty('cedulaAnterior');
     expect(args.correoNuevo).toBe(JEFE_NUEVO.correo);   // el correo sigue viajando como contacto
   });
 

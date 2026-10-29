@@ -1,8 +1,162 @@
-import React, { useEffect, useState } from 'react';
-import { api } from '../api.js';
+import React, { useEffect, useRef, useState } from 'react';
+import { api, enviarArchivo, descargarAutenticado } from '../api.js';
 
 // ============================================================================
-// Colaboradores (RB-13): tabla de solo lectura de la base maestra.
+// Carga de la base desde un CSV, en dos pasos (2026-10-29):
+//   1. Vista previa: el servidor lee el archivo y dice qué pasará con cada fila
+//      (nuevo, modificado y qué campos, sin cambios, rechazado y por qué). No
+//      escribe nada.
+//   2. Confirmar: reenvía el MISMO archivo con la huella de la vista previa. Si
+//      algo cambió entretanto, el servidor responde 409 y hay que repetirla.
+// Las reglas viven en el backend (utils/cargaColaboradores.util.js); esta
+// pantalla solo las muestra.
+// ============================================================================
+const ACCIONES = {
+  alta: ['Nuevo', 'lista'], modificacion: ['Modificado', 'en_progreso'], reactivacion: ['Reactivado', 'en_progreso'],
+  baja: ['Baja', 'reabierta'], sin_cambios: ['Sin cambios', 'manual'], rechazada: ['Rechazado', 'atencion_prioritaria'],
+};
+const CAMPOS = {
+  cedula: 'cédula', nombre_completo: 'nombre', correo: 'correo', cargo: 'cargo', area: 'área', nivel: 'nivel',
+  region: 'región', ciudad: 'ciudad', fecha_ingreso: 'fecha de ingreso', formato: 'formato',
+  correo_evaluador: 'evaluador', rol: 'rol', activo: 'activo',
+};
+const valor = (v) => (v === null || v === undefined || v === '' ? '—' : v === true ? 'sí' : v === false ? 'no' : String(v));
+
+function CargaCsv({ onCargado }) {
+  const [archivo, setArchivo] = useState(null);
+  const [previa, setPrevia] = useState(null);
+  const [filtro, setFiltro] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const [aviso, setAviso] = useState(null);
+  const [repetir, setRepetir] = useState(false);
+  const entrada = useRef(null);
+
+  const descargarPlantilla = async () => {
+    const resp = await descargarAutenticado('/colaboradores/carga/plantilla');
+    if (!resp) return;
+    if (!resp.ok) return setAviso({ tipo: 'error', texto: 'No se pudo descargar la plantilla' });
+    const url = URL.createObjectURL(await resp.blob());
+    const a = Object.assign(document.createElement('a'), { href: url, download: 'plantilla-colaboradores.csv' });
+    a.click(); URL.revokeObjectURL(url);
+  };
+
+  const verPrevia = async (f = archivo) => {
+    if (!f) return;
+    setOcupado(true); setAviso(null); setRepetir(false); setPrevia(null); setFiltro('');
+    try {
+      setPrevia(await enviarArchivo('/colaboradores/carga/vista-previa', f));
+    } catch (e) {
+      const errores = e.data?.detalle?.errores;
+      setAviso({ tipo: 'error', texto: errores ? `${e.message} Columnas válidas: ${e.data.detalle.columnas_validas.join(', ')}.` : e.message });
+    } finally { setOcupado(false); }
+  };
+
+  const confirmar = async () => {
+    setOcupado(true); setAviso(null);
+    try {
+      const r = await enviarArchivo(`/colaboradores/carga/confirmar?huella=${previa.huella}`, archivo);
+      const s = r.resumen;
+      setAviso({ tipo: 'ok', texto: `Carga aplicada: ${s.nuevos} nuevos, ${s.modificados} modificados, ` +
+        `${s.reactivados} reactivados, ${s.bajas} bajas; ${s.rechazados} filas rechazadas no se cargaron` +
+        (r.evaluaciones_actualizadas ? `; ${r.evaluaciones_actualizadas} evaluaciones del período activo pasaron a su nuevo evaluador.` : '.') });
+      setPrevia(null); setArchivo(null);
+      if (entrada.current) entrada.current.value = '';
+      onCargado();
+    } catch (e) {
+      setRepetir(!!e.data?.detalle?.requiere_vista_previa);
+      setAviso({ tipo: 'error', texto: e.message });
+    } finally { setOcupado(false); }
+  };
+
+  const s = previa?.resumen;
+  const aplicables = s ? s.nuevos + s.modificados + s.reactivados + s.bajas : 0;
+  const visibles = (previa?.filas || []).filter((f) => !filtro || f.accion === filtro
+    || (filtro === 'avisos' && f.avisos.length));
+
+  return (
+    <div className="tarjeta">
+      <h2>Cargar desde CSV</h2>
+      <p style={{ color: 'var(--gris)', marginTop: 0, fontSize: 13 }}>
+        Cada fila se identifica por su <strong>cédula</strong>. Una celda vacía o una columna que no esté en el
+        archivo <strong>no borra</strong> el dato actual, y quien no aparezca en el archivo <strong>no</strong> se da
+        de baja: para eso, <code>activo = no</code>. Separador «;» o «,», en UTF-8 o en el formato de Excel.
+        Primero verás qué va a pasar; nada se guarda hasta que confirmes.{' '}
+        <button type="button" className="boton secundario" style={{ padding: '2px 8px' }}
+          onClick={descargarPlantilla}>Descargar plantilla</button>
+      </p>
+      <fieldset className="bloque-editable" disabled={ocupado} aria-busy={ocupado}>
+        <div className="fila-form" style={{ alignItems: 'end' }}>
+          <div>
+            <label className="etiqueta" htmlFor="archivo-csv">Archivo CSV</label>
+            <input id="archivo-csv" ref={entrada} type="file" accept=".csv,text/csv"
+              onChange={(e) => { setArchivo(e.target.files[0] || null); setPrevia(null); setAviso(null); setRepetir(false); }} />
+          </div>
+          <button type="button" className="boton" disabled={!archivo} onClick={() => verPrevia()}>
+            {ocupado && !previa ? 'Leyendo…' : 'Ver vista previa'}</button>
+        </div>
+
+        {previa && (
+          <>
+            <p style={{ fontSize: 13, color: 'var(--gris)' }}>
+              {previa.archivo.nombre}: {previa.archivo.filas} filas, {previa.archivo.codificacion}, separador «{previa.archivo.separador}».
+              {previa.columnas_ausentes.length > 0 && <> Columnas que no vienen (no se tocan): {previa.columnas_ausentes.map((c) => CAMPOS[c]).join(', ')}.</>}
+            </p>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }} role="group" aria-label="Filtrar filas">
+              {[['', `Todas (${s.total})`], ['alta', `Nuevos (${s.nuevos})`], ['modificacion', `Modificados (${s.modificados})`],
+                ['reactivacion', `Reactivados (${s.reactivados})`], ['baja', `Bajas (${s.bajas})`],
+                ['sin_cambios', `Sin cambios (${s.sin_cambios})`], ['rechazada', `Rechazados (${s.rechazados})`],
+                ['avisos', `Con avisos (${s.con_avisos})`]].map(([k, t]) => (
+                <button key={k} type="button" className={`boton ${filtro === k ? '' : 'secundario'}`}
+                  aria-pressed={filtro === k} onClick={() => setFiltro(k)}>{t}</button>))}
+            </div>
+            <div className="tabla-larga" style={{ maxHeight: 420, overflowY: 'auto' }}>
+              <table>
+                <thead><tr><th>Fila</th><th>Cédula</th><th>Nombre</th><th>Resultado</th><th>Detalle</th></tr></thead>
+                <tbody>{visibles.map((f) => (
+                  <tr key={`${f.fila}-${f.cedula}`}>
+                    <td>{f.fila}</td><td>{f.cedula || '—'}</td><td>{f.nombre || '—'}</td>
+                    <td><span className={`chip ${ACCIONES[f.accion][1]}`}>{ACCIONES[f.accion][0]}</span></td>
+                    <td style={{ fontSize: 13 }}>
+                      {f.motivos.map((m, i) => (
+                        <div key={`m${i}`} style={{ color: 'var(--rojo)' }}>
+                          {CAMPOS[m.columna] || m.columna}{m.valor ? ` «${m.valor}»` : ''}: {m.motivo}</div>))}
+                      {f.accion !== 'alta' && f.cambios.map((c) => (
+                        <div key={c.campo}>{CAMPOS[c.campo] || c.campo}: {valor(c.antes)} → <strong>{valor(c.despues)}</strong>
+                          {c.nombre_evaluador && ` (${c.nombre_evaluador}, cédula ${c.cedula_evaluador})`}</div>))}
+                      {f.accion === 'alta' && <div>{f.cambios.map((c) => `${CAMPOS[c.campo] || c.campo}: ${valor(c.despues)}` +
+                        (c.nombre_evaluador ? ` (${c.nombre_evaluador}, cédula ${c.cedula_evaluador})` : '')).join(' · ')}</div>}
+                      {f.avisos.map((a, i) => <div key={`a${i}`} style={{ color: 'var(--ambar)' }}>⚠ {a}</div>)}
+                    </td>
+                  </tr>))}
+                </tbody>
+              </table>
+              {!visibles.length && <p style={{ padding: 12, color: 'var(--gris)' }}>Ninguna fila con este filtro.</p>}
+            </div>
+            <div className="fila-form" style={{ alignItems: 'center', marginTop: 10 }}>
+              <button type="button" className="boton" disabled={!aplicables} onClick={confirmar}>
+                {ocupado ? 'Aplicando…' : `Confirmar carga (${aplicables} cambios)`}</button>
+              {s.rechazados > 0 && <span style={{ fontSize: 13, color: 'var(--gris)' }}>
+                Las {s.rechazados} filas rechazadas no se cargan: corrígelas y vuelve a cargar el archivo.</span>}
+            </div>
+          </>
+        )}
+      </fieldset>
+      {/* Junto al botón, no arriba de la página (bug del catálogo, 2026-10-29). */}
+      <AvisoCarga aviso={aviso} />
+      {repetir && <button type="button" className="boton" style={{ marginTop: 6 }} disabled={ocupado}
+        onClick={() => verPrevia()}>Repetir vista previa</button>}
+    </div>
+  );
+}
+
+function AvisoCarga({ aviso }) {
+  if (!aviso) return null;
+  return <div className={`aviso ${aviso.tipo}`} role="alert" style={{ marginTop: 8 }}>{aviso.texto}</div>;
+}
+
+// ============================================================================
+// Colaboradores (RB-13): la base maestra. Se consulta en la tabla y se carga
+// o actualiza con un CSV (tarjeta de arriba, CargaCsv).
 // GET /colaboradores soporta ?area= ?formato= ?rol= (servidor); nivel y
 // búsqueda por nombre se aplican en cliente sobre ese resultado, ya que la
 // carga inicial sin filtrar también sirve para derivar las opciones.
@@ -14,10 +168,9 @@ export default function Colaboradores() {
   const [busqueda, setBusqueda] = useState('');
   const [cargando, setCargando] = useState(true);
 
-  useEffect(() => {
-    api('/colaboradores?limit=300').then((d) => { setTodos(d); setFilas(d); })
-      .finally(() => setCargando(false));
-  }, []);
+  const recargar = () => api('/colaboradores?limit=300').then((d) => { setTodos(d); setFilas(d); })
+    .finally(() => setCargando(false));
+  useEffect(() => { recargar(); }, []);
 
   const areas = [...new Set(todos.map((c) => c.area).filter(Boolean))].sort();
   const formatos = [...new Set(todos.map((c) => c.formato_codigo).filter(Boolean))].sort();
@@ -40,6 +193,7 @@ export default function Colaboradores() {
   return (
     <>
       <h1>Colaboradores</h1>
+      <CargaCsv onCargado={() => { setFiltros({ area: '', formato: '', rol: '', nivel: '' }); recargar(); }} />
       <div className="tarjeta" style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
         <div style={{ flex: 1 }}>
           <strong>{visibles.length}</strong> colaboradores {hayFiltro ? 'con estos filtros' : 'en la base maestra'}

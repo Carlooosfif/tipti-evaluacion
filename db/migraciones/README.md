@@ -37,3 +37,4 @@ Después, reiniciar el backend si el código nuevo depende del cambio:
 | `2026-10-28-outbox-destinatario.sql` | Outbox: cédula del destinatario, contexto, estado `cancelado` con motivo (H3 de la revisión 2026-10-21). Cancela las pendientes de «evaluación lista» y las sin cuenta. **Aplicar con el backend detenido.** |
 | `2026-10-29-catalogo-competencias.sql` | Catálogo de competencias: nombre único por formato (sin distinguir mayúsculas ni espacios) y nombres e ítems no vacíos. **Falla, sin cambiar nada,** si ya hay duplicados o vacíos, y dice cuáles. |
 | `2026-10-29-dias-activacion-periodo.sql` | `config_empresa.dias_activacion_periodo` (30 por defecto, 0 a 366): hasta cuántos días después de su inicio se puede activar un período. No toca los períodos existentes. |
+| `2026-10-29-origen-csv.sql` | Valor `'csv'` al final de `origen_colaborador` (altas de la carga CSV, a las que no alcanzan las bajas implícitas de la sincronización). No reetiqueta filas. |

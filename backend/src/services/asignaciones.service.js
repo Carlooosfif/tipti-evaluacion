@@ -103,21 +103,15 @@ async function aplicarEvaluador(client, { cedula, correoEvaluadorNuevo, usuario,
     throw new AppError(400, 'Un colaborador no puede ser su propio evaluador');
   }
 
-  // Cédula del evaluador ANTERIOR: es lo que compara propagarReasignacion para
-  // decidir si hubo cambio real de persona.
-  const { rows: prev } = actual.correo_evaluador
-    ? await client.query(`SELECT cedula FROM colaboradores WHERE lower(correo)=lower($1)`,
-        [actual.correo_evaluador])
-    : { rows: [] };
-  const cedulaAnterior = prev[0]?.cedula || null;
-
   await client.query(
     `UPDATE colaboradores SET correo_evaluador=$2, jefe_reporte=$3 WHERE cedula=$1`,
     [cedula, evaluador.correo, evaluador.nombre_completo]);
 
+  // El evaluador anterior de cada evaluación lo toma propagarReasignacion de
+  // la propia evaluación: deducirlo de actual.correo_evaluador fallaba cuando
+  // ese correo ya no era de nadie (ver evaluaciones.repo.js).
   const afectadas = await evaluacionesRepo.propagarReasignacion(client, {
-    cedula, cedulaAnterior, cedulaNueva: evaluador.cedula,
-    correoAnterior: actual.correo_evaluador, correoNuevo: evaluador.correo,
+    cedula, cedulaNueva: evaluador.cedula, correoNuevo: evaluador.correo,
     jefeNuevo: evaluador.nombre_completo, usuario,
     motivo: motivo || 'Asignación manual del administrador' });
 

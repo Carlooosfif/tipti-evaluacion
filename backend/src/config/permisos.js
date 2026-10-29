@@ -77,6 +77,10 @@ const PERMISOS = {
     roles: [ADMIN],
     descripcion: 'Consultar la base maestra de colaboradores',
   },
+  'colaboradores.cargar': {
+    roles: [ADMIN],
+    descripcion: 'Cargar la base de colaboradores desde un CSV (vista previa y confirmación)',
+  },
   'asignaciones.gestionar': {
     roles: [ADMIN],
     descripcion: 'Asignar formato y evaluador a cada colaborador',
@@ -125,7 +129,7 @@ const PERMISOS = {
   },
   'datosMuestra.generar': {
     roles: [ADMIN],
-    descripcion: 'Cargar los datos de muestra',
+    descripcion: 'Cargar los datos de muestra (solo fuera de producción)',
   },
   'reportes.exportar': {
     roles: [ADMIN],

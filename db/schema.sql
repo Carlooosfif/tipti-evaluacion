@@ -45,10 +45,18 @@ CREATE TYPE etiqueta_tendencia AS ENUM ('mejora_sostenida', 'estable', 'declive'
 CREATE TYPE nivel_atencion     AS ENUM ('atencion_prioritaria', 'monitoreo', 'sin_alerta');
 CREATE TYPE tipo_intervencion  AS ENUM ('curso', 'mentoria', 'lectura', 'asignacion');
 CREATE TYPE sentido_objetivo   AS ENUM ('directa', 'indirecta');
--- Distingue usuarios creados a mano por el administrador (gestión de
--- usuarios) de los que llegan por la sincronización con la base maestra
--- corporativa (RF-03). Los 'manual' nunca son tocados por la sincronización.
-CREATE TYPE origen_colaborador AS ENUM ('manual', 'sincronizado');
+-- De dónde vino cada fila de colaboradores:
+--   'manual'       creada a mano en la gestión de usuarios. Ni la
+--                  sincronización ni la carga CSV la tocan.
+--   'sincronizado' llegó de la base maestra corporativa (RF-03). Es la ÚNICA
+--                  que las bajas implícitas de la sincronización alcanzan.
+--   'csv'          la cargó el administrador desde un CSV. Su ausencia en la
+--                  fuente no la da de baja; si la fuente la trae, pasa a
+--                  'sincronizado' (desde entonces la fuente manda).
+-- 'csv' va AL FINAL: es el orden en que ALTER TYPE ... ADD VALUE la deja en
+-- una base migrada (db/migraciones/2026-10-29-origen-csv.sql), y el orden de
+-- un enum es parte de su definición (ORDER BY, comparaciones).
+CREATE TYPE origen_colaborador AS ENUM ('manual', 'sincronizado', 'csv');
 
 -- ============================================================================
 -- 1. CONFIGURACIÓN METADATA-DRIVEN (editable por el administrador)
