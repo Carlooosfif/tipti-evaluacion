@@ -73,6 +73,10 @@ services:
       # «Generar datos de muestra» salió de la interfaz: solo existe en esta
       # pila, que lo usa para poblar la base desechable (292 colaboradores).
       DATOS_MUESTRA_HABILITADOS: "1"
+      # Y deterministas: los mismos datos en cada corrida (sin la semilla, el
+      # azar a veces chocaba con la fuente simulada y la sincronización fallaba
+      # de forma intermitente). Ver datosMuestra.service.js.
+      DATOS_MUESTRA_SEMILLA: "20261030"
     volumes:
       - ./db/fuente:/fuente:ro
     ports:

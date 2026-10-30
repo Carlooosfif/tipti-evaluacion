@@ -2025,3 +2025,25 @@ El único acceso real era Google. En desarrollo se entraba con un login simulado
 ### Verificación final de la tarea
 - `npm test` 1309/1309; `npm run test:rbac` 543/543; `npm run build` correcto.
 - **Cambia `db/schema.sql`** (tabla `codigos_acceso`) y hay una migración nueva. Las bases existentes necesitan `2026-10-29-codigos-acceso.sql`; la de desarrollo se reconstruye con `-v`, pendiente de aprobación.
+
+## 2026-10-30 — Generador de muestra determinista en la pila e2e
+
+### Problema
+La comprobación de la sincronización de la e2e fallaba de forma intermitente: en 2 de 5 corridas. El generador de muestra (292 colaboradores aleatorios) a veces producía un evaluador que chocaba con uno de la fuente simulada (inactivo, o con el correo de otra persona), y la sincronización rechazaba en cascada a sus evaluados.
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Semilla | `DATOS_MUESTRA_SEMILLA` (entero). Con ella, todo el azar del generador sale de `mulberry32`, que se reinicia en cada `generar()`; sin ella, sigue siendo `Math.random` | Mismos datos en cada corrida |
+| Dónde | Solo `docker-compose.e2e.yml` (`20261030`). El generador ya solo existe en esa pila (`DATOS_MUESTRA_HABILITADOS`) | No cambia nada fuera de la e2e |
+
+### Alternativas descartadas
+- **Filtrar los choques en la prueba:** ocultaría el caso en vez de fijarlo.
+
+### Contrapartidas
+- La e2e ya no explora datos distintos en cada corrida. Para explorar otros, basta con cambiar la semilla.
+
+### Verificación
+- **`npm test`: 1311/1311 en 40 suites.** Nuevo `datosMuestra.semilla.test.js`: con la misma semilla, la misma lista de 292 correos dos veces; con otra semilla, otra lista; sin semilla, `Math.random`.
+- **`npm run test:rbac` tres veces seguidas: 543/543, 543/543 y 543/543.**
+- Sin cambios de esquema ni de seed.

@@ -167,15 +167,36 @@ const OBJETIVOS_INDIRECTOS = [
 ];
 const TRAYECTORIAS = ['mejora_sostenida', 'estable', 'declive', 'volatil'];
 
+// Fuente de azar. Por defecto Math.random. Con DATOS_MUESTRA_SEMILLA (solo la
+// pila de la e2e, docker-compose.e2e.yml) es un generador determinista: los
+// mismos 292 colaboradores y las mismas evaluaciones en cada corrida. Con datos
+// aleatorios, a veces un evaluador generado chocaba con uno de la fuente
+// simulada y la sincronización de la e2e rechazaba en cascada a sus evaluados
+// (fallo intermitente, bitácora 2026-10-30). Se reinicia en cada generar().
+// mulberry32: pequeño y suficiente para datos de prueba, no criptográfico.
+function generadorDeterminista(semilla) {
+  let a = semilla >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const SEMILLA = Number.parseInt(process.env.DATOS_MUESTRA_SEMILLA || '', 10);
+let azar = Math.random;
+const reiniciarAzar = () => { azar = Number.isInteger(SEMILLA) ? generadorDeterminista(SEMILLA) : Math.random; };
+
 const clamp = (v, lo = 1, hi = 5) => Math.max(lo, Math.min(hi, v));
-const uniform = (a, b) => a + Math.random() * (b - a);
-const elegir = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const uniform = (a, b) => a + azar() * (b - a);
+const elegir = (arr) => arr[Math.floor(azar() * arr.length)];
 
 // Box-Muller: mismo tipo de ruido gaussiano que random.gauss() en el viejo seed.
 function gauss(mu = 0, sigma = 1) {
   let u = 0, v = 0;
-  while (u === 0) u = Math.random();
-  while (v === 0) v = Math.random();
+  while (u === 0) u = azar();
+  while (v === 0) v = azar();
   return mu + sigma * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 }
 
@@ -184,14 +205,14 @@ function muestra(arr, n) {
   const copia = [...arr];
   const out = [];
   for (let i = 0; i < n && copia.length; i += 1) {
-    out.push(copia.splice(Math.floor(Math.random() * copia.length), 1)[0]);
+    out.push(copia.splice(Math.floor(azar() * copia.length), 1)[0]);
   }
   return out;
 }
 
 function barajar(arr) {
   for (let i = arr.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(azar() * (i + 1));
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return arr;
@@ -228,14 +249,14 @@ function generarColaboradoresTipti() {
     for (let i = 0; i < cantidad; i += 1) {
       const [nombre, correo] = nuevoNombre();
       const nivel = elegir(niveles);
-      ced += 3 + Math.floor(Math.random() * 7); // randint(3,9)
+      ced += 3 + Math.floor(azar() * 7); // randint(3,9)
       colaboradores.push({
         cedula: String(ced), nombre, correo,
         cargo: elegir(CARGOS[nivel]), area: bolsaAreas.pop(),
         nivel, formato,
         region: elegir(['Sierra', 'Sierra', 'Costa']),
         ciudad: elegir(['Quito', 'Quito', 'Guayaquil', 'Cuenca']),
-        fechaIngreso: new Date(Date.UTC(2019, 0, 1) + Math.floor(Math.random() * 2300) * 86400000),
+        fechaIngreso: new Date(Date.UTC(2019, 0, 1) + Math.floor(azar() * 2300) * 86400000),
         rol: null, // colaborador evaluado por defecto: NO es un usuario
       });
     }
@@ -281,7 +302,7 @@ function serieObjetivo(base, trayectoria, n) {
     if (trayectoria === 'mejora_sostenida') valor = base + i * uniform(0.20, 0.35) + gauss(0, 0.06);
     else if (trayectoria === 'declive') valor = base - i * uniform(0.22, 0.38) + gauss(0, 0.06);
     else if (trayectoria === 'volatil') {
-      valor = base + (Math.random() < 0.5 ? -1 : 1) * uniform(0.45, 0.95) * (i % 2 === 0 ? 1 : -1) + gauss(0, 0.15);
+      valor = base + (azar() < 0.5 ? -1 : 1) * uniform(0.45, 0.95) * (i % 2 === 0 ? 1 : -1) + gauss(0, 0.15);
     } else valor = base + gauss(0, 0.10); // estable
     serie.push(Math.round(clamp(valor) * 100) / 100);
   }
@@ -619,6 +640,7 @@ module.exports = {
                OBJETIVOS_DIRECTOS, OBJETIVOS_INDIRECTOS },
 
   generar: async (usuario) => {
+    reiniciarAzar();
     const carga = await cargarConfiguracionTipti(usuario);
     const evals = await generarEvaluaciones(usuario);
 
