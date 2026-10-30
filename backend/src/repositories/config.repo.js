@@ -1,7 +1,9 @@
 // ============================================================================
 // repositories/config.repo.js — Configuración metadata-driven de formatos
 // ============================================================================
+const validacion = require('../utils/evaluacionValidacion.util');
 const db = require('../config/db');
+const { AppError } = require('../middleware/error');
 
 // Escala de conversión 0..5 -> % de pago variable (SOLO REFERENCIAL, ver
 // escalas_cumplimiento): mismo valor por defecto para cualquier formato
@@ -138,6 +140,7 @@ module.exports = {
   // las FK, y desactivar es reversible). Reutiliza el mismo patrón que
   // colaboradores.repo.js::cambiarEstado.
   cambiarEstadoFormato: async (codigo, activo, usuario) => {
+    validacion.booleano(activo);
     const { rows } = await db.query(
       `UPDATE formatos SET activo = $2 WHERE codigo = $1 RETURNING *`, [codigo, activo]);
     if (!rows.length) return null;
@@ -162,6 +165,8 @@ module.exports = {
   // valida que cada número de período sume 100 entre sus secciones aplicadas.
   // `matriz`: [{ numero_periodo, seccion, aplica, peso }, ...]
   reemplazarPonderaciones: async (codigo, matriz, usuario) => {
+    if (!Array.isArray(matriz)) throw new AppError(400, 'Matriz inválida');
+    for (const m of matriz) validacion.booleano(m?.aplica);
     return db.tx(async (client) => {
       const { rows } = await client.query(
         'SELECT id FROM formatos WHERE codigo = $1', [codigo]);
@@ -175,7 +180,7 @@ module.exports = {
           `INSERT INTO formato_periodo_secciones
              (formato_id, numero_periodo, seccion, aplica, peso, modificado_por)
            VALUES ($1,$2,$3,$4,$5,$6)`,
-          [formatoId, m.numero_periodo, m.seccion, !!m.aplica, m.peso || 0, usuario]);
+          [formatoId, m.numero_periodo, m.seccion, validacion.booleano(m.aplica), m.peso || 0, usuario]);
       }
       await client.query(
         `INSERT INTO bitacora (usuario, accion, detalle)

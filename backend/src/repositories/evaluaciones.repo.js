@@ -23,7 +23,7 @@ const CAMPOS = `
   -- la empresa — el mismo error ya corregido en reportes.service.js, pero del
   -- lado del cliente. Es el patrón snapshot: describir el pasado se hace con el
   -- snapshot, no con la configuración de hoy.
-  p.frecuencia`;
+  p.frecuencia, p.estado AS periodo_estado`;
 
 // periodo_id es NOT NULL con FK, así que este JOIN siempre resuelve.
 const DESDE = `FROM evaluaciones e JOIN config_periodo p ON p.id = e.periodo_id`;
@@ -118,6 +118,8 @@ module.exports = {
   // por evaluación: solo cambian las que no tienen ya al nuevo evaluador.
   propagarReasignacion: async (client, { cedula, cedulaNueva, correoNuevo, jefeNuevo, usuario, motivo }) => {
     if (!cedulaNueva) return [];
+    // Revalidar el estado tras esperar un cierre; la CTE sola conserva su snapshot.
+    await client.query("SELECT id FROM public.config_periodo WHERE estado='activo' FOR SHARE");
     const { rows: afectadas } = await client.query(
       `WITH previas AS (
          SELECT e.id, e.correo_evaluador_actual AS correo_anterior, e.cedula_evaluador_actual AS cedula_anterior

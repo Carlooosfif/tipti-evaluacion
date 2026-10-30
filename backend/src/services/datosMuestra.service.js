@@ -29,6 +29,7 @@ const { AppError } = require('../middleware/error');
 const configRepo = require('../repositories/config.repo');
 const empresaRepo = require('../repositories/empresa.repo');
 const motor = require('./motor.service');
+const validacion = require('../utils/evaluacionValidacion.util');
 const { periodosPorAnio, configDesdeSecciones } = require('../utils/periodo.util');
 
 // ----------------------------------------------------------------------------
@@ -470,6 +471,21 @@ async function generarEvaluaciones(usuario) {
   const catalogoPorFormato = {};
   for (const f of formatos) catalogoPorFormato[f.codigo] = await configRepo.catalogoCompetencias(f.codigo);
 
+  // Comprobar todos los formatos usados antes de escribir el primer período.
+  const formatosUsados = [...new Set(colaboradores.map(c => c.formato_codigo))];
+  const validarFormato = (codigo, numero, secciones) => {
+    const configuracion = configDesdeSecciones(secciones);
+    const pesos = [configuracion.objetivos, configuracion.competencias];
+    if (!formatos.some(f => f.codigo === codigo) || pesos.some(peso => !Number.isFinite(peso) || peso < 0 || peso > 100) || pesos.reduce((a,b) => a+b,0) !== 100 ||
+        (configuracion.competencias > 0 && !catalogoPorFormato[codigo]?.length)) {
+      throw new AppError(422, 'Configuración inválida del formato ' + codigo + ' para el período ' + numero + ': revisa ponderaciones y catálogo de competencias');
+    }
+    return configuracion;
+  };
+  for (const numero of new Set(candidatos.map(p => p.numero_periodo))) {
+    for (const codigo of formatosUsados) validarFormato(codigo, numero, await configRepo.seccionesVigentes(codigo, numero));
+  }
+
   // Trayectoria y base persisten por colaborador durante toda la corrida,
   // para que la SERIE de N períodos muestre una tendencia real (RF-08:
   // el modelo Random Forest necesita señal, no ruido puro).
@@ -493,6 +509,13 @@ async function generarEvaluaciones(usuario) {
     if (yaExiste.length) continue;
 
     await db.tx(async (client) => {
+      const configPorFormato = {};
+      for (const f of formatos.filter(f => formatosUsados.includes(f.codigo))) {
+        const secciones = await configRepo.seccionesVigentes(f.codigo, numero_periodo, client);
+        configPorFormato[f.codigo] = validarFormato(f.codigo, numero_periodo, secciones);
+      }
+
+
       const anchoMes = 12 / totalPeriodos;
       const fIni = new Date(Date.UTC(anio, (numero_periodo - 1) * anchoMes, 1));
       const fFin = new Date(fIni);
@@ -510,12 +533,6 @@ async function generarEvaluaciones(usuario) {
       const periodoId = pRows[0].id;
       periodosCreados += 1;
 
-      const configPorFormato = {};
-      for (const f of formatos) {
-        const secciones = await configRepo.seccionesVigentes(f.codigo, numero_periodo, client);
-        configPorFormato[f.codigo] = configDesdeSecciones(secciones);
-      }
-
       for (const c of colaboradores) {
         const cfg = configPorFormato[c.formato_codigo];
         if (!cfg) continue; // formato sin matriz configurada para este período
@@ -524,9 +541,10 @@ async function generarEvaluaciones(usuario) {
         const objTarget = clamp(target + gauss(0, 0.18));
 
         const nObj = elegir([2, 2, 3]);
-        const pond = Math.round((100 / nObj) * 100) / 100;
+        const pesoBase = Math.floor(10000 / nObj);
         const objetivosKpi = [];
         for (const [cat, sentido] of elegirObjetivosKpi(nObj)) {
+          const pond = (objetivosKpi.length === nObj - 1 ? 10000 - pesoBase * (nObj - 1) : pesoBase) / 100;
           const [nombre, palanca, unidad, base] = cat;
           const [minima, meta, supera] = generarMetas(base, sentido);
           const puntDeseado = Math.round(clamp(Math.round(objTarget + gauss(0, 0.6)), 0, 5));
@@ -536,7 +554,7 @@ async function generarEvaluaciones(usuario) {
           const puntaje = motor.puntajeDesdeResultado({
             resultado_alcanzado: resultado, cumplimiento_minimo: minima,
             cumplimiento_meta: meta, cumplimiento_supera: supera, sentido });
-          const puntajePonderado = motor.round2((puntaje * pond) / 100);
+          const puntajePonderado = validacion.decimal((puntaje * pond) / 100, 4);
           objetivosKpi.push({
             objetivo: nombre, palanca, unidad, sentido,
             cumplimiento_minimo: minima, cumplimiento_meta: meta, cumplimiento_supera: supera,
@@ -550,9 +568,9 @@ async function generarEvaluaciones(usuario) {
         const catalogo = catalogoPorFormato[c.formato_codigo] || [];
         if (pComp > 0 && catalogo.length) {
           const sCompTarget = clamp(target + gauss(0, 0.22));
-          const porCompetencia = {};
+          const porCompetencia = Object.create(null);
           for (const item of catalogo) (porCompetencia[item.competencia] = porCompetencia[item.competencia] || []).push(item);
-          itemsPorCompetencia = {};
+          itemsPorCompetencia = Object.create(null);
           const medias = [];
           for (const [competencia, items] of Object.entries(porCompetencia)) {
             const puntajes = items.map(() => clamp(Math.round((sCompTarget + gauss(0, 0.5)) * 2) / 2));
@@ -562,7 +580,8 @@ async function generarEvaluaciones(usuario) {
           sComp = motor.round2(medias.reduce((a, b) => a + b, 0) / medias.length);
         }
 
-        const final = motor.round2(((sObj || 0) * pObj + (sComp || 0) * pComp) / 100);
+        const calculados = motor.calcular({ usa_objetivos: pObj > 0, usa_competencias: pComp > 0, peso_objetivos: pObj, peso_competencias: pComp }, { objetivos: objetivosKpi, competencias: Object.values(itemsPorCompetencia || {}).flat() });
+        const final = calculados.puntaje_final;
         const fCierre = new Date(fIni);
         fCierre.setUTCDate(fCierre.getUTCDate() + Math.floor(uniform(20, 75)));
 

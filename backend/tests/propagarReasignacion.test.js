@@ -39,7 +39,8 @@ test('solo toca las del período ACTIVO que no tienen ya al nuevo evaluador, y l
   const c = cliente([]);
   await repo.propagarReasignacion(c, { cedula: '1000000010', cedulaNueva: '1000000002',
     correoNuevo: 'n@tipti.market', jefeNuevo: 'J', usuario: 'a', motivo: 'm' });
-  const sql = c.ejecutado[0].sql;
+  expect(c.ejecutado[0].sql).toMatch(/config_periodo.*FOR SHARE/);
+  const sql = c.ejecutado.find(e => /WITH previas/.test(e.sql)).sql;
   expect(sql).toMatch(/p\.estado = 'activo'/);
   expect(sql).toMatch(/cedula_evaluador_actual IS DISTINCT FROM \$4/);
   expect(sql).toMatch(/FOR UPDATE OF e/);

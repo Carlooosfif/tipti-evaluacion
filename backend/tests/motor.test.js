@@ -112,3 +112,9 @@ describe('calcular (puntaje final con pesos snapshot)', () => {
     expect(r.puntaje_final).toBe(4);
   });
 });
+// R3: los subtotales visibles son la base del resultado firmado.
+test('R3: subtotales 1,15 y 2,54 con pesos 80/20 producen 1,43', () => {
+ const objetivos = [30.61,22.57,46.82].map((peso_objetivo,i)=>({peso_objetivo,puntaje:[0,3,1][i]}));
+ const competencias = [{competencia:'A',puntaje:2.5},{competencia:'B',puntaje:2},...[3,3.1,3.2,3.2].map(puntaje=>({competencia:'C',puntaje}))];
+ expect(motor.calcular({usa_objetivos:true,usa_competencias:true,peso_objetivos:80,peso_competencias:20},{objetivos,competencias})).toEqual({puntaje_objetivos:1.15,puntaje_competencias:2.54,puntaje_final:1.43});
+});

@@ -1,3 +1,4 @@
+const validacion = require('../utils/evaluacionValidacion.util');
 const svc = require('../services/periodos.service');
 module.exports = {
   listar: async (req, res, next) => {
@@ -14,7 +15,7 @@ module.exports = {
   cerrar: async (req, res, next) => {
     try {
       res.json(await svc.cerrar(parseInt(req.params.id, 10), req.user.correo,
-        { confirmar: !!req.body?.confirmar }));
+        { confirmar: req.body?.confirmar }));
     }
     catch (e) { next(e); }
   },

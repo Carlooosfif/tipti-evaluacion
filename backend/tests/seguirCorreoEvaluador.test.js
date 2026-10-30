@@ -38,6 +38,7 @@ function base({ cuenta }) {
   const por = (c) => s.colaboradores.find((x) => x.cedula === c);
   s.client = {
     query: jest.fn(async (sql, p = []) => {
+      if (/SELECT id FROM public.config_periodo.*FOR SHARE/.test(sql)) return { rows: [] };
       if (/SELECT cedula, correo, nombre_completo, rol, activo_app FROM colaboradores WHERE cedula/.test(sql)) {
         return { rows: [por(p[0])].filter(Boolean).map((x) => ({ ...x })) };
       }

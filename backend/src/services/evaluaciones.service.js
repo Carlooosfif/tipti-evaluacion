@@ -29,14 +29,32 @@ const { etiquetaDesdeSnapshot } = require('../utils/periodo.util');
 const { PERMISO_POR_TIPO, plantillas } = require('../utils/notificaciones.util');
 const { APP_URL_PUBLICA } = require('../config/env');
 
+const validacion = require('../utils/evaluacionValidacion.util');
+async function transaccion(trabajo) {
+  try { return await db.tx(trabajo); }
+  catch (error) {
+    if (['40P01', '55P03'].includes(error.code)) throw new AppError(409, 'Hay otra operación en curso; intenta de nuevo');
+    throw error;
+  }
+}
 const EDITABLES = ['en_progreso', 'reabierta'];
 
 // Una evaluación fue cerrada como resultado oficial si lleva el sello.
 const estaCerrada = (ev) => ev.cerrada_en !== null && ev.cerrada_en !== undefined;
 
-async function cargarEvaluacion(client, id, forUpdate = false) {
+async function cargarEvaluacion(client, id, paraActualizar = false, bloquearColaboradores = false) {
+  if (paraActualizar) {
+    const { rows: vinculo } = await client.query('SELECT periodo_id FROM evaluaciones WHERE id=$1', [id]);
+    if (!vinculo.length) throw new AppError(404, 'Evaluación no encontrada');
+    const { rows: periodos } = await client.query('SELECT estado FROM config_periodo WHERE id=$1 FOR SHARE', [vinculo[0].periodo_id]);
+    // La outbox referencia colaboradores: tomar su bloqueo antes de la evaluación.
+    if (bloquearColaboradores) await client.query('LOCK TABLE public.colaboradores IN ROW SHARE MODE');
+    const { rows: bloqueadas } = await client.query('SELECT * FROM evaluaciones WHERE id=$1 FOR UPDATE', [id]);
+    if (!bloqueadas.length || bloqueadas[0].periodo_id !== vinculo[0].periodo_id) throw new AppError(409, 'La evaluación cambió de período');
+    return { ...bloqueadas[0], periodo_estado: periodos[0]?.estado };
+  }
   const { rows } = await client.query(
-    `SELECT * FROM evaluaciones WHERE id = $1 ${forUpdate ? 'FOR UPDATE' : ''}`, [id]);
+    `SELECT * FROM evaluaciones WHERE id = $1 ${paraActualizar ? 'FOR UPDATE' : ''}`, [id]);
   if (!rows.length) throw new AppError(404, 'Evaluación no encontrada');
   return rows[0];
 }
@@ -62,6 +80,13 @@ async function leerDetalles(client, id) {
 
 async function recalcularYPersistir(client, ev, usuario) {
   const detalles = await leerDetalles(client, ev.id);
+  for (const original of detalles.objetivos) {
+    const o = validacion.objetivo(original, true, original.orden);
+    Object.assign(original, o, { puntaje: motor.puntajeDesdeResultado(o) });
+    original.puntaje_ponderado = original.puntaje === null ? null : validacion.decimal(original.puntaje * o.peso_objetivo / 100, 4);
+    await client.query('UPDATE detalle_objetivos SET puntaje=$2, puntaje_ponderado=$3 WHERE evaluacion_id=$1 AND orden=$4', [ev.id, original.puntaje, original.puntaje_ponderado, original.orden]);
+  }
+  validacion.pesos(detalles.objetivos);
   const p = motor.calcular(ev, detalles);
   await client.query(
     `UPDATE evaluaciones
@@ -150,9 +175,11 @@ module.exports = {
   //   { observaciones?, objetivos?: [...reemplazo completo...],
   //     competencias?: [{competencia, orden_item, puntaje, comentario}] }
   guardarParcial: async (id, payload, user) => {
-    return db.tx(async (client) => {
+    payload = validacion.validarParcial(payload);
+    return transaccion(async (client) => {
       const ev = await cargarEvaluacion(client, id, true);
       exigirAutoridad(user, ev);
+      if (!estaCerrada(ev) && ev.periodo_estado === 'cerrado') throw new AppError(409, 'El período está cerrado; pide al administrador que lo reabra para completar esta evaluación');
       if (!EDITABLES.includes(ev.estado)) {
         throw new AppError(409,
           `La evaluación está en estado '${ev.estado}' y no admite edición`);
@@ -176,7 +203,7 @@ module.exports = {
             cumplimiento_supera: o.cumplimiento_supera ?? null,
             sentido: o.sentido || 'directa',
           });
-          const puntajePonderado = puntaje !== null ? motor.round2(puntaje * peso / 100) : null;
+          const puntajePonderado = puntaje !== null ? validacion.decimal(puntaje * peso / 100, 4) : null;
           await client.query(
             `INSERT INTO detalle_objetivos
                (evaluacion_id, orden, objetivo, palanca, cumplimiento_minimo,
@@ -230,21 +257,25 @@ module.exports = {
 
   // Cierre RF-02: valida completitud, congela y notifica al administrador
   marcarLista: async (id, user) => {
-    return db.tx(async (client) => {
-      const ev = await cargarEvaluacion(client, id, true);
+    return transaccion(async (client) => {
+      const ev = await cargarEvaluacion(client, id, true, true);
       exigirAutoridad(user, ev);
+      if (!estaCerrada(ev) && ev.periodo_estado === 'cerrado') throw new AppError(409, 'El período está cerrado; pide al administrador que lo reabra para completar esta evaluación');
       if (!EDITABLES.includes(ev.estado)) {
         throw new AppError(409, `La evaluación ya está en estado '${ev.estado}'`);
       }
 
       const d = await leerDetalles(client, ev.id);
       const faltantes = [];
+      d.objetivos = d.objetivos.map((o, i) => validacion.objetivo(o, true, i + 1));
+      for (const c of d.competencias) { validacion.numero(c.puntaje, { almacenado: true, decimales: 1, min: 1, max: 5 }); validacion.texto(c.comentario, 2000); }
+      validacion.texto(ev.observaciones, 5000);
       if (ev.usa_objetivos) {
         if (!d.objetivos.length) faltantes.push('sin objetivos registrados');
-        if (d.objetivos.some((o) => o.puntaje === null))
+        if (d.objetivos.some((o) => ['cumplimiento_minimo', 'cumplimiento_meta', 'cumplimiento_supera', 'resultado_alcanzado'].some(k => o[k] === null)))
           faltantes.push('objetivos sin resultado alcanzado (o con metas incompletas)');
         const sumaPeso = d.objetivos.reduce((a, o) => a + Number(o.peso_objetivo), 0);
-        if (d.objetivos.length && Math.abs(sumaPeso - 100) > 0.5)
+        if (d.objetivos.length && !validacion.pesos(d.objetivos, true))
           faltantes.push(`el peso de los objetivos suma ${sumaPeso}% (debe sumar 100%)`);
       }
       if (ev.usa_competencias && (!d.competencias.length || d.competencias.some((c) => c.puntaje === null)))
@@ -279,10 +310,12 @@ module.exports = {
     if (!puede(user, 'evaluaciones.reabrir')) {
       throw new AppError(403, 'Solo el administrador puede reabrir evaluaciones');
     }
-    if (!motivo || !motivo.trim()) {
+    if (typeof motivo !== 'string' || !motivo.trim()) throw new AppError(400, 'El motivo de reapertura es obligatorio');
+    motivo = validacion.texto(motivo, 1000, true);
+    if (!motivo) {
       throw new AppError(400, 'El motivo de reapertura es obligatorio');
     }
-    return db.tx(async (client) => {
+    return transaccion(async (client) => {
       const ev = await cargarEvaluacion(client, id, true);
       if (ev.estado !== 'lista') {
         throw new AppError(409, 'Solo se reabren evaluaciones en estado lista');

@@ -1,3 +1,5 @@
+import { formatoPonderado } from '../formatoPonderado.js';
+import { objetivo, pesos, decimal, texto } from '../evaluacionValidacion.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { api, sesion } from '../api.js';
@@ -20,6 +22,13 @@ export default function FormularioEvaluacion() {
   const [tab, setTab] = useState('objetivos');
   const [estadoGuardado, setEstadoGuardado] = useState('sincronizado');
   const [faltantes, setFaltantes] = useState(null);
+  const [errorValidacion, setErrorValidacion] = useState(null);
+  const [nuevoObjetivo, setNuevoObjetivo] = useState(null);
+  const [errorAlta, setErrorAlta] = useState(null);
+  const [mostrarReapertura, setMostrarReapertura] = useState(false);
+  const [motivoReapertura, setMotivoReapertura] = useState('');
+  const [errorReapertura, setErrorReapertura] = useState(null);
+  const [reabriendo, setReabriendo] = useState(false);
   const timer = useRef(null);
 
   const cargar = () => api(`/evaluaciones/${id}`).then((d) => {
@@ -29,10 +38,18 @@ export default function FormularioEvaluacion() {
   useEffect(() => { cargar(); }, [id]);
 
   const editable = ev && ['en_progreso', 'reabierta'].includes(ev.estado)
-    && (u.rol === 'administrador' || u.rol === 'evaluador');
+    && (u.rol === 'administrador' || u.rol === 'evaluador')
+    && (ev.cerrada_en || ev.periodo_estado !== 'cerrado');
 
   // ---- autosave con debounce -------------------------------------------------
   const programarGuardado = (payload) => {
+    clearTimeout(timer.current);
+    try {
+      if (payload.objetivos) { payload.objetivos = payload.objetivos.map((o, i) => objetivo(o, true, i + 1)); pesos(payload.objetivos); }
+      if ('observaciones' in payload) payload.observaciones = texto(payload.observaciones, 5000);
+      if (payload.competencias) payload.competencias = payload.competencias.map(c => ({ ...c, puntaje: c.puntaje === null ? null : Number(c.puntaje), comentario: texto(c.comentario, 2000) }));
+      setErrorValidacion(null);
+    } catch (e) { setErrorValidacion(e.message); setEstadoGuardado('error'); return; }
     setEstadoGuardado('editando');
     clearTimeout(timer.current);
     timer.current = setTimeout(async () => {
@@ -53,6 +70,22 @@ export default function FormularioEvaluacion() {
     });
   };
 
+  const abrirAltaObjetivo = () => {
+    setErrorAlta(null);
+    setNuevoObjetivo({ nombre: '', peso: String(Math.max(0, decimal(100 - sumaPeso, 2))) });
+  };
+
+  const agregarObjetivo = (evento) => {
+    evento.preventDefault();
+    try {
+      const nuevo = objetivo({ objetivo: nuevoObjetivo.nombre, peso_objetivo: Number(nuevoObjetivo.peso), sentido: 'directa' }, false, ev.objetivos.length + 1);
+      pesos([...ev.objetivos.map((o, i) => objetivo(o, true, i + 1)), nuevo]);
+      mutar('objetivos', arr => [...arr, nuevo]);
+      setNuevoObjetivo(null);
+      setErrorAlta(null);
+    } catch (error) { setErrorAlta(error.message); }
+  };
+
   const marcarLista = async () => {
     clearTimeout(timer.current);
     setFaltantes(null);
@@ -62,27 +95,34 @@ export default function FormularioEvaluacion() {
     } catch (e) { setFaltantes(e.data?.detalle || [e.message]); }
   };
 
-  const reabrir = async () => {
-    const motivo = window.prompt('Motivo de la reapertura (obligatorio, queda en bitácora):');
-    if (!motivo) return;
-    await api(`/evaluaciones/${id}/reabrir`, { method: 'POST', body: { motivo } });
-    await cargar();
+  const reabrir = async (evento) => {
+    evento.preventDefault();
+    setErrorReapertura(null);
+    try {
+      const motivo = texto(motivoReapertura, 1000, true);
+      setReabriendo(true);
+      await api(`/evaluaciones/${id}/reabrir`, { method: 'POST', body: { motivo } });
+      setMostrarReapertura(false);
+      setMotivoReapertura('');
+      await cargar();
+    } catch (error) { setErrorReapertura(error.message); }
+    finally { setReabriendo(false); }
   };
 
   const competenciasAgrupadas = useMemo(() => {
-    if (!ev) return {};
+    if (!ev) return Object.create(null);
     return ev.competencias.reduce((acc, c) => {
       (acc[c.competencia] = acc[c.competencia] || []).push(c);
       return acc;
-    }, {});
+    }, Object.create(null));
   }, [ev]);
 
   // Validación en vivo de ponderaciones de objetivos (100%) — puramente
   // informativa: la validación real de completitud la hace el backend.
   const sumaPeso = useMemo(() => ev
-    ? Math.round(ev.objetivos.reduce((a, o) => a + Number(o.peso_objetivo || 0), 0) * 100) / 100
+    ? ev.objetivos.reduce((a, o) => a + (Number.isFinite(Number(o.peso_objetivo)) ? decimal(Number(o.peso_objetivo), 2) * 100 : 0), 0) / 100
     : 0, [ev]);
-  const pesoValido = Math.abs(sumaPeso - 100) < 0.5;
+  const pesoValido = Math.round(sumaPeso * 100) === 10000 && ev.objetivos.every(o => Number.isFinite(Number(o.peso_objetivo)) && decimal(Number(o.peso_objetivo), 2) > 0 && decimal(Number(o.peso_objetivo), 2) <= 100);
 
   if (!ev) return <p>Cargando…</p>;
   const pct = ev.puntaje_final ? (ev.puntaje_final / 5) * 100 : 0;
@@ -95,6 +135,7 @@ export default function FormularioEvaluacion() {
   return (
     <div className="grid-2">
       <div>
+        {!ev.cerrada_en && ev.periodo_estado === 'cerrado' && <p role="status">El período está cerrado; pide al administrador que lo reabra para completar esta evaluación</p>}
         <h1 style={{ marginBottom: 2 }}>{ev.nombre_colaborador}</h1>
         <p style={{ color: 'var(--gris)', marginTop: 0 }}>
           {ev.cargo} · {ev.area} · {ev.formato_codigo} · Período{' '}
@@ -157,7 +198,7 @@ export default function FormularioEvaluacion() {
                     <strong>Objetivo {i + 1}</strong>
                     <div className="objetivo-card-resultado">
                       <span>Puntaje: <strong>{o.puntaje ?? '—'}</strong></span>
-                      <span>Ponderado: <strong>{o.puntaje_ponderado ?? '—'}</strong></span>
+                      <span>Ponderado: <strong>{formatoPonderado(o.puntaje_ponderado)}</strong></span>
                       {editable && (
                         <button className="boton peligro" style={{ padding: '4px 10px', fontSize: 12 }}
                           aria-label={`Quitar objetivo ${i + 1}`}
@@ -168,37 +209,37 @@ export default function FormularioEvaluacion() {
                   <div className="fila-form">
                     <div style={{ gridColumn: 'span 2' }}>
                       <label className="etiqueta">Objetivo</label>
-                      <input disabled={!editable} value={o.objetivo || ''}
+                      <input maxLength={200} disabled={!editable} value={o.objetivo || ''}
                         onChange={(e) => mutar('objetivos', (arr) =>
                           arr.map((x, j) => j === i ? { ...x, objetivo: e.target.value } : x))} />
                     </div>
                     <div style={{ gridColumn: 'span 2' }}>
                       <label className="etiqueta">Palanca</label>
-                      <input disabled={!editable} value={o.palanca || ''}
+                      <input maxLength={200} disabled={!editable} value={o.palanca || ''}
                         onChange={(e) => mutar('objetivos', (arr) =>
                           arr.map((x, j) => j === i ? { ...x, palanca: e.target.value } : x))} />
                     </div>
                     <div>
                       <label className="etiqueta">Cumpl. mínimo</label>
-                      <input type="number" disabled={!editable} value={o.cumplimiento_minimo ?? ''}
+                      <input type="number" step="0.01" disabled={!editable} value={o.cumplimiento_minimo ?? ''}
                         onChange={(e) => mutar('objetivos', (arr) => arr.map((x, j) => j === i
                           ? { ...x, cumplimiento_minimo: e.target.value === '' ? null : Number(e.target.value) } : x))} />
                     </div>
                     <div>
                       <label className="etiqueta">Cumpl. meta</label>
-                      <input type="number" disabled={!editable} value={o.cumplimiento_meta ?? ''}
+                      <input type="number" step="0.01" disabled={!editable} value={o.cumplimiento_meta ?? ''}
                         onChange={(e) => mutar('objetivos', (arr) => arr.map((x, j) => j === i
                           ? { ...x, cumplimiento_meta: e.target.value === '' ? null : Number(e.target.value) } : x))} />
                     </div>
                     <div>
                       <label className="etiqueta">Supera expectativas</label>
-                      <input type="number" disabled={!editable} value={o.cumplimiento_supera ?? ''}
+                      <input type="number" step="0.01" disabled={!editable} value={o.cumplimiento_supera ?? ''}
                         onChange={(e) => mutar('objetivos', (arr) => arr.map((x, j) => j === i
                           ? { ...x, cumplimiento_supera: e.target.value === '' ? null : Number(e.target.value) } : x))} />
                     </div>
                     <div>
                       <label className="etiqueta">Unidad</label>
-                      <input disabled={!editable} value={o.unidad || ''}
+                      <input maxLength={40} disabled={!editable} value={o.unidad || ''}
                         onChange={(e) => mutar('objetivos', (arr) =>
                           arr.map((x, j) => j === i ? { ...x, unidad: e.target.value } : x))} />
                     </div>
@@ -214,27 +255,38 @@ export default function FormularioEvaluacion() {
                     </div>
                     <div>
                       <label className="etiqueta">Peso del objetivo (%)</label>
-                      <input type="number" disabled={!editable} value={o.peso_objetivo ?? ''}
+                      <input type="number" step="0.01" min="0.01" max="100" disabled={!editable} value={o.peso_objetivo ?? ''}
                         onChange={(e) => mutar('objetivos', (arr) => arr.map((x, j) => j === i
                           ? { ...x, peso_objetivo: e.target.value === '' ? 0 : Number(e.target.value) } : x))} />
                     </div>
                     <div>
                       <label className="etiqueta">Resultado alcanzado</label>
-                      <input type="number" disabled={!editable} value={o.resultado_alcanzado ?? ''}
+                      <input type="number" step="0.01" disabled={!editable} value={o.resultado_alcanzado ?? ''}
                         onChange={(e) => mutar('objetivos', (arr) => arr.map((x, j) => j === i
                           ? { ...x, resultado_alcanzado: e.target.value === '' ? null : Number(e.target.value) } : x))} />
                     </div>
                   </div>
                 </div>
               ))}
-              {editable && (
-                <button className="boton secundario" style={{ marginTop: 10 }} onClick={() =>
-                  mutar('objetivos', (arr) => [...arr, {
-                    objetivo: '', palanca: '', cumplimiento_minimo: null, cumplimiento_meta: null,
-                    cumplimiento_supera: null, unidad: '', sentido: 'directa',
-                    peso_objetivo: 0, resultado_alcanzado: null }])}>
+              {editable && !nuevoObjetivo && (
+                <button type="button" className="boton secundario" style={{ marginTop: 10 }} onClick={abrirAltaObjetivo}>
                   Agregar objetivo
                 </button>
+              )}
+              {editable && nuevoObjetivo && (
+                <form className="tarjeta" aria-label="Añadir objetivo" onSubmit={agregarObjetivo} noValidate>
+                  <h3>Nuevo objetivo</h3>
+                  <label className="etiqueta" htmlFor="nuevo-objetivo-nombre">Nombre del objetivo</label>
+                  <input id="nuevo-objetivo-nombre" required maxLength={200} autoFocus
+                    value={nuevoObjetivo.nombre} onChange={e => { setNuevoObjetivo(p => ({ ...p, nombre: e.target.value })); setErrorAlta(null); }} />
+                  <label className="etiqueta" htmlFor="nuevo-objetivo-peso">Peso del objetivo (%)</label>
+                  <input id="nuevo-objetivo-peso" type="number" required min="0.01" max="100" step="0.01"
+                    value={nuevoObjetivo.peso} onChange={e => { setNuevoObjetivo(p => ({ ...p, peso: e.target.value })); setErrorAlta(null); }} />
+                  <p>Porcentaje disponible: {decimal(100 - sumaPeso, 2)}%. Ajusta los pesos existentes si necesitas espacio.</p>
+                  <button className="boton" type="submit">Añadir</button>{' '}
+                  <button className="boton secundario" type="button" onClick={() => { setNuevoObjetivo(null); setErrorAlta(null); }}>Cancelar</button>
+                  {errorAlta && <p role="alert">{errorAlta}</p>}
+                </form>
               )}
 
               <div className="tarjeta" style={{ background: 'var(--fondo)', marginTop: 14, display: 'flex',
@@ -274,7 +326,7 @@ export default function FormularioEvaluacion() {
 
         <div className="tarjeta">
           <label className="etiqueta" htmlFor="obs">Observaciones</label>
-          <textarea id="obs" rows={3} disabled={!editable} value={ev.observaciones || ''}
+          <textarea maxLength={5000} id="obs" rows={3} disabled={!editable} value={ev.observaciones || ''}
             onChange={(e) => {
               setEv((p) => ({ ...p, observaciones: e.target.value }));
               programarGuardado({ observaciones: e.target.value });
@@ -292,11 +344,11 @@ export default function FormularioEvaluacion() {
             {ev.usa_objetivos && <span>{etiquetaObjetivos} ({ev.peso_objetivos}%): {ev.puntaje_objetivos ?? '—'}</span>}
             {ev.usa_competencias && <span>{etiquetaCompetencias} ({ev.peso_competencias}%): {ev.puntaje_competencias ?? '—'}</span>}
           </div>
-          <p style={{ fontSize: 12.5, color: 'var(--gris)', margin: '10px 0 0' }}>
+          <p role={errorValidacion ? "alert" : "status"} style={{ fontSize: 12.5, color: 'var(--gris)', margin: '10px 0 0' }}>
             {estadoGuardado === 'sincronizado' && 'Todos los cambios guardados'}
             {estadoGuardado === 'editando' && 'Editando…'}
             {estadoGuardado === 'guardando' && 'Guardando…'}
-            {estadoGuardado === 'error' && 'Error al guardar — revisa tu conexión'}
+            {estadoGuardado === 'error' && (errorValidacion || 'Error al guardar — revisa los datos o tu conexión')}
           </p>
           {editable && (
             <button className="boton" style={{ width: '100%', marginTop: 10 }}
@@ -304,7 +356,17 @@ export default function FormularioEvaluacion() {
           )}
           {ev.estado === 'lista' && (u.rol === 'administrador') && (
             <button className="boton peligro" style={{ width: '100%', marginTop: 10 }}
-              onClick={reabrir}>Reabrir evaluación</button>
+              onClick={() => { setMostrarReapertura(true); setErrorReapertura(null); }}>Reabrir evaluación</button>
+          )}
+          {ev.estado === 'lista' && u.rol === 'administrador' && mostrarReapertura && (
+            <form aria-label="Reabrir evaluación" onSubmit={reabrir} noValidate>
+              <label className="etiqueta" htmlFor="motivo-reapertura">Motivo de reapertura</label>
+              <textarea id="motivo-reapertura" required maxLength={1000} value={motivoReapertura}
+                disabled={reabriendo} onChange={e => { setMotivoReapertura(e.target.value); setErrorReapertura(null); }} />
+              <button className="boton" type="submit" disabled={reabriendo}>Confirmar reapertura</button>{' '}
+              <button className="boton secundario" type="button" disabled={reabriendo} onClick={() => { setMostrarReapertura(false); setErrorReapertura(null); }}>Cancelar</button>
+              {errorReapertura && <p role="alert">{errorReapertura}</p>}
+            </form>
           )}
           {ev.estado === 'lista' && u.rol !== 'administrador' && (
             <div className="aviso ok" style={{ marginTop: 10 }}>

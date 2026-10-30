@@ -18,6 +18,7 @@
 //     utils/evaluabilidad.util.js) queda fuera de la generación y se reporta
 //     por motivo, en cuatro avisos separados. Nunca un fallo silencioso.
 // ============================================================================
+const validacion = require('../utils/evaluacionValidacion.util');
 const db = require('../config/db');
 const { AppError } = require('../middleware/error');
 const configRepo = require('../repositories/config.repo');
@@ -318,6 +319,9 @@ module.exports = {
         // de la respuesta de activar (ver PanelAdmin.jsx).
         sin_evaluador: sinEvaluador,
       };
+    }).catch(error => {
+      if (['40P01','55P03'].includes(error.code)) throw new AppError(409, 'Hay otra operación en curso; intenta de nuevo');
+      throw error;
     });
   },
 
@@ -326,6 +330,7 @@ module.exports = {
   // evaluaciones sin terminar y devolvió 200 sin decir palabra. Ahora exige
   // confirmación EXPLÍCITA y dice antes qué se va a perder.
   cerrar: async (id, usuario, { confirmar = false } = {}) => {
+    validacion.booleano(confirmar);
     return db.tx(async (client) => {
       const { rows: pRows } = await client.query(
         `SELECT * FROM config_periodo WHERE id=$1 FOR UPDATE`, [id]);
@@ -342,7 +347,7 @@ module.exports = {
       const sinTerminar = (por.en_progreso || 0) + (por.reabierta || 0);
       const etiqueta = etiquetaPeriodo(periodo.anio, periodo.numero_periodo, periodo.frecuencia);
 
-      if (sinTerminar && !confirmar) {
+      if (sinTerminar && confirmar !== true) {
         throw new AppError(409,
           `El período ${etiqueta} tiene ${sinTerminar} evaluación(es) sin terminar. ` +
           `Al cerrarlo quedarán congeladas en ese estado y no se podrán completar ` +
@@ -391,9 +396,8 @@ module.exports = {
   // (índice ux_periodo_activo); se comprueba antes para dar un mensaje claro
   // en vez de un error de unicidad.
   reabrir: async (id, motivo, usuario) => {
-    if (!motivo || !motivo.trim()) {
-      throw new AppError(400, 'El motivo de reapertura del período es obligatorio');
-    }
+    if (typeof motivo !== 'string' || !motivo.trim()) throw new AppError(400, 'El motivo de reapertura del período es obligatorio');
+    motivo = validacion.texto(motivo, 1000, true);
     return db.tx(async (client) => {
       const { rows: pRows } = await client.query(
         `SELECT * FROM config_periodo WHERE id=$1 FOR UPDATE`, [id]);

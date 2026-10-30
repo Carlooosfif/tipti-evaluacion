@@ -25,7 +25,7 @@ const EVALUADOR = { rol: 'evaluador', correo: 'eva@x', cedula: 'E1' };
 // Una evaluación reabierta y editable. `cerrada_en` es el sello: NULL = nunca
 // fue un resultado oficial; con fecha = ya se cerró y todo cambio es corrección.
 const base = (extra = {}) => ({
-  id: 10, estado: 'reabierta', cedula_evaluador_actual: 'E1',
+  id: 10, periodo_id: 7, estado: 'reabierta', cedula_evaluador_actual: 'E1',
   usa_objetivos: true, usa_competencias: false,
   peso_objetivos: 100, peso_competencias: 0,
   puntaje_final: '4.00', puntaje_objetivos: '4.00', puntaje_competencias: null,
@@ -41,6 +41,8 @@ function conEvaluacion(ev, { objetivos = [] } = {}) {
     ejecutado,
     query: jest.fn(async (sql, params) => {
       ejecutado.push({ sql, params });
+      if (/SELECT periodo_id FROM evaluaciones/.test(sql)) return { rows: [{ periodo_id: 7 }] };
+      if (/SELECT estado FROM config_periodo/.test(sql)) return { rows: [{ estado: ev.periodo_estado || 'activo' }] };
       if (/SELECT \* FROM evaluaciones WHERE id/.test(sql)) return { rows: [ev] };
       if (/FROM detalle_objetivos/.test(sql)) return { rows: objetivos };
       if (/FROM detalle_competencias/.test(sql)) return { rows: [] };
@@ -63,7 +65,7 @@ const bitacoraDe = (c, accion) => {
 };
 
 const OBJETIVO_OK = [{
-  orden: 1, peso_objetivo: '100', puntaje: '5.0', puntaje_ponderado: '5.00',
+  orden: 1, objetivo: 'Objetivo válido', cumplimiento_minimo: '1', cumplimiento_meta: '2', cumplimiento_supera: '3', resultado_alcanzado: '3', sentido: 'directa', peso_objetivo: '100', puntaje: '5.0', puntaje_ponderado: '5.00',
 }];
 
 // ----------------------------------------------------------------------------
@@ -138,7 +140,7 @@ describe('editar una evaluación YA CERRADA: es una corrección y queda marcada'
     // Corregir un comentario o una observación también es tocar un documento
     // ya cerrado y firmado. Se marca; el `vario` distingue el caso.
     const client = conEvaluacion(
-      CERRADA(), { objetivos: [{ orden: 1, peso_objetivo: '100', puntaje: '4.0', puntaje_ponderado: '4.00' }] });
+      CERRADA(), { objetivos: [{ orden: 1, objetivo: 'Objetivo válido', cumplimiento_minimo: '1', cumplimiento_meta: '2', cumplimiento_supera: '3', resultado_alcanzado: '3', sentido: 'directa', peso_objetivo: '100', puntaje: '4.0', puntaje_ponderado: '4.00', resultado_alcanzado: '2.5' }] });
     await evaluaciones.guardarParcial(10, { observaciones: 'solo texto' }, EVALUADOR);
 
     const b = bitacoraDe(client, 'corregir_tras_cierre');
@@ -165,7 +167,7 @@ describe('editar una evaluación YA CERRADA: es una corrección y queda marcada'
 describe('reabrir — captura el motivo y distingue si toca un resultado cerrado', () => {
   test('sin motivo no se reabre (regla previa, se mantiene)', async () => {
     await expect(evaluaciones.reabrir(10, '', ADMIN)).rejects.toMatchObject({ status: 400 });
-    await expect(evaluaciones.reabrir(10, '   ', ADMIN)).rejects.toThrow(/motivo/i);
+    await expect(evaluaciones.reabrir(10, '   ', ADMIN)).rejects.toMatchObject({ status: 400 });
   });
 
   test('solo el administrador reabre (regla previa, se mantiene)', async () => {
@@ -207,18 +209,18 @@ describe('reabrir — captura el motivo y distingue si toca un resultado cerrado
 
 // ----------------------------------------------------------------------------
 describe('EL PUNTO CENTRAL: la marca no depende del estado del período', () => {
-  test('el camino del período reabierto TAMBIÉN queda marcado', async () => {
+  test.each(['cerrado', 'activo'])('sellada con período %s: se permite corregir y queda marcada', async (periodo_estado) => {
     // Escenario de evasión: el admin reabre el PERÍODO (queda 'activo'), reabre
     // la evaluación y la edita. Con un control basado en `periodo.estado` esto
     // no dejaría ninguna marca, y sería la vía limpia para reescribir el pasado.
     // Como el sello vive en la evaluación y el cierre no lo borra, se marca
     // igual que por el otro camino.
     //
-    // Nótese que el objeto de la evaluación no contiene NADA del período: el
-    // servicio no lo consulta, y ese es justamente el punto.
+    // El período se bloquea para serializar; su estado no decide la marca.
+    // El sello de la evaluación determina la corrección en ambos estados.
     const client = conEvaluacion(base({
       cerrada_en: '2026-06-30T00:00:00Z', puntaje_al_cierre: '4.00',
-      ultima_correccion_motivo: 'Periodo reabierto por error de carga',
+      ultima_correccion_motivo: 'Periodo reabierto por error de carga', periodo_estado,
     }), { objetivos: OBJETIVO_OK });
 
     const r = await evaluaciones.guardarParcial(10, { observaciones: 'x' }, ADMIN);
@@ -226,7 +228,13 @@ describe('EL PUNTO CENTRAL: la marca no depende del estado del período', () => 
     expect(r.corregida_tras_cierre).toBe(true);
     expect(bitacoraDe(client, 'corregir_tras_cierre')).toMatchObject({
       puntaje_al_cierre: 4, puntaje_anterior: 4, puntaje_nuevo: 5 });
-    // Y la prueba de que no se miró el período: ninguna consulta lo toca.
-    expect(sqlDe(client)).not.toMatch(/config_periodo/);
+    // Se consulta y bloquea el período, pero la marca depende del sello.
+    expect(sqlDe(client)).toMatch(/config_periodo.*FOR SHARE/);
   });
+});
+
+test.each(['40P01','55P03'])('R1: conflicto %s se traduce a 409 reintentable', async code => {
+  conEvaluacion(base());
+  db.tx.mockRejectedValueOnce(Object.assign(new Error('conflicto'), { code }));
+  await expect(evaluaciones.marcarLista(10, ADMIN)).rejects.toMatchObject({status:409,message:expect.stringContaining('intenta de nuevo')});
 });

@@ -158,3 +158,11 @@ describe('reabrir — auditada como la reapertura de una evaluación', () => {
     await expect(periodos.reabrir(7, 'motivo', 'admin@x')).rejects.toThrow(/cerrados/);
   });
 });
+// Regresiones de la tercera entrega: mensajes únicos y conflictos reintentables.
+test.each(['40P01','55P03'])('activar traduce %s a 409', async code=>{
+ db.tx=jest.fn().mockRejectedValue(Object.assign(new Error('bloqueo'),{code}));
+ await expect(periodos.activar(7,'admin@x')).rejects.toMatchObject({status:409,message:expect.stringContaining('intenta de nuevo')});
+});
+test.each(['','   ',null,undefined,4])('motivo vacío o inválido %p: mismo mensaje al reabrir período',async motivo=>{
+ await expect(periodos.reabrir(7,motivo,'admin@x')).rejects.toMatchObject({status:400,message:'El motivo de reapertura del período es obligatorio'});
+});

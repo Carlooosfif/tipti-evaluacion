@@ -1,3 +1,4 @@
+const validacion = require('../utils/evaluacionValidacion.util');
 const configRepo = require('../repositories/config.repo');
 const { AppError } = require('../middleware/error');
 const { validarCatalogo } = require('../utils/catalogoCompetencias.util');
@@ -57,6 +58,7 @@ module.exports = {
       if (etiqueta_objetivos !== undefined) cambios.etiqueta_objetivos = etiqueta_objetivos || null;
       if (etiqueta_competencias !== undefined) cambios.etiqueta_competencias = etiqueta_competencias || null;
 
+      if (Array.isArray(matriz)) for (const m of matriz) validacion.booleano(m?.aplica);
       const actualizado = await configRepo.actualizarFormato(req.params.codigo, cambios, req.user.correo);
       if (!actualizado) throw new AppError(404, `Formato ${req.params.codigo} no existe`);
 
@@ -77,7 +79,7 @@ module.exports = {
   cambiarEstado: async (req, res, next) => {
     try {
       const { activo } = req.body;
-      const actualizado = await configRepo.cambiarEstadoFormato(req.params.codigo, !!activo, req.user.correo);
+      const actualizado = await configRepo.cambiarEstadoFormato(req.params.codigo, validacion.booleano(activo), req.user.correo);
       if (!actualizado) throw new AppError(404, `Formato ${req.params.codigo} no existe`);
       res.json(actualizado);
     } catch (e) { next(e); }

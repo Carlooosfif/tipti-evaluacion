@@ -29,6 +29,7 @@
 //   * Cada creación/edición/cambio de estado queda en bitácora (RF-07), con
 //     acciones distintas por política para poder auditarlas por separado.
 // ============================================================================
+const validacion = require('../utils/evaluacionValidacion.util');
 const db = require('../config/db');
 const { AppError } = require('../middleware/error');
 const { GOOGLE_ALLOWED_DOMAIN } = require('../config/env');
@@ -234,6 +235,7 @@ module.exports = {
 
     try {
       const actualizado = await db.tx(async (client) => {
+        if (tocaAsignaciones) await asignaciones.bloquearPeriodoActivo(client);
         // Un cambio de correo arrastra a los evaluados (abajo). Se serializa
         // con el MISMO bloqueo que la carga CSV y la sincronización (períodos y
         // luego la tabla, con lock_timeout -> 409), ANTES de cualquier
@@ -294,6 +296,7 @@ module.exports = {
   },
 
   cambiarEstado: async (politica, cedula, activo, actor) => {
+    validacion.booleano(activo);
     // Antes que nada: nadie se desactiva a sí mismo. Con las políticas
     // actuales ya es inalcanzable (cada rol gestiona roles distintos del
     // suyo), pero esta comprobación no depende de que eso siga siendo cierto.

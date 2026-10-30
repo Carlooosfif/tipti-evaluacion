@@ -2047,3 +2047,96 @@ La comprobación de la sincronización de la e2e fallaba de forma intermitente: 
 - **`npm test`: 1311/1311 en 40 suites.** Nuevo `datosMuestra.semilla.test.js`: con la misma semilla, la misma lista de 292 correos dos veces; con otra semilla, otra lista; sin semilla, `Math.random`.
 - **`npm run test:rbac` tres veces seguidas: 543/543, 543/543 y 543/543.**
 - Sin cambios de esquema ni de seed.
+
+
+## 2026-10-29 — LOTE 1: integridad de cálculos, captura y cierre
+
+Commit: '(este)' pendiente; **sin commit por instrucción del usuario**. Revisión independiente pendiente por otro agente antes de integrar.
+
+### Problema
+M01–M08, B01, B04 y D04 de la auditoría lógica: pesos inválidos y redondeos producían resultados fuera de escala; faltaban controles de metas/tipos/textos, agrupamientos seguros, congelación de pendientes y coherencia SQL del snapshot.
+
+### Decisiones tomadas
+
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Pesos | Cada objetivo finito en (0,100], suma exacta de 10.000 centésimas para lista; borrador no supera 100 | Evitar ponderaciones inválidas sin tolerancias divergentes |
+| Decimales | Normalización previa, mitades alejándose de cero, contribuciones con cuatro decimales y redondeo por agregado; final desde secciones internas | Persistir y calcular sobre los mismos valores, sin 5,01 por suma de redondeos |
+| Metas/textos | Orden estricto por sentido, nulos en borrador, negativos válidos y límites aprobados | Rechazar datos inválidos sin prohibir resultados negativos legítimos |
+| Cierre | Período antes de evaluación, pendientes cerradas congeladas; H8 conserva sello y traza | Serializar cierre/escritura y mantener correcciones autorizadas |
+| Booleanos | JSON estricto en API/servicios/repositorio; confirmar solo con true | Evitar que strings activen estados o confirmen cierres |
+| Base | CHECK, FK compuesta y migración transaccional idempotente que lista violaciones y aborta | Reforzar invariantes sin saneamiento silencioso de históricos |
+| Verificación | PostgreSQL desechable en 127.0.0.1:55439; revisión externa pendiente | Respetar aislamiento de la base compartida y el proceso solicitado |
+
+### Alternativas descartadas
+- Clamp para ocultar puntajes inválidos; tolerancia de medio punto porcentual; sumar contribuciones redondeadas a dos decimales.
+- Bloquear correcciones selladas H8 por el estado del período.
+- Sanear datos legados automáticamente, destruir volúmenes del proyecto o ejecutar el revisor automático, prohibido expresamente en esta tarea.
+
+### Contrapartidas
+- Los datos legados incompatibles impiden migrar y exigen resolución explícita; no se recalculan resultados oficiales.
+- El espejo frontend se conserva mediante pruebas de paridad. Los borradores permiten suma incompleta, pero cada objetivo debe tener texto y peso válido para guardarse.
+- F01–F04 (autosave) siguen fuera de alcance. Pendientes de navegador y concurrencia ampliada constan en el informe.
+
+### Verificación
+- npm.cmd test -- --runInBand: **39 suites, 1.223/1.223 tests**, salida 0, con cobertura (29,507 s).
+- npm.cmd run build: aprobado, **851 módulos**, salida 0 (2,58 s); avisos existentes de CJS y bundle grande.
+- node backend/tests/e2e/lote1.pg.cjs: **29 comprobaciones** reales en PostgreSQL desechable, salida 0. Esquema nuevo, migración de esquema anterior con datos, idempotencia, lista de violaciones/rollback, guardado estable y cierre/escritura serializados.
+- HTTP Express/Supertest con base simulada y pruebas de paridad FE/BE; no equivalen a navegación ni a autenticación de extremo a extremo.
+- git diff --check correcto. No se ejecutó test:rbac ni scripts/revisar-con-codex.ps1. No se cambió main ni se aplicó la migración a la base compartida.
+- **schema.sql modificado**, seed.py sin cambios; se incluye db/migraciones/2026-10-29-lote1-integridad.sql para conservar bases existentes.
+
+### Hallazgos no buscados
+- El generador repartía 33,33 tres veces (99,99); el último objetivo ahora recibe el residuo y su final usa el motor común.
+- JSON con literales NaN/Infinity llegaba como error de parsing: se traduce a 400 sin exponer el cuerpo. El tratamiento general de B03 sigue fuera de alcance.
+- Revisión independiente sin ejecutar por instrucción expresa; sin veredicto aún. Tabla hallazgo → corrección → test y cambios por archivo en docs/revisiones/2026-10-29-lote1-resultado.md.
+
+### Correcciones tras la revisión independiente del LOTE 1
+
+Se leyó completo `2026-10-29-lote1-revision.md`. Por instrucción del usuario se corrigieron R1–R10 en la misma rama, sin ejecutar el revisor automático ni test:rbac y **sin commit**.
+
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| R3 | Final desde subtotales redondeados/persistidos | El documento debe cuadrar: 1,15/2,54 con 80/20 da 1,43 |
+| R1/R2 | Período → colaboradores → evaluación al marcar lista; período activo FOR SHARE antes de reasignar; SQLSTATE 40P01/55P03 → 409 reintentable en evaluaciones | Evitar el ciclo de outbox con réplica y conservar el evaluador histórico al cerrar |
+| R5/R6 | Configuración validada antes de generar períodos; nombre y peso restante antes de añadir un objetivo | Evitar 500 por configuración incompleta y filas nuevas inválidas que bloquean el guardado |
+| R4/R7–R10 | Diagnóstico/decisiones de migración, H8 en ambos estados, estilo coherente, CHECK junto a su tabla, ponderado a cuatro decimales y mensaje único | Hacer operables y explicables las reglas sin alterar silenciosamente datos históricos |
+
+Verificación: **1.232/1.232 tests, 40 suites**, con cobertura; build **852 módulos**; arnés PostgreSQL aislado en 55439: **35 comprobaciones**, incluidas las sondas reales R1/R2 (cero reasignadas tras el cierre) y equivalencia de constraints esquema/migración. Tabla R1–R10 → corrección → prueba en «Correcciones tras la revisión» de `docs/revisiones/2026-10-29-lote1-resultado.md`.
+
+Pendientes: verificación independiente de las correcciones, navegador/PDF visual, estrés concurrente y diagnóstico operativo de datos reales. No se aplicó la migración a la base compartida ni se alteró su contenido. No se hicieron nuevas revisiones automáticas; el informe original sigue siendo el del otro agente.
+
+## 2026-10-30 — LOTE 1, tercera entrega: main, bloqueo de asignaciones y formulario inline
+
+Commit: '(este)' pendiente, **sin commit por instrucción expresa**. Sin revisor automático ni test:rbac.
+
+### Problema
+La segunda ronda encontró R2-a (formato bloqueaba colaboradores antes del período frente a reactivación), R6-a/R6-b (diálogos nativos y errores de alta ocultos) y un resto de R10. Main añadió seed de demo, login por correo y después el generador determinista.
+
+### Decisiones tomadas
+
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Integración | Avance rápido a 281c9dd y luego 1f51743, guardando/reaplicando cambios locales; catálogos/escala/login/azar de main y validaciones del lote conservados | Integrar ambos trabajos sin crear un commit ni perder código local |
+| R2-a | Bloquear período activo antes de cualquier fila en ambos núcleos y masivas; Usuarios lo toma al inicio de la transacción si toca asignaciones; activar traduce 40P01/55P03 a 409 | Mantener un orden común y evitar el ciclo P3b |
+| R6-a/b | Alta inline con nombre, peso restante y error propio junto al botón; reapertura inline sin diálogos nativos | Validación visible y accesible, sin filas nuevas inválidas |
+| R10 | Texto único de motivo de reapertura de período | Mismo resultado para vacío, espacios, nulos o tipo no admitido |
+| Demo | Regenerar con motor actual y cargar el JSON sin alterar valores en PostgreSQL aislado | Verificar integridad y trayectorias con datos persistidos |
+
+### Alternativas descartadas
+- Sobrescribir uno de los lados del merge, commitear para poder fusionar o ejecutar test:rbac.
+- Mantener window.prompt, mezclar errores de alta con el estado del autosave o cambiar trayectorias del seed para pasar tests.
+
+### Contrapartidas
+El alta es local hasta Añadir; Cancelar no guarda cambios. Las validaciones del navegador se probaron con API simulada. La carga Node del JSON prueba esquema/datos, no el entrenamiento Python del seed.
+
+### Verificación
+- **1.409/1.409 tests, 44 suites**, con cobertura; incluye seedDemo y login por correo.
+- Build: **852 módulos**, salida 0.
+- Arnés PostgreSQL: **39 comprobaciones**, con P3b directo y mediante usuarios.actualizar real; ambos terminan sin 40P01.
+- Demo en PostgreSQL desechable: **19 CHECK, cero violaciones**, 35 evaluaciones, 105 objetivos, 336 competencias; etiquetas 2 mejora / 2 estable / 2 declive / 1 volatil conservadas.
+- Edge headless: **8 comprobaciones**; errores visibles, alta/cancelación/reapertura y cero diálogos nativos.
+- Sin rutas en conflicto ni errores en git diff --check. No se aplicó la migración a la base compartida.
+
+### Hallazgos no buscados
+Main avanzó durante la entrega con el generador determinista; se integró y pasó su suite. La regeneración de demo es idéntica a main: los pesos enteros y la política de subtotales redondeados ya coinciden. Las resoluciones por archivo y límites de la verificación constan en «Tercera entrega» de `docs/revisiones/2026-10-29-lote1-resultado.md`. Revisión independiente de las correcciones pendiente; sin commit.

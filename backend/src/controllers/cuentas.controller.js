@@ -2,6 +2,7 @@
 // mismo controlador con distinta POLÍTICA (qué roles puede tocar cada uno, ver
 // usuarios.service.js). Se pasa el usuario autenticado COMPLETO: las reglas
 // necesitan su cédula (nadie se desactiva a sí mismo) y su correo (bitácora).
+const validacion = require('../utils/evaluacionValidacion.util');
 const svc = require('../services/usuarios.service');
 
 module.exports = (politica) => ({
@@ -24,7 +25,7 @@ module.exports = (politica) => ({
     catch (e) { next(e); }
   },
   cambiarEstado: async (req, res, next) => {
-    try { res.json(await svc.cambiarEstado(politica, req.params.cedula, !!req.body.activo, req.user)); }
+    try { res.json(await svc.cambiarEstado(politica, req.params.cedula, validacion.booleano(req.body?.activo), req.user)); }
     catch (e) { next(e); }
   },
 });

@@ -85,7 +85,13 @@ async function validarEvaluador(correo, client) {
 // esquive: la pantalla de Usuarios escribía correo_evaluador por su cuenta, sin
 // propagar ni registrar historial_reasignacion.
 // ----------------------------------------------------------------------------
+// Orden común de todas las asignaciones: período antes de cualquier colaborador.
+async function bloquearPeriodoActivo(client) {
+  await client.query("SELECT id FROM public.config_periodo WHERE estado='activo' FOR SHARE");
+}
+
 async function aplicarEvaluador(client, { cedula, correoEvaluadorNuevo, usuario, motivo }) {
+  await bloquearPeriodoActivo(client);
   const { rows } = await client.query(
     `SELECT * FROM colaboradores WHERE cedula = $1 FOR UPDATE`, [cedula]);
   const actual = rows[0];
@@ -219,6 +225,7 @@ async function rechazarSiHuerfanos(cliente, correo) {
 // A diferencia del evaluador, NO propaga: la evaluación ya instanciada
 // snapshoteó su formato y sus pesos.
 async function aplicarFormato(client, { cedula, formatoCodigo, usuario }) {
+  await bloquearPeriodoActivo(client);
   const { rows } = await client.query(
     `SELECT * FROM colaboradores WHERE cedula = $1 FOR UPDATE`, [cedula]);
   const actual = rows[0];
@@ -303,6 +310,7 @@ module.exports = {
       throw new AppError(400, 'Debe indicar al menos un colaborador');
     }
     return db.tx(async (client) => {
+      await bloquearPeriodoActivo(client);
       const evaluador = await validarEvaluador(correoEvaluadorNuevo, client);
       let asignados = 0;
       let evaluacionesActualizadas = 0;
@@ -354,6 +362,7 @@ module.exports = {
       throw new AppError(400, 'Debe indicar al menos un colaborador');
     }
     return db.tx(async (client) => {
+      await bloquearPeriodoActivo(client);
       const formato = await validarFormato(formatoCodigo, client);
       let asignados = 0;
       const omitidos = [];
@@ -391,6 +400,7 @@ module.exports = {
 
   // Núcleos compartidos: los usa la gestión de usuarios dentro de SU
   // transacción, para que no exista un segundo camino con garantías distintas.
+  bloquearPeriodoActivo,
   aplicarEvaluador,
   aplicarFormato,
   seguirCambioDeCorreo,

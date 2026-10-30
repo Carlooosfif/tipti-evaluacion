@@ -1,0 +1,77 @@
+const { AppError } = require('../middleware/error');
+// Redondeo decimal de mitades alejándose de cero; sin multiplicar flotantes antes de redondear.
+function decimal(valor, decimales = 2) {
+  if (typeof valor !== 'number' || !Number.isFinite(valor)) throw new AppError(400, 'Debe enviar un número finito');
+  const signo = valor < 0 ? -1 : 1;
+  const [coeficiente, exponente = '0'] = Math.abs(valor).toString().split('e');
+  const [entero, fraccion = ''] = coeficiente.split('.');
+  const digitos = BigInt(entero + fraccion);
+  const desplazamiento = Number(exponente) - fraccion.length + decimales;
+  const unidades = desplazamiento >= 0 ? digitos * 10n ** BigInt(desplazamiento) :
+    (digitos + 10n ** BigInt(-desplazamiento) / 2n) / 10n ** BigInt(-desplazamiento);
+  return signo * Number(unidades) / 10 ** decimales;
+}
+function numero(v, { almacenado = false, decimales = 2, min = -9999999999.99, max = 9999999999.99 } = {}) {
+  if (v === null || v === undefined) return null;
+  if (almacenado && typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v)) v = Number(v);
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) throw new AppError(400, 'Número fuera de rango o no finito');
+  const n = decimal(v, decimales);
+  if (n < min || n > max) throw new AppError(400, 'Número normalizado fuera de rango');
+  return n;
+}
+function texto(v, max, obligatorio = false) {
+  if (v == null && !obligatorio) return null;
+  if (typeof v !== 'string' || v.includes('\0')) throw new AppError(400, 'Texto inválido');
+  const t = v.trim();
+  if ((obligatorio && !t) || [...t].length > max) throw new AppError(400, `Texto obligatorio o demasiado largo (máximo ${max})`);
+  return t || null;
+}
+function booleano(v) {
+  if (typeof v !== 'boolean') throw new AppError(400, 'Debe enviar un booleano JSON');
+  return v;
+}
+function objetivo(o, almacenado = false, indice = 1) {
+  const campo = (nombre, validar) => {
+    try { return validar(); }
+    catch (error) { throw new AppError(400, 'Objetivo ' + indice + ', campo ' + nombre + ': ' + error.message, { objetivo: indice, campo: nombre }); }
+  };
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return campo('objetivo', () => { throw new Error('Debe ser un objeto'); });
+  const n = { ...o };
+  for (const [nombre, maximo, obligatorio] of [['objetivo',200,true],['palanca',200,false],['unidad',40,false],['comentario',2000,false]]) n[nombre] = campo(nombre, () => texto(o[nombre], maximo, obligatorio));
+  n.sentido = o.sentido ?? 'directa';
+  campo('sentido', () => { if (!['directa','indirecta'].includes(n.sentido)) throw new Error('Sentido inválido'); });
+  for (const nombre of ['cumplimiento_minimo','cumplimiento_meta','cumplimiento_supera','resultado_alcanzado']) n[nombre] = campo(nombre, () => numero(o[nombre], { almacenado }));
+  n.peso_objetivo = campo('peso_objetivo', () => {
+    const peso = numero(o.peso_objetivo, { almacenado, min: 0, max: 100 });
+    if (!(peso > 0)) throw new Error('El peso debe ser mayor que cero');
+    return peso;
+  });
+  const presentes = ['cumplimiento_minimo','cumplimiento_meta','cumplimiento_supera'].filter(nombre => n[nombre] !== null);
+  presentes.forEach((nombre, i) => campo(nombre, () => {
+    if (i > 0 && (n.sentido === 'directa' ? n[presentes[i-1]] >= n[nombre] : n[presentes[i-1]] <= n[nombre])) throw new Error('Metas sin orden estricto');
+  }));
+  return n;
+}
+function pesos(filas, completo = false) {
+  const suma = filas.reduce((a, o) => a + Math.round(o.peso_objetivo * 100), 0);
+  if (suma > 10000) throw new AppError(400, 'Los pesos superan 100%');
+  return !completo || suma === 10000;
+}
+function validarParcial(p) {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) throw new AppError(400, 'Datos de entrada inválidos');
+  const n = { ...p };
+  if ('objetivos' in p) {
+    if (!Array.isArray(p.objetivos)) throw new AppError(400, 'Objetivos debe ser una lista');
+    n.objetivos = p.objetivos.map((o, i) => objetivo(o, false, i + 1)); pesos(n.objetivos);
+  }
+  if ('competencias' in p) {
+    if (!Array.isArray(p.competencias)) throw new AppError(400, 'Competencias debe ser una lista');
+    n.competencias = p.competencias.map(c => {
+      if (!c || typeof c !== 'object') throw new AppError(400, 'Competencia inválida');
+      return { ...c, puntaje: numero(c.puntaje, { decimales: 1, min: 1, max: 5 }), comentario: texto(c.comentario, 2000) };
+    });
+  }
+  if ('observaciones' in p) n.observaciones = texto(p.observaciones, 5000);
+  return n;
+}
+module.exports = { decimal, numero, texto, booleano, objetivo, pesos, validarParcial };

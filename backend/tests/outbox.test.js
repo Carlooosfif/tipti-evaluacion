@@ -144,9 +144,11 @@ describe('productor — marcar evaluación lista', () => {
 
   const respuestas = ({ fallarEn } = {}) => (sql) => {
     if (fallarEn && fallarEn.test(sql)) throw new Error('fallo simulado de la base');
+    if (/SELECT periodo_id FROM evaluaciones/.test(sql)) return { rows: [{ periodo_id: 7 }] };
+    if (/SELECT estado FROM config_periodo/.test(sql)) return { rows: [{ estado: 'activo' }] };
     if (/SELECT \* FROM evaluaciones WHERE id/.test(sql)) return { rows: [EV] };
     if (/FROM detalle_objetivos/.test(sql)) {
-      return { rows: [{ orden: 1, peso_objetivo: '100', puntaje: '5.0', puntaje_ponderado: '5.00' }] };
+      return { rows: [{ orden: 1, objetivo: 'Objetivo válido', cumplimiento_minimo: '1', cumplimiento_meta: '2', cumplimiento_supera: '3', resultado_alcanzado: '3', sentido: 'directa', peso_objetivo: '100', puntaje: '5.0', puntaje_ponderado: '5.00' }] };
     }
     if (/FROM detalle_competencias/.test(sql)) return { rows: [] };
     if (/RETURNING fecha_lista/.test(sql)) return { rows: [{ fecha_lista: '2026-10-12T15:00:00.000Z' }] };

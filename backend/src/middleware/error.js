@@ -33,6 +33,8 @@ function codigoDe(err) {
 const rutaDe = (req) => (typeof req.route?.path === 'string' ? req.route.path : '(sin ruta)');
 
 function errorHandler(err, req, res, _next) {
+  // JSON no admite NaN/Infinity como literales numéricos.
+  if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'JSON inválido', detalle: null });
   if (err instanceof AppError) {
     return res.status(err.status).json({ error: err.message, detalle: err.detalle });
   }

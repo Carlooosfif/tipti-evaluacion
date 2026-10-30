@@ -40,3 +40,96 @@ Después, reiniciar el backend si el código nuevo depende del cambio:
 | `2026-10-29-origen-csv.sql` | Valor `'csv'` al final de `origen_colaborador` (altas de la carga CSV, a las que no alcanzan las bajas implícitas de la sincronización). No reetiqueta filas. |
 | `2026-10-29-outbox-destinatario-no-permitido.sql` | Añade el motivo de cancelación `destinatario_no_permitido` al CHECK de la outbox (fuera de producción, destinatario fuera de `SMTP_DESTINATARIOS_PERMITIDOS`). Reemplaza la restricción en una transacción; la lista solo crece. |
 | `2026-10-29-codigos-acceso.sql` | Tabla `codigos_acceso` (login por código de correo, `AUTH_MODE=correo`): hash del código, vencimiento de 10 min, 5 intentos, un vigente por cuenta. Permisos de `app_rw`; `analytics_ro` sin acceso. No toca datos. |
+
+| `2026-10-29-lote1-integridad.sql` | LOTE 1: rangos y finitud de pesos/puntajes/metas/resultados, textos, orden de metas, estado lista y coherencia período/snapshot. Amplía contribuciones a cuatro decimales. Transaccional e idempotente; **aborta con lista completa si encuentra violaciones**, sin sanear ni recalcular históricos. Probar primero en PostgreSQL desechable, nunca en la base compartida sin decisión explícita. |
+
+
+## LOTE 1: diagnóstico y decisión antes de migrar (R4)
+
+No aplicar esta migración a una base real sin diagnóstico previo, respaldo y una decisión
+registrada por cada clase de violación. Ejecutar primero esta consulta de **solo lectura**
+en una copia representativa; utiliza los mismos predicados del preflight. No corrige datos.
+Una fila puede aparecer varias veces si incumple varias reglas. La lista vacía no sustituye
+el preflight con bloqueo que vuelve a ejecutar la migración al aplicarla.
+
+```sql
+SELECT tabla, id, regla
+FROM (
+SELECT 'config_periodo' AS tabla, id, 'lote1_cadencia' AS regla FROM public.config_periodo WHERE NOT (periodos_por_anio = CASE frecuencia WHEN 'anual' THEN 1 WHEN 'semestral' THEN 2 WHEN 'cuatrimestral' THEN 3 WHEN 'trimestral' THEN 4 WHEN 'bimensual' THEN 6 WHEN 'mensual' THEN 12 END)
+UNION ALL
+SELECT 'evaluaciones' AS tabla, id, 'lote1_pesos' AS regla FROM public.evaluaciones WHERE NOT (peso_objetivos BETWEEN 0 AND 100 AND peso_competencias BETWEEN 0 AND 100 AND peso_objetivos + peso_competencias = 100 AND usa_objetivos = (peso_objetivos > 0) AND usa_competencias = (peso_competencias > 0))
+UNION ALL
+SELECT 'evaluaciones' AS tabla, id, 'lote1_puntaje_objetivos' AS regla FROM public.evaluaciones WHERE NOT ((puntaje_objetivos IS NULL OR (puntaje_objetivos BETWEEN 0 AND 5 AND (puntaje_objetivos IS NULL OR puntaje_objetivos <> 'NaN'::numeric))))
+UNION ALL
+SELECT 'evaluaciones' AS tabla, id, 'lote1_puntaje_competencias' AS regla FROM public.evaluaciones WHERE NOT ((puntaje_competencias IS NULL OR (puntaje_competencias BETWEEN 0 AND 5 AND (puntaje_competencias IS NULL OR puntaje_competencias <> 'NaN'::numeric))))
+UNION ALL
+SELECT 'evaluaciones' AS tabla, id, 'lote1_puntaje_final' AS regla FROM public.evaluaciones WHERE NOT ((puntaje_final IS NULL OR (puntaje_final BETWEEN 0 AND 5 AND (puntaje_final IS NULL OR puntaje_final <> 'NaN'::numeric))))
+UNION ALL
+SELECT 'evaluaciones' AS tabla, id, 'lote1_puntaje_al_cierre' AS regla FROM public.evaluaciones WHERE NOT ((puntaje_al_cierre IS NULL OR (puntaje_al_cierre BETWEEN 0 AND 5 AND (puntaje_al_cierre IS NULL OR puntaje_al_cierre <> 'NaN'::numeric))))
+UNION ALL
+SELECT 'evaluaciones' AS tabla, id, 'lote1_lista' AS regla FROM public.evaluaciones WHERE NOT (estado <> 'lista' OR (puntaje_final IS NOT NULL AND fecha_lista IS NOT NULL AND (NOT usa_objetivos OR puntaje_objetivos IS NOT NULL) AND (NOT usa_competencias OR puntaje_competencias IS NOT NULL)))
+UNION ALL
+SELECT 'evaluaciones' AS tabla, id, 'lote1_textos' AS regla FROM public.evaluaciones WHERE NOT ((observaciones IS NULL OR char_length(observaciones) <= 5000) AND (ultima_correccion_motivo IS NULL OR char_length(ultima_correccion_motivo) <= 1000))
+UNION ALL
+SELECT 'detalle_objetivos' AS tabla, id, 'lote1_peso' AS regla FROM public.detalle_objetivos WHERE NOT (peso_objetivo > 0 AND peso_objetivo <= 100)
+UNION ALL
+SELECT 'detalle_objetivos' AS tabla, id, 'lote1_cumplimiento_minimo' AS regla FROM public.detalle_objetivos WHERE NOT ((cumplimiento_minimo IS NULL OR cumplimiento_minimo <> 'NaN'::numeric))
+UNION ALL
+SELECT 'detalle_objetivos' AS tabla, id, 'lote1_cumplimiento_meta' AS regla FROM public.detalle_objetivos WHERE NOT ((cumplimiento_meta IS NULL OR cumplimiento_meta <> 'NaN'::numeric))
+UNION ALL
+SELECT 'detalle_objetivos' AS tabla, id, 'lote1_cumplimiento_supera' AS regla FROM public.detalle_objetivos WHERE NOT ((cumplimiento_supera IS NULL OR cumplimiento_supera <> 'NaN'::numeric))
+UNION ALL
+SELECT 'detalle_objetivos' AS tabla, id, 'lote1_resultado_alcanzado' AS regla FROM public.detalle_objetivos WHERE NOT ((resultado_alcanzado IS NULL OR resultado_alcanzado <> 'NaN'::numeric))
+UNION ALL
+SELECT 'detalle_objetivos' AS tabla, id, 'lote1_puntaje' AS regla FROM public.detalle_objetivos WHERE NOT ((puntaje IS NULL OR (puntaje BETWEEN 0 AND 5 AND (puntaje IS NULL OR puntaje <> 'NaN'::numeric))))
+UNION ALL
+SELECT 'detalle_objetivos' AS tabla, id, 'lote1_puntaje_ponderado' AS regla FROM public.detalle_objetivos WHERE NOT ((puntaje_ponderado IS NULL OR (puntaje_ponderado BETWEEN 0 AND 5 AND (puntaje_ponderado IS NULL OR puntaje_ponderado <> 'NaN'::numeric))))
+UNION ALL
+SELECT 'detalle_objetivos' AS tabla, id, 'lote1_textos' AS regla FROM public.detalle_objetivos WHERE NOT (char_length(btrim(objetivo, chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(32) || chr(160) || chr(5760) || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197) || chr(8198) || chr(8199) || chr(8200) || chr(8201) || chr(8202) || chr(8232) || chr(8233) || chr(8239) || chr(8287) || chr(12288) || chr(65279))) > 0 AND (comentario IS NULL OR char_length(comentario) <= 2000))
+UNION ALL
+SELECT 'detalle_objetivos' AS tabla, id, 'lote1_metas' AS regla FROM public.detalle_objetivos WHERE NOT ((cumplimiento_minimo IS NULL OR cumplimiento_meta IS NULL OR (sentido = 'directa' AND cumplimiento_minimo < cumplimiento_meta) OR (sentido = 'indirecta' AND cumplimiento_minimo > cumplimiento_meta)) AND (cumplimiento_meta IS NULL OR cumplimiento_supera IS NULL OR (sentido = 'directa' AND cumplimiento_meta < cumplimiento_supera) OR (sentido = 'indirecta' AND cumplimiento_meta > cumplimiento_supera)) AND (cumplimiento_minimo IS NULL OR cumplimiento_supera IS NULL OR (sentido = 'directa' AND cumplimiento_minimo < cumplimiento_supera) OR (sentido = 'indirecta' AND cumplimiento_minimo > cumplimiento_supera)))
+UNION ALL
+SELECT 'detalle_competencias' AS tabla, id, 'lote1_textos' AS regla FROM public.detalle_competencias WHERE NOT (comentario IS NULL OR char_length(comentario) <= 2000)
+UNION ALL
+SELECT 'detalle_competencias' AS tabla, id, 'lote1_finito' AS regla FROM public.detalle_competencias WHERE NOT ((puntaje IS NULL OR puntaje <> 'NaN'::numeric))
+UNION ALL
+SELECT 'evaluaciones', e.id, 'lote1_periodo_snapshot' FROM public.evaluaciones e JOIN public.config_periodo p ON p.id=e.periodo_id WHERE (e.anio,e.numero_periodo) IS DISTINCT FROM (p.anio,p.numero_periodo)
+) AS diagnostico
+ORDER BY tabla, id, regla;
+```
+
+Para contextualizar los objetivos señalados (estado y sello de su evaluación):
+
+```sql
+SELECT o.id AS objetivo_id, o.evaluacion_id, e.estado, e.cerrada_en,
+       o.objetivo, o.peso_objetivo, o.cumplimiento_minimo,
+       o.cumplimiento_meta, o.cumplimiento_supera, o.resultado_alcanzado
+FROM public.detalle_objetivos AS o
+JOIN public.evaluaciones AS e ON e.id = o.evaluacion_id
+ORDER BY o.evaluacion_id, o.orden;
+
+SELECT id, estado, cerrada_en, puntaje_objetivos, puntaje_competencias,
+       puntaje_final, puntaje_al_cierre, fecha_lista
+FROM public.evaluaciones
+WHERE puntaje_objetivos NOT BETWEEN 0 AND 5
+   OR puntaje_competencias NOT BETWEEN 0 AND 5
+   OR puntaje_final NOT BETWEEN 0 AND 5
+   OR puntaje_al_cierre NOT BETWEEN 0 AND 5
+   OR (estado = 'lista' AND (puntaje_final IS NULL OR fecha_lista IS NULL));
+```
+
+| Clase de dato | Decisión necesaria antes de aplicar |
+|---|---|
+| Objetivo vacío o peso cero/negativo en borrador sin sello | RRHH/evaluador decide completar o descartar la fila. Si se descarta, hacerlo con respaldo y bitácora que conserve identificador y contenido anterior. No ejecutar DELETE masivo automático |
+| Pesos positivos cuya suma o flags/snapshot son incorrectos | Confirmar el formato y la distribución aprobados para ese período; corregir mediante operación auditada. No repartir ni renormalizar pesos automáticamente |
+| Metas iguales/invertidas, NaN u otro dato crudo inválido | Confirmar el dato de origen y el sentido con su responsable; conservar antes/después en bitácora. No sustituir por cero ni inventar umbrales |
+| Resultado o puntaje fuera de [0,5], incluida la regresión 5,01 | Si no está sellado, RRHH valida el recálculo y su traza. Si está sellado, decisión expresa de RRHH y procedimiento H8 de corrección; conservar el sello y el resultado oficial original. Si el oficial original viola la nueva restricción, detener la migración y acordar expresamente cómo conservar ese legado antes de modificarlo: el esquema propuesto no permite ese valor y no lo sanea |
+| Lista sin fecha/puntajes o con detalles incompletos | Reconstruir desde evidencia verificable o reabrir con motivo y completar. No inventar fecha_lista ni convertir NULL en un puntaje ficticio |
+| Cadencia o período/snapshot discordantes | Determinar el período correcto desde la evidencia histórica; corregir la relación duplicada con traza y revisar consumidores. No copiar la frecuencia vigente a históricos |
+| Observaciones, comentarios o motivos demasiado largos | El responsable decide una versión resumida; conservar el original en la evidencia auditada. No truncar silenciosamente |
+
+Estas decisiones requieren aprobación operativa, no están autorizadas por la ejecución del
+LOTE 1. Volver a ejecutar el diagnóstico después de resolverlas. Aplicar luego el archivo
+con `ON_ERROR_STOP=1`, en una ventana sin escritores y siguiendo las instrucciones generales.
+Si falla, conservar la lista completa, hacer ROLLBACK si la sesión sigue abierta y resolver
+las causas antes de reintentar. No desactivar constraints ni usar NOT VALID para eludirlas.

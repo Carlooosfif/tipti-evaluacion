@@ -460,6 +460,12 @@ CREATE TABLE config_periodo (
     CHECK (fecha_fin >= fecha_inicio),
     CHECK (numero_periodo BETWEEN 1 AND periodos_por_anio)
 );
+-- La cantidad de períodos debe corresponder a la frecuencia snapshoteada.
+ALTER TABLE public.config_periodo ADD CONSTRAINT lote1_cadencia
+    CHECK (periodos_por_anio = CASE frecuencia WHEN 'anual' THEN 1 WHEN 'semestral' THEN 2 WHEN 'cuatrimestral' THEN 3 WHEN 'trimestral' THEN 4 WHEN 'bimensual' THEN 6 WHEN 'mensual' THEN 12 END);
+-- Clave de referencia para impedir snapshots con año o número ajenos al período.
+ALTER TABLE public.config_periodo ADD CONSTRAINT lote1_periodo_identidad UNIQUE (id, anio, numero_periodo);
+
 -- Regla de negocio: solo un período activo a la vez
 CREATE UNIQUE INDEX ux_periodo_activo ON config_periodo ((TRUE)) WHERE estado = 'activo';
 
@@ -567,6 +573,48 @@ CREATE TABLE evaluaciones (
     -- en el PDF, que es justo el fallo silencioso que H8 vino a cerrar.
     CHECK ((correcciones > 0) = corregida_tras_cierre)
 );
+-- Las secciones habilitadas tienen peso positivo; las deshabilitadas cero, y el total es 100.
+ALTER TABLE public.evaluaciones ADD CONSTRAINT lote1_pesos
+    CHECK (peso_objetivos BETWEEN 0
+        AND 100
+        AND peso_competencias BETWEEN 0
+        AND 100
+        AND peso_objetivos + peso_competencias = 100
+        AND usa_objetivos = (peso_objetivos > 0)
+        AND usa_competencias = (peso_competencias > 0));
+-- Los puntajes pueden ser NULL en borrador; los presentes son finitos y están en [0,5].
+ALTER TABLE public.evaluaciones ADD CONSTRAINT lote1_puntaje_objetivos
+    CHECK ((puntaje_objetivos IS NULL OR (puntaje_objetivos BETWEEN 0
+        AND 5
+        AND (puntaje_objetivos IS NULL OR puntaje_objetivos <> 'NaN'::numeric))));
+-- Los puntajes pueden ser NULL en borrador; los presentes son finitos y están en [0,5].
+ALTER TABLE public.evaluaciones ADD CONSTRAINT lote1_puntaje_competencias
+    CHECK ((puntaje_competencias IS NULL OR (puntaje_competencias BETWEEN 0
+        AND 5
+        AND (puntaje_competencias IS NULL OR puntaje_competencias <> 'NaN'::numeric))));
+-- Los puntajes pueden ser NULL en borrador; los presentes son finitos y están en [0,5].
+ALTER TABLE public.evaluaciones ADD CONSTRAINT lote1_puntaje_final
+    CHECK ((puntaje_final IS NULL OR (puntaje_final BETWEEN 0
+        AND 5
+        AND (puntaje_final IS NULL OR puntaje_final <> 'NaN'::numeric))));
+-- Los puntajes pueden ser NULL en borrador; los presentes son finitos y están en [0,5].
+ALTER TABLE public.evaluaciones ADD CONSTRAINT lote1_puntaje_al_cierre
+    CHECK ((puntaje_al_cierre IS NULL OR (puntaje_al_cierre BETWEEN 0
+        AND 5
+        AND (puntaje_al_cierre IS NULL OR puntaje_al_cierre <> 'NaN'::numeric))));
+-- Una evaluación lista necesita fecha y puntajes de todas las secciones habilitadas.
+ALTER TABLE public.evaluaciones ADD CONSTRAINT lote1_lista
+    CHECK (estado <> 'lista' OR (puntaje_final IS NOT NULL
+        AND fecha_lista IS NOT NULL
+        AND (NOT usa_objetivos OR puntaje_objetivos IS NOT NULL)
+        AND (NOT usa_competencias OR puntaje_competencias IS NOT NULL)));
+-- Evitar nombres vacíos y textos por encima de los límites funcionales aprobados.
+ALTER TABLE public.evaluaciones ADD CONSTRAINT lote1_textos
+    CHECK ((observaciones IS NULL OR char_length(observaciones) <= 5000)
+        AND (ultima_correccion_motivo IS NULL OR char_length(ultima_correccion_motivo) <= 1000));
+-- El año y número duplicados deben pertenecer al período referenciado.
+ALTER TABLE public.evaluaciones ADD CONSTRAINT lote1_periodo_snapshot FOREIGN KEY (periodo_id, anio, numero_periodo) REFERENCES public.config_periodo (id, anio, numero_periodo);
+
 -- El filtrado "mis evaluaciones" del evaluador va por CÉDULA (ver la nota de
 -- identidad vs contacto más arriba); este es el índice que lo sirve.
 CREATE INDEX ix_eval_evaluador ON evaluaciones (cedula_evaluador_actual, estado);
@@ -591,10 +639,52 @@ CREATE TABLE detalle_objetivos (
     peso_objetivo         NUMERIC(5,2) NOT NULL DEFAULT 100, -- peso del objetivo dentro de la sección
     resultado_alcanzado   NUMERIC(12,2),                   -- valor real alcanzado, ingresado por el evaluador
     puntaje               NUMERIC(3,1) CHECK (puntaje BETWEEN 0 AND 5),  -- calculado por sentido
-    puntaje_ponderado     NUMERIC(6,2),                    -- calculado: puntaje * peso_objetivo / 100
+    puntaje_ponderado     NUMERIC(8,4),                    -- calculado: puntaje * peso_objetivo / 100
     comentario            TEXT,
     UNIQUE (evaluacion_id, orden)
 );
+-- Cada objetivo aporta un peso positivo de hasta 100; el backend valida la suma exacta.
+ALTER TABLE public.detalle_objetivos ADD CONSTRAINT lote1_peso
+    CHECK (peso_objetivo > 0
+        AND peso_objetivo <= 100);
+-- Los valores crudos admiten negativos y NULL en borrador, pero nunca NaN.
+ALTER TABLE public.detalle_objetivos ADD CONSTRAINT lote1_cumplimiento_minimo
+    CHECK ((cumplimiento_minimo IS NULL OR cumplimiento_minimo <> 'NaN'::numeric));
+-- Los valores crudos admiten negativos y NULL en borrador, pero nunca NaN.
+ALTER TABLE public.detalle_objetivos ADD CONSTRAINT lote1_cumplimiento_meta
+    CHECK ((cumplimiento_meta IS NULL OR cumplimiento_meta <> 'NaN'::numeric));
+-- Los valores crudos admiten negativos y NULL en borrador, pero nunca NaN.
+ALTER TABLE public.detalle_objetivos ADD CONSTRAINT lote1_cumplimiento_supera
+    CHECK ((cumplimiento_supera IS NULL OR cumplimiento_supera <> 'NaN'::numeric));
+-- Los valores crudos admiten negativos y NULL en borrador, pero nunca NaN.
+ALTER TABLE public.detalle_objetivos ADD CONSTRAINT lote1_resultado_alcanzado
+    CHECK ((resultado_alcanzado IS NULL OR resultado_alcanzado <> 'NaN'::numeric));
+-- Los puntajes pueden ser NULL en borrador; los presentes son finitos y están en [0,5].
+ALTER TABLE public.detalle_objetivos ADD CONSTRAINT lote1_puntaje
+    CHECK ((puntaje IS NULL OR (puntaje BETWEEN 0
+        AND 5
+        AND (puntaje IS NULL OR puntaje <> 'NaN'::numeric))));
+-- Los puntajes pueden ser NULL en borrador; los presentes son finitos y están en [0,5].
+ALTER TABLE public.detalle_objetivos ADD CONSTRAINT lote1_puntaje_ponderado
+    CHECK ((puntaje_ponderado IS NULL OR (puntaje_ponderado BETWEEN 0
+        AND 5
+        AND (puntaje_ponderado IS NULL OR puntaje_ponderado <> 'NaN'::numeric))));
+-- Evitar nombres vacíos y textos por encima de los límites funcionales aprobados.
+ALTER TABLE public.detalle_objetivos ADD CONSTRAINT lote1_textos
+    CHECK (char_length(btrim(objetivo, chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(32) || chr(160) || chr(5760) || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197) || chr(8198) || chr(8199) || chr(8200) || chr(8201) || chr(8202) || chr(8232) || chr(8233) || chr(8239) || chr(8287) || chr(12288) || chr(65279))) > 0
+        AND (comentario IS NULL OR char_length(comentario) <= 2000));
+-- Los umbrales presentes respetan orden estricto; los borradores pueden estar incompletos.
+ALTER TABLE public.detalle_objetivos ADD CONSTRAINT lote1_metas
+    CHECK ((cumplimiento_minimo IS NULL OR cumplimiento_meta IS NULL OR (sentido = 'directa'
+        AND cumplimiento_minimo < cumplimiento_meta) OR (sentido = 'indirecta'
+        AND cumplimiento_minimo > cumplimiento_meta))
+        AND (cumplimiento_meta IS NULL OR cumplimiento_supera IS NULL OR (sentido = 'directa'
+        AND cumplimiento_meta < cumplimiento_supera) OR (sentido = 'indirecta'
+        AND cumplimiento_meta > cumplimiento_supera))
+        AND (cumplimiento_minimo IS NULL OR cumplimiento_supera IS NULL OR (sentido = 'directa'
+        AND cumplimiento_minimo < cumplimiento_supera) OR (sentido = 'indirecta'
+        AND cumplimiento_minimo > cumplimiento_supera)));
+
 
 CREATE TABLE detalle_competencias (
     id             SERIAL PRIMARY KEY,
@@ -606,6 +696,13 @@ CREATE TABLE detalle_competencias (
     comentario     TEXT,
     UNIQUE (evaluacion_id, competencia, orden_item)
 );
+-- Evitar nombres vacíos y textos por encima de los límites funcionales aprobados.
+ALTER TABLE public.detalle_competencias ADD CONSTRAINT lote1_textos
+    CHECK (comentario IS NULL OR char_length(comentario) <= 2000);
+-- NaN no representa una calificación válida, incluso en escritura SQL directa.
+ALTER TABLE public.detalle_competencias ADD CONSTRAINT lote1_finito
+    CHECK ((puntaje IS NULL OR puntaje <> 'NaN'::numeric));
+
 CREATE INDEX ix_detcomp_eval ON detalle_competencias (evaluacion_id);
 
 -- ============================================================================
@@ -834,5 +931,7 @@ BEGIN
     EXECUTE pg_catalog.format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC, app_rw, analytics_ro',
                               pg_catalog.current_database());
 END $$;
+
+
 
 COMMIT;

@@ -13,9 +13,14 @@
 //  puntaje_final           = Σ (puntaje_sección × peso_sección) / 100
 //                           usando los PESOS SNAPSHOT de la evaluación.
 //
+// Las entradas se normalizan antes del cálculo. Las contribuciones conservan
+// cuatro decimales; cada subtotal se redondea una vez a dos decimales. El final
+// pondera esos mismos subtotales persistidos y visibles.
 // Ninguna ponderación ni umbral está codificada aquí: todo llega como datos.
 // ============================================================================
-const round2 = (v) => Math.round(v * 100) / 100;
+const { decimal, numero } = require('../utils/evaluacionValidacion.util');
+const round2 = v => decimal(v, 2);
+const exigirEscala = v => { if (v !== null && (!Number.isFinite(v) || v < 0 || v > 5)) throw new Error('Puntaje fuera de escala'); return v; };
 
 // ----------------------------------------------------------------------------
 // Conversión resultado_alcanzado -> puntaje 0..5, según el SENTIDO del KPI.
@@ -48,7 +53,8 @@ function puntajeDesdeResultado({ resultado_alcanzado, cumplimiento_minimo,
   const resultado = resultado_alcanzado, minimo = cumplimiento_minimo,
         meta = cumplimiento_meta, supera = cumplimiento_supera;
   if ([resultado, minimo, meta, supera].some((v) => v === null || v === undefined)) return null;
-  const r = Number(resultado), min = Number(minimo), m = Number(meta), sup = Number(supera);
+  const [r, min, m, sup] = [resultado, minimo, meta, supera].map(v => numero(v, { almacenado: true }));
+  if (!['directa', 'indirecta'].includes(sentido) || !(sentido === 'directa' ? min < m && m < sup : min > m && m > sup)) throw new Error('Metas inválidas');
 
   if (sentido === 'indirecta') {
     if (r > min) return 0;
@@ -70,27 +76,39 @@ function puntajeDesdeResultado({ resultado_alcanzado, cumplimiento_minimo,
 // Subtotal de la sección Objetivos: suma de los puntajes ponderados ya
 // calculados (no una media renormalizada) — un objetivo sin resultado aún no
 // aporta, así el subtotal "en vivo" refleja el avance real, no una proyección.
-function puntajeObjetivos(objetivos) {
+function puntajeObjetivos(objetivos, redondeado = true) {
   if (!objetivos.length) return null;
   const calificados = objetivos.filter((o) => o.puntaje !== null && o.puntaje !== undefined);
   if (!calificados.length) return null;
-  const subtotal = calificados.reduce((a, o) => a + Number(o.puntaje_ponderado || 0), 0);
-  return round2(subtotal);
+  for (const o of objetivos) {
+    numero(o.puntaje, { almacenado: true, min: 0, max: 5 });
+    if (o.peso_objetivo !== undefined && !(numero(o.peso_objetivo, { almacenado: true, min: 0, max: 100 }) > 0)) throw new Error('Peso inválido');
+  }
+  // Sumar diezmilésimas enteras, sin redondear las contribuciones individuales.
+  const subtotal = calificados.reduce((a, o) => a + (o.peso_objetivo === undefined
+    ? Math.round(Number(o.puntaje_ponderado || 0) * 10000)
+    : Number(o.puntaje) * Math.round(Number(o.peso_objetivo) * 100)), 0) / 10000;
+  return exigirEscala(redondeado ? round2(subtotal) : subtotal);
 }
 
-function puntajeCompetencias(items) {
+function puntajeCompetencias(items, redondeado = true) {
   const validos = items.filter((i) => i.puntaje !== null);
   if (!validos.length) return null;
-  const porComp = {};
+  const porComp = Object.create(null);
   for (const i of validos) {
+    numero(i.puntaje, { almacenado: true, decimales: 1, min: 1, max: 5 });
     (porComp[i.competencia] = porComp[i.competencia] || []).push(Number(i.puntaje));
   }
   const medias = Object.values(porComp).map((arr) => arr.reduce((a, b) => a + b, 0) / arr.length);
-  return round2(medias.reduce((a, b) => a + b, 0) / medias.length);
+  const media = medias.reduce((a, b) => a + b, 0) / medias.length;
+  return exigirEscala(redondeado ? round2(media) : media);
 }
 
 // Cálculo completo de la evaluación con sus pesos snapshot
 function calcular(ev, detalles) {
+  const pesoObjetivos = numero(ev.peso_objetivos, { almacenado: true, min: 0, max: 100 });
+  const pesoCompetencias = numero(ev.peso_competencias, { almacenado: true, min: 0, max: 100 });
+  if (pesoObjetivos === null || pesoCompetencias === null || Math.round(pesoObjetivos * 100) + Math.round(pesoCompetencias * 100) !== 10000 || Boolean(ev.usa_objetivos) !== (pesoObjetivos > 0) || Boolean(ev.usa_competencias) !== (pesoCompetencias > 0)) throw new Error('Snapshot de pesos inválido');
   const pObj = ev.usa_objetivos ? puntajeObjetivos(detalles.objetivos) : null;
   const pComp = ev.usa_competencias ? puntajeCompetencias(detalles.competencias) : null;
 
@@ -102,9 +120,9 @@ function calcular(ev, detalles) {
        (pComp || 0) * Number(ev.peso_competencias)) / 100);
   }
   return {
-    puntaje_objetivos: pObj,
-    puntaje_competencias: pComp,
-    puntaje_final: final,
+    puntaje_objetivos: pObj === null ? null : round2(pObj),
+    puntaje_competencias: pComp === null ? null : round2(pComp),
+    puntaje_final: exigirEscala(final),
   };
 }
 

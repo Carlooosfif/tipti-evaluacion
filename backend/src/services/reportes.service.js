@@ -12,6 +12,7 @@
 const PDFDocument = require('pdfkit');
 const ExcelJS = require('exceljs');
 const db = require('../config/db');
+const { formatoPonderado } = require('../utils/formatoPonderado.util');
 const { AppError } = require('../middleware/error');
 const configRepo = require('../repositories/config.repo');
 const empresaRepo = require('../repositories/empresa.repo');
@@ -223,7 +224,7 @@ module.exports = {
           { label: 'Ponderado', width: 65, align: 'right' },
         ],
         filas: objetivos.map((o) => ([
-          o.orden, o.objetivo, num(o.resultado_alcanzado), o.puntaje ?? '—', num(o.puntaje_ponderado),
+          o.orden, o.objetivo, num(o.resultado_alcanzado), o.puntaje ?? '—', formatoPonderado(o.puntaje_ponderado),
         ])),
       });
       doc.font('Helvetica').fontSize(8).fillColor(GRIS)
