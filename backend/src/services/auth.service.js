@@ -1,14 +1,16 @@
 // ============================================================================
 // services/auth.service.js — Emisión de sesiones
 // ----------------------------------------------------------------------------
-// Dos vías de autenticación, una sola forma de sesión (JWT propio):
+// Tres vías de autenticación, una sola forma de sesión (JWT propio,
+// emitirSesion):
 //
-//  1. dev-login (AUTH_MODE=dev): recibe un correo existente en la réplica
-//     local y emite sesión. Permite probar los roles sin OAuth. Rechaza a
-//     cualquier colaborador con rol NULL: esos son colaboradores EVALUADOS (un
-//     dato, no una cuenta) y nunca deben poder iniciar sesión.
-//  2. google: recibe el ID token de Google Identity Services y lo VERIFICA
-//     (ver googleLogin). Es la única vía en producción.
+//  1. dev-login: SOLO con NODE_ENV=test (Jest y la pila de la e2e). Recibe un
+//     correo existente y emite sesión. Rechaza a cualquier colaborador con rol
+//     NULL: esos son colaboradores EVALUADOS (un dato, no una cuenta).
+//  2. google (AUTH_MODE=google): recibe el ID token de Google Identity
+//     Services y lo VERIFICA (ver googleLogin).
+//  3. correo (AUTH_MODE=correo): código de 6 dígitos por correo, en
+//     services/loginCorreo.service.js.
 //
 // En ambos casos el ROL sale de la base de datos, jamás del cliente, y nunca
 // se crea una cuenta al iniciar sesión: quien no la tenga, no entra.
@@ -16,8 +18,8 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const { OAuth2Client } = require('google-auth-library');
-const { JWT_SECRET, JWT_EXPIRES, AUTH_MODE, GOOGLE_ALLOWED_DOMAIN, GOOGLE_CLIENT_ID,
-        esProduccion } = require('../config/env');
+const { JWT_SECRET, JWT_EXPIRES, GOOGLE_ALLOWED_DOMAIN, GOOGLE_CLIENT_ID,
+        esProduccion, esTest } = require('../config/env');
 const db = require('../config/db');
 const { AppError } = require('../middleware/error');
 const { correoPermitido, dominioDe, dominiosParaHd, textoPermitidos } = require('../utils/dominios.util');
@@ -287,11 +289,11 @@ async function verificarIdentidadGoogle(idToken, { peticion = crypto.randomUUID(
 
 module.exports = {
   devLogin: async (correo) => {
-    // Defensa en profundidad: en producción esta ruta ni se monta (404, ver
-    // routes/index.js) y el arranque aborta si AUTH_MODE≠google (validar.js).
-    // Esta comprobación cubre el caso de invocar el service directamente.
-    if (AUTH_MODE !== 'dev' || esProduccion) {
-      throw new AppError(403, 'Login simulado deshabilitado: use OAuth 2.0');
+    // Defensa en profundidad: fuera de NODE_ENV=test esta ruta ni se monta
+    // (404, ver routes/index.js). Esta comprobación cubre el caso de invocar
+    // el servicio directamente.
+    if (!esTest || esProduccion) {
+      throw new AppError(403, 'Login simulado deshabilitado: solo existe en las pruebas automáticas');
     }
     if (!correo) throw new AppError(400, 'Debe indicar un correo');
     const colab = await colaboradoresRepo.porCorreo(correo);
@@ -376,6 +378,9 @@ module.exports = {
 
   // Los dos pasos seguidos, sin limitador en medio (pruebas y llamadas internas).
   googleLogin: async (idToken) => module.exports.autorizarGoogle(await verificarIdentidadGoogle(idToken)),
+
+  // La comparten los tres logins (dev, Google y código de correo).
+  emitirSesion,
 
   ClienteGoogle,
   crearClienteGoogle,

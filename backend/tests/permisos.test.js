@@ -54,7 +54,8 @@ describe('mecanismo: denegado por defecto', () => {
 
   test('las únicas rutas públicas son las del login y la marca que el login necesita', () => {
     expect(rutas.filter((r) => r.publica).map(etiqueta).sort()).toEqual([
-      'GET /api/config-empresa', 'POST /api/auth/dev-login', 'POST /api/auth/google']);
+      'GET /api/config-empresa', 'POST /api/auth/correo/solicitar', 'POST /api/auth/correo/verificar',
+      'POST /api/auth/dev-login', 'POST /api/auth/google']);
   });
 
   test('cada permiso solo menciona roles que existen', () => {

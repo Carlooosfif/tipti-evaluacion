@@ -50,7 +50,7 @@ PERFIL = (os.environ.get("SEED_PERFIL") or "").strip().lower()
 DEMO_JSON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "demo.json")
 
 TABLAS = ["clasificaciones_tendencia", "modelo_versiones", "historial_reasignacion",
-          "bitacora", "notificaciones_outbox", "detalle_competencias",
+          "bitacora", "notificaciones_outbox", "codigos_acceso", "detalle_competencias",
           "detalle_objetivos", "evaluaciones", "config_periodo", "colaboradores",
           "intervencion_competencias", "catalogo_intervenciones",
           "catalogo_competencia_items",

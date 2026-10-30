@@ -92,8 +92,8 @@ describe('correos exactos (D1, plan del seed 2026-10-29)', () => {
       dominios_correo: LISTA, actualizado_por: 'carlos@gmail.com', actualizado_en: '2026-10-29' });
     const r = await empresa.obtener();
     expect(Object.keys(r).sort()).toEqual(['color_primario', 'dias_activacion_periodo', 'dominios_correo',
-      'frecuencia_evaluacion', 'logo_imagen', 'logo_texto', 'nombre_empresa', 'nombre_sistema',
-      'periodos_por_anio'].sort());
+      'frecuencia_evaluacion', 'logo_imagen', 'logo_texto', 'metodo_acceso', 'nombre_empresa',
+      'nombre_sistema', 'periodos_por_anio'].sort());
     expect(JSON.stringify(r)).not.toMatch(/gmail/);
   });
 

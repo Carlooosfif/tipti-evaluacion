@@ -17,13 +17,13 @@ const path = require('path');
 
 const RUTA_DOC = path.join(__dirname, '..', '..', 'docs', 'matriz-rbac.md');
 
-// La matriz no puede depender del .env de quien la genere: el login simulado
-// solo se monta con AUTH_MODE=dev fuera de producción, y si aparece o no
-// cambiaría el documento según la máquina. Se fija el entorno de desarrollo
-// antes de cargar el enrutador (dotenv no pisa variables ya definidas).
+// La matriz no puede depender del .env de quien la genere: qué rutas de
+// acceso se montan depende de NODE_ENV y AUTH_MODE. Se fija NODE_ENV=test, el
+// único entorno que monta las TRES (login simulado, Google y código por
+// correo), antes de cargar el enrutador (dotenv no pisa variables definidas).
 function cargarEnrutador() {
-  process.env.NODE_ENV = process.env.NODE_ENV === 'test' ? 'test' : 'development';
-  process.env.AUTH_MODE = 'dev';
+  process.env.NODE_ENV = 'test';
+  process.env.AUTH_MODE = 'correo';
   // La matriz describe todas las rutas que pueden existir: también la del
   // generador de muestra, que solo se monta en la pila de la e2e.
   process.env.DATOS_MUESTRA_HABILITADOS = '1';

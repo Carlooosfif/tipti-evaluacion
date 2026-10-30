@@ -47,12 +47,50 @@ describe('el generador de datos de muestra no existe en producción (plan del se
 
 describe('H1 — el login simulado no puede existir en producción', () => {
   test.each([
-    ['dev', 'el valor por defecto de docker-compose'],
+    ['dev', 'el antiguo login simulado'],
     [undefined, 'sin definir'],
     ['', 'vacío'],
     ['simulado', 'cualquier otro valor'],
   ])('AUTH_MODE=%p aborta el arranque (%s)', (AUTH_MODE) => {
     expect(variables(variantes({ AUTH_MODE }))).toContain('AUTH_MODE');
+  });
+
+  test.each([' google ', 'google'])('LC2-02: AUTH_MODE=%p exige igual el client ID de Google (vacío o inválido)', (AUTH_MODE) => {
+    expect(variables(variantes({ AUTH_MODE, GOOGLE_CLIENT_ID: '' }))).toContain('GOOGLE_CLIENT_ID');
+    expect(variables(variantes({ AUTH_MODE, GOOGLE_CLIENT_ID: 'invalido' }))).toContain('GOOGLE_CLIENT_ID');
+  });
+
+  test('AUTH_MODE=" correo " se admite normalizado, sin exigir Google', () => {
+    expect(variables(variantes({ AUTH_MODE: ' correo ', GOOGLE_CLIENT_ID: '' }))).toEqual([]);
+  });
+
+  test('AUTH_MODE=correo con SMTP real autenticado y TLS arranca', () => {
+    expect(variables(variantes({ AUTH_MODE: 'correo', GOOGLE_CLIENT_ID: '' }))).toEqual([]);
+  });
+
+  test('AUTH_MODE=correo con un SMTP de captura (Mailpit) aborta: los códigos no llegarían', () => {
+    expect(variables(variantes({ AUTH_MODE: 'correo', SMTP_HOST: 'mailpit' }))).toContain('SMTP_HOST');
+  });
+
+  test('AUTH_MODE=correo sin usuario SMTP aborta', () => {
+    expect(variables(variantes({ AUTH_MODE: 'correo', SMTP_USER: '', SMTP_PASS: '' }))).toContain('SMTP_USER');
+  });
+
+  test('AUTH_MODE=correo exige el TLS de producción (revisarSmtp)', () => {
+    expect(variables(variantes({ AUTH_MODE: 'correo', SMTP_SECURE: 'quizas' }))).toContain('SMTP_SECURE');
+  });
+});
+
+describe('fuera de producción también: google o correo (el login simulado solo en test)', () => {
+  test.each(['dev', 'simulado'])('AUTH_MODE=%p en desarrollo aborta, con un mensaje que dice qué hacer', (AUTH_MODE) => {
+    const e = validarConfiguracion({ NODE_ENV: 'development', AUTH_MODE }).find((x) => x.variable === 'AUTH_MODE');
+    expect(e.mensaje).toMatch(/AUTH_MODE=correo/);
+  });
+  test.each(['google', 'correo', undefined])('AUTH_MODE=%p en desarrollo arranca', (AUTH_MODE) => {
+    expect(variables({ NODE_ENV: 'development', AUTH_MODE })).toEqual([]);
+  });
+  test('con NODE_ENV=test no se mira (Jest y la e2e)', () => {
+    expect(variables({ NODE_ENV: 'test', AUTH_MODE: 'dev' })).toEqual([]);
   });
 
   test('AUTH_MODE=google sin GOOGLE_CLIENT_ID también aborta', () => {
@@ -195,7 +233,7 @@ describe('desarrollo: los valores locales son legítimos', () => {
   test.each(['development', undefined, 'test'])('NODE_ENV=%p no exige nada', (NODE_ENV) => {
     expect(validarConfiguracion({
       NODE_ENV,
-      AUTH_MODE: 'dev',
+      AUTH_MODE: 'correo',
       JWT_SECRET: 'dev-secret-cambiar-en-produccion',
       SERVICE_TOKEN: 'dev-service-token',
       DATABASE_URL: 'postgresql://app_rw:app_rw_dev@db:5432/tipti_eval',

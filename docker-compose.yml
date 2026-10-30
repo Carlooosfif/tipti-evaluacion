@@ -68,16 +68,19 @@ services:
       # este compose obtiene las exigencias estrictas de config/validar.js:
       # OAuth obligatorio, secretos propios, CORS declarado). Este compose es
       # el de DESARROLLO, así que lo declara y por eso aquí siguen valiendo los
-      # valores *_dev de abajo y el login simulado.
+      # valores *_dev de abajo. El login simulado ya no existe en desarrollo:
+      # se entra con AUTH_MODE, como en producción.
       #
       # Para desplegar de verdad: NO uses este archivo tal cual. Quita esta
-      # línea, define los secretos reales (ver .env.example) y AUTH_MODE=google.
+      # línea y define los secretos reales y AUTH_MODE (ver .env.example).
       NODE_ENV: development
       DATABASE_URL: postgresql://app_rw:${APP_RW_PASSWORD:-app_rw_dev}@db:5432/tipti_eval
       ANALYTICS_URL: http://analytics:8000
       SERVICE_TOKEN: ${SERVICE_TOKEN:-dev-service-token}
       JWT_SECRET: ${JWT_SECRET:-dev-secret-cambiar-en-produccion}
-      AUTH_MODE: ${AUTH_MODE:-dev}
+      # Método de acceso: 'correo' (código por correo; en desarrollo, léelo en
+      # Mailpit http://127.0.0.1:8025 o en tu buzón si usas Zoho) o 'google'.
+      AUTH_MODE: ${AUTH_MODE:-correo}
       # Audiencia contra la que se verifican los ID tokens de Google (A-01).
       # Hay que nombrarla aquí: que esté en .env no basta, Compose solo usa el
       # .env para interpolar las variables que se declaran.
@@ -138,12 +141,11 @@ services:
   frontend:
     build:
       context: ./frontend
-      # Vite fija estas variables AL CONSTRUIR: tras cambiarlas en .env hay que
-      # reconstruir el frontend. Salen de las MISMAS variables que usa el
-      # backend, así que no pueden desalinearse.
+      # Vite fija el client ID AL CONSTRUIR: tras cambiarlo en .env hay que
+      # reconstruir el frontend. Sale de la MISMA variable que usa el backend.
+      # El método de acceso lo lee la pantalla del backend, no se fija aquí.
       args:
         VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-        VITE_AUTH_MODE: ${AUTH_MODE:-dev}
     ports:
       - "8080:80"
     depends_on:

@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const authService = require('../services/auth.service');
+const loginCorreo = require('../services/loginCorreo.service');
 
 module.exports = {
   devLogin: async (req, res, next) => {
@@ -32,6 +33,17 @@ module.exports = {
     if (req.errorGoogle) return next(req.errorGoogle);
     try { return res.json(await authService.autorizarGoogle(req.identidadGoogle)); }
     catch (e) { return next(e); }
+  },
+
+  // Login por código de correo. 202: la respuesta sale antes de mirar la base
+  // y es la misma exista o no la cuenta (services/loginCorreo.service.js).
+  correoSolicitar: (req, res, next) => {
+    try { res.status(202).json(loginCorreo.solicitar(req.body?.correo)); }
+    catch (e) { next(e); }
+  },
+  correoVerificar: async (req, res, next) => {
+    try { res.json(await loginCorreo.verificar(req.body?.correo, req.body?.codigo)); }
+    catch (e) { next(e); }
   },
 
   me: (req, res) => res.json({ usuario: req.user }),

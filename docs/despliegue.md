@@ -3,6 +3,32 @@
 Notas de despliegue que afectan a la seguridad del inicio de sesión. La guía
 completa de instalación (asistente de primer arranque) es parte de la Fase 5.
 
+## Método de acceso (`AUTH_MODE`)
+
+Cada instalación elige **uno**; solo existen las rutas de ese método:
+
+| `AUTH_MODE` | Cómo se entra | Requisitos en producción |
+|---|---|---|
+| `google` | Botón de Google; se exige cuenta local activa con rol y dominio permitido (ver abajo) | `GOOGLE_CLIENT_ID` con formato válido |
+| `correo` | La persona escribe su correo y recibe un **código de 6 dígitos** que vence en 10 minutos | SMTP real (no `mailpit`), con usuario y contraseña y TLS (ver «Correo saliente», Zoho) |
+
+**Login por código de correo:**
+- **Sin enumeración de cuentas:** la pantalla responde lo mismo exista o no la
+  cuenta. Solo se envía un código a cuentas activas, con rol y con su correo en
+  `dominios_correo` (dominios o correos exactos).
+- **El código:** se guarda como HMAC (nunca en claro), sirve una vez, admite 5
+  intentos y se invalida al pedir otro. Reenvío a los 60 s.
+- **Límites por proceso:** con varias réplicas del backend haría falta un
+  almacén compartido para los limitadores.
+- **Envío inmediato y directo** (no por la cola de notificaciones): llega en
+  segundos. Si el SMTP falla, la persona pide otro código; el fallo queda en la
+  bitácora (`codigo_acceso_no_enviado`).
+- **Cambiar de método no revoca las sesiones abiertas.** Para cortar un acceso
+  de inmediato, se desactiva la cuenta.
+
+El login simulado (correo sin credencial) solo existe con `NODE_ENV=test`, en
+las pruebas automáticas; en desarrollo se entra igual que en producción.
+
 ## Dominios de acceso y cuentas de Google
 
 Solo pueden iniciar sesión las cuentas de Google cuyo correo pertenece a uno de

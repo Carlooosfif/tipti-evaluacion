@@ -12,8 +12,9 @@
 // ============================================================================
 const { Router } = require('express');
 const { permitir, publica } = require('../middleware/rbac');
-const { limitadorGoogle } = require('../middleware/limitadores');
-const { NODE_ENV, esProduccion, AUTH_MODE, DATOS_MUESTRA_HABILITADOS } = require('../config/env');
+const { limitadorGoogle, limitadorSolicitarIP, limitadorSolicitarCorreo, limitadorVerificarIP,
+        limitadorVerificarCorreo } = require('../middleware/limitadores');
+const { NODE_ENV, esProduccion, esTest, AUTH_MODE, DATOS_MUESTRA_HABILITADOS } = require('../config/env');
 const db = require('../config/db');
 
 const auth = require('../controllers/auth.controller');
@@ -37,20 +38,32 @@ const identidad = require('../controllers/identidad.controller');
 const router = Router();
 
 // --- Autenticación ---
-// H1: el login simulado NO EXISTE en producción — la ruta ni siquiera se
-// monta, así que responde 404. Se prefiere a un 403: una puerta cerrada sigue
-// siendo una puerta, y su sola presencia anuncia que el modo existe. El
-// arranque además aborta si alguien despliega con AUTH_MODE≠google (ver
-// config/validar.js), de modo que esta condición es la segunda línea, no la
-// primera.
-if (!esProduccion && AUTH_MODE === 'dev') {
-  router.post('/auth/dev-login', publica('login simulado; solo existe en desarrollo'), auth.devLogin);
+// Un método por instalación (AUTH_MODE, 2026-10-29): solo se monta la ruta del
+// elegido; la otra responde 404. Una puerta que no se usa no existe.
+//
+// H1: el login simulado solo existe con NODE_ENV=test (Jest y la pila
+// desechable de la e2e). Ni en desarrollo ni en producción: en desarrollo se
+// entra con el mismo método que en producción. En test se montan además los
+// dos métodos, para que las pruebas y la matriz RBAC vean todas las rutas.
+const pruebas = esTest && !esProduccion;
+if (pruebas) {
+  router.post('/auth/dev-login', publica('login simulado; solo existe con NODE_ENV=test'), auth.devLogin);
 }
-// Verificar -> limitar -> autorizar (H2): el limitador va EN MEDIO para que su
-// clave salga de lo que Google ha probado (el `sub`) o, si no hay prueba, de
-// la IP. Nunca del cuerpo ni de un token sin verificar.
-router.post('/auth/google', publica('es la propia puerta de entrada'),
-  auth.googleVerificar, limitadorGoogle, auth.googleAutorizar);
+if (pruebas || AUTH_MODE === 'google') {
+  // Verificar -> limitar -> autorizar (H2): el limitador va EN MEDIO para que
+  // su clave salga de lo que Google ha probado (el `sub`) o, si no hay
+  // prueba, de la IP. Nunca del cuerpo ni de un token sin verificar.
+  router.post('/auth/google', publica('es la propia puerta de entrada'),
+    auth.googleVerificar, limitadorGoogle, auth.googleAutorizar);
+}
+if (pruebas || AUTH_MODE === 'correo') {
+  // Código de 6 dígitos por correo (services/loginCorreo.service.js). Límites
+  // por IP y por el correo ENVIADO (exista o no la cuenta), antes de todo.
+  router.post('/auth/correo/solicitar', publica('pide un código de acceso; misma respuesta exista o no la cuenta'),
+    limitadorSolicitarIP, limitadorSolicitarCorreo, auth.correoSolicitar);
+  router.post('/auth/correo/verificar', publica('es la propia puerta de entrada'),
+    limitadorVerificarIP, limitadorVerificarCorreo, auth.correoVerificar);
+}
 router.get('/auth/me', ...permitir('sesion.ver'), auth.me);
 
 // H2: diagnóstico técnico. Es información de INFRAESTRUCTURA (entorno, modo de

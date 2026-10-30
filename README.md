@@ -12,7 +12,11 @@ cp .env.example .env
 docker compose --profile dev up --build
 ```
 
-Abrir **http://localhost:8080** e ingresar con los accesos rápidos de desarrollo:
+Abrir **http://localhost:8080**. Con `AUTH_MODE=correo` (el de `.env.example`)
+se escribe el correo y se entra con el código de 6 dígitos que llega por correo:
+con `SMTP_HOST=mailpit` se lee en **http://127.0.0.1:8025**; con un SMTP real
+(Zoho), en el buzón, siempre que esté en `SMTP_DESTINATARIOS_PERMITIDOS`.
+Cuentas de la base de demo:
 
 | Rol | Correo |
 |---|---|

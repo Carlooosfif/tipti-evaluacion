@@ -30,6 +30,7 @@ const { AppError } = require('../middleware/error');
 const repo = require('../repositories/empresa.repo');
 const { FRECUENCIAS, periodosPorAnio } = require('../utils/periodo.util');
 const zona = require('../config/zona');
+const { AUTH_MODE } = require('../config/env');
 const { normalizarDominios, dominioDe, correoPermitido, soloDominios, soloCorreos } = require('../utils/dominios.util');
 
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
@@ -80,8 +81,11 @@ const CAMPOS_PUBLICOS = ['nombre_empresa', 'nombre_sistema', 'color_primario', '
   'logo_imagen', 'frecuencia_evaluacion', 'dias_activacion_periodo'];
 function publica(cfg) {
   const out = Object.fromEntries(CAMPOS_PUBLICOS.map((c) => [c, cfg[c] ?? null]));
+  // metodo_acceso: con qué se entra ('google' o 'correo'). La interfaz lo lee
+  // aquí, en tiempo de ejecución, en vez de fijarlo al construir: así frontend
+  // y backend no pueden discrepar (plan del login por correo, L3).
   return { ...out, dominios_correo: soloDominios(cfg.dominios_correo),
-           periodos_por_anio: periodosPorAnio(cfg.frecuencia_evaluacion) };
+           periodos_por_anio: periodosPorAnio(cfg.frecuencia_evaluacion), metodo_acceso: AUTH_MODE };
 }
 
 module.exports = {

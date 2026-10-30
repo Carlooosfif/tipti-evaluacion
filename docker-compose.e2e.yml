@@ -55,8 +55,11 @@ services:
   backend:
     build: ./backend
     environment:
-      NODE_ENV: development
-      AUTH_MODE: dev
+      # NODE_ENV=test: el ÚNICO entorno con login simulado (la matriz RBAC entra
+      # con él como cada rol) y con las tres rutas de acceso montadas. Su método
+      # es 'correo', que prueba e2e/correo.pg.mjs (sin SMTP: modo consola).
+      NODE_ENV: test
+      AUTH_MODE: correo
       DATABASE_URL: postgresql://app_rw:app_rw_dev@db:5432/tipti_eval_e2e
       ANALYTICS_URL: http://analytics:8000
       SERVICE_TOKEN: e2e-service-token

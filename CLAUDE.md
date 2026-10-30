@@ -134,10 +134,42 @@ propia secuencia en `pg_temp` para resucitar un JWT revocado. Además, los roles
 de la aplicación no tienen `TEMPORARY` sobre la base.
 
 **El arranque falla antes que arrancar inseguro.** En producción, el proceso no
-levanta si `AUTH_MODE` no es `google`, si falta un secreto, si mide menos de 32
-caracteres o si conserva un valor de `.env.example` — con un mensaje que dice
-qué variable y por qué. El login simulado no existe fuera de desarrollo: la
-ruta ni se monta. Ver `config/validar.js`. El compose de desarrollo declara
+levanta si `AUTH_MODE` no es `google` o `correo`, si falta un secreto, si
+mide menos de 32 caracteres o si conserva un valor de `.env.example` — con un
+mensaje que dice qué variable y por qué. Con `correo` exige además un SMTP
+real (no de captura), autenticado y con TLS. **El login simulado solo existe
+con `NODE_ENV=test`** (Jest y la pila de la e2e): ni en desarrollo ni en
+producción se monta su ruta. Ver `config/validar.js`.
+
+**Un método de acceso por instalación (2026-10-29).** `AUTH_MODE` = `google`
+(botón de Google) o `correo` (código de 6 dígitos por correo), igual en
+desarrollo que en producción; solo se montan las rutas del elegido (en test,
+las tres). La interfaz lo lee de `GET /config-empresa` (`metodo_acceso`), no
+de un build arg. El login por correo vive en `services/loginCorreo.service.js`
+y `utils/codigoAcceso.util.js`:
+- **Sin enumeración:** `solicitar` responde 202 con el mismo texto ANTES de
+  mirar la base; el trabajo va en segundo plano. Solo genera y envía a cuentas
+  activas, con rol y correo permitido (`dominios_correo`, correos exactos
+  incluidos). `verificar` da el MISMO 401 por cualquier fallo; el motivo solo
+  en la bitácora (`login_correo_fallido`), nunca el código.
+- **El código:** en `codigos_acceso` solo su HMAC-SHA256 (cédula + correo +
+  código) con clave derivada de `JWT_SECRET` por HKDF; 10 minutos, 5
+  intentos, un solo uso, uno vigente por cuenta (índice único parcial),
+  comparación con `timingSafeEqual`. `analytics_ro` no lee la tabla.
+- **Envío directo, sin outbox:** la outbox guarda el cuerpo en la base (el
+  código quedaría en claro) y tarda hasta 10 s; `correo.service` sigue
+  imponiendo TLS, plazo y `SMTP_DESTINATARIOS_PERMITIDOS`.
+- **Límites** (memoria, por proceso): solicitar 5/h por correo enviado (exista
+  o no) y 20/15 min por IP; verificar 10/15 min por correo y 30 por IP.
+- **Sesión:** `auth.service::emitirSesion`, como los otros logins.
+- **Tiempos (LC-01, LC-02, LC2-01):** `verificar` ejecuta SIEMPRE las mismas
+  7 sentencias (también sin cuenta o sin código) y tarda al menos 300 ms. Se
+  serializa con un bloqueo CONSULTIVO cuya clave es el correo enviado, nunca
+  con `FOR UPDATE` sobre la fila de la cuenta (solo esperaba si existía, y
+  también tras una carga CSV). El vencimiento se decide con `clock_timestamp()`
+  tras los bloqueos y se vuelve a exigir al consumir; `lock_timeout` de 5 s.
+  Al tocar este servicio, el test «mismas sentencias en todos los caminos» de
+  `tests/loginCorreo.test.js` tiene que seguir pasando. El compose de desarrollo declara
 `NODE_ENV: development` explícitamente, porque la imagen trae `production`
 cableado en su Dockerfile (seguro por defecto).
 

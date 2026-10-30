@@ -720,6 +720,36 @@ CREATE INDEX ix_outbox_pendientes ON notificaciones_outbox (proximo_intento)
 CREATE INDEX ix_outbox_enviando ON notificaciones_outbox (reclamado_hasta)
     WHERE estado = 'enviando';
 
+-- 3.3 Códigos de acceso por correo (AUTH_MODE=correo, 2026-10-29). Estado de
+--     CORTA vida, no auditoría: la auditoría va en la bitácora
+--     (codigo_acceso_*, login_correo*). Plan:
+--     docs/revisiones/2026-10-29-login-correo-plan.md.
+--   * El código NUNCA se guarda: solo HMAC-SHA256(cédula, correo, código) con
+--     una clave derivada de JWT_SECRET (utils/codigoAcceso.util.js). Con un
+--     millón de códigos posibles, un hash sin clave se rompería sin conexión.
+--   * Vence a los 10 minutos (CHECK), admite 5 intentos (CHECK) y es de un
+--     solo uso (usado_en).
+--   * Uno VIGENTE por cuenta (índice único parcial): pedir otro invalida el
+--     anterior (invalidado_en) en la misma transacción.
+--   * analytics_ro no la lee (REVOKE al final del archivo).
+CREATE TABLE codigos_acceso (
+    id             BIGSERIAL PRIMARY KEY,
+    cedula         VARCHAR(15) NOT NULL REFERENCES colaboradores(cedula),
+    hash           BYTEA NOT NULL CONSTRAINT codigos_acceso_hash_check CHECK (octet_length(hash) = 32),
+    creado_en      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expira_en      TIMESTAMPTZ NOT NULL,
+    intentos       SMALLINT NOT NULL DEFAULT 0
+                   CONSTRAINT codigos_acceso_intentos_check CHECK (intentos BETWEEN 0 AND 5),
+    usado_en       TIMESTAMPTZ,
+    invalidado_en  TIMESTAMPTZ,
+    CONSTRAINT codigos_acceso_vigencia_check
+        CHECK (expira_en > creado_en AND expira_en <= creado_en + interval '10 minutes'),
+    -- Un código usado no se invalida después, ni al revés: termina de UNA forma.
+    CONSTRAINT codigos_acceso_final_check CHECK (usado_en IS NULL OR invalidado_en IS NULL)
+);
+CREATE UNIQUE INDEX ux_codigo_acceso_vigente ON codigos_acceso (cedula)
+    WHERE usado_en IS NULL AND invalidado_en IS NULL;
+
 -- ============================================================================
 -- 4. ANALÍTICA (RF-08) — salidas del microservicio y human-in-the-loop
 -- ============================================================================
@@ -789,6 +819,9 @@ GRANT UPDATE (modelo_version_id, etiqueta_modelo, probabilidad, features,
    ON clasificaciones_tendencia TO analytics_ro;
 GRANT UPDATE (activo) ON modelo_versiones TO analytics_ro;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO analytics_ro;
+-- Los códigos de acceso (hash) no son datos de desempeño: la analítica no los lee.
+REVOKE ALL ON codigos_acceso FROM analytics_ro;
+REVOKE ALL ON SEQUENCE codigos_acceso_id_seq FROM analytics_ro;
 
 -- Ningún rol de la aplicación crea objetos temporales (S1, revisión
 -- 2026-10-28). Ni el backend ni la analítica los usan, y un objeto en pg_temp

@@ -38,7 +38,8 @@ const cuentaDe = (req) => (req.path === '/dev-login' ? String(req.body?.correo |
 const limitadorAuth = rateLimit({
   ...comunes,
   max: LOGIN_MAX_INTENTOS,
-  skip: (req) => req.path === '/google',
+  // /google y /correo/* tienen sus propios limitadores, con sus claves.
+  skip: (req) => req.path === '/google' || req.path.startsWith('/correo/'),
   keyGenerator: (req) => `${ipKeyGenerator(req.ip)}:${cuentaDe(req)}`,
   message: { error: 'Demasiados intentos de autenticación para esta cuenta. Espera unos minutos.' },
 });
@@ -54,6 +55,25 @@ const claveGoogle = (req) => (req.identidadGoogle
   ? `sub:${req.identidadGoogle.sub}`
   : `ip:${ipKeyGenerator(req.ip)}`);
 
+// Login por código de correo (AUTH_MODE=correo; plan 2026-10-29, L5). La
+// clave por correo es el TEXTO enviado, normalizado, exista o no la cuenta:
+// el límite se aplica igual a cualquier correo y su 429 no dice nada de quién
+// tiene cuenta. Además, por IP. Los 5 intentos por código los cuenta la base.
+const UNA_HORA = 60 * 60 * 1000;
+const QUINCE_MIN = 15 * 60 * 1000;
+const correoDelCuerpo = (req) => String(req.body?.correo || '').trim().toLowerCase();
+const POR_CORREO = { error: 'Demasiadas solicitudes para este correo. Espera unos minutos y vuelve a intentarlo.' };
+const POR_IP = { error: 'Demasiadas solicitudes desde esta conexión. Espera unos minutos.' };
+
+const limitadorSolicitarIP = rateLimit({ windowMs: QUINCE_MIN, max: 20, standardHeaders: true,
+  legacyHeaders: false, keyGenerator: (req) => `ip:${ipKeyGenerator(req.ip)}`, message: POR_IP });
+const limitadorSolicitarCorreo = rateLimit({ windowMs: UNA_HORA, max: 5, standardHeaders: true,
+  legacyHeaders: false, keyGenerator: (req) => `correo:${correoDelCuerpo(req)}`, message: POR_CORREO });
+const limitadorVerificarIP = rateLimit({ windowMs: QUINCE_MIN, max: 30, standardHeaders: true,
+  legacyHeaders: false, keyGenerator: (req) => `ip:${ipKeyGenerator(req.ip)}`, message: POR_IP });
+const limitadorVerificarCorreo = rateLimit({ windowMs: QUINCE_MIN, max: 10, standardHeaders: true,
+  legacyHeaders: false, keyGenerator: (req) => `correo:${correoDelCuerpo(req)}`, message: POR_CORREO });
+
 const limitadorGoogle = rateLimit({
   ...comunes,
   max: LOGIN_MAX_INTENTOS,
@@ -63,7 +83,10 @@ const limitadorGoogle = rateLimit({
 
 module.exports = {
   limitadorAuth, limitadorAuthPorIP, limitadorGoogle, cuentaDe, claveGoogle,
+  limitadorSolicitarIP, limitadorSolicitarCorreo, limitadorVerificarIP, limitadorVerificarCorreo,
+  correoDelCuerpo,
   // Los almacenes en memoria mantienen un temporizador de limpieza; las
   // pruebas los cierran al terminar para que Jest pueda salir.
-  todos: [limitadorAuth, limitadorAuthPorIP, limitadorGoogle],
+  todos: [limitadorAuth, limitadorAuthPorIP, limitadorGoogle, limitadorSolicitarIP,
+          limitadorSolicitarCorreo, limitadorVerificarIP, limitadorVerificarCorreo],
 };

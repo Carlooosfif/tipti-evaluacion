@@ -8,7 +8,7 @@
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
-const { PORT, NODE_ENV, esProduccion, CORS_ORIGINS } = require('./config/env');
+const { PORT, NODE_ENV, esTest, AUTH_MODE, CORS_ORIGINS } = require('./config/env');
 const routes = require('./routes');
 const { errorHandler } = require('./middleware/error');
 const { asignarPeticion } = require('./middleware/peticion');
@@ -78,7 +78,7 @@ app.use(errorHandler);
 if (require.main === module) {
   app.listen(PORT, () =>
     console.log(`[backend] escuchando en :${PORT} (entorno=${NODE_ENV}` +
-      `${esProduccion ? '' : ', login simulado HABILITADO'})`));
+      `, acceso=${AUTH_MODE}${esTest ? ', login simulado HABILITADO (test)' : ''})`));
   // M-15: despacho de la outbox de notificaciones. Solo en el servidor real:
   // las pruebas importan `app` y no deben levantar un temporizador.
   require('./services/outbox.consumidor').iniciar();

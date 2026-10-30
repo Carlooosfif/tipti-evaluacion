@@ -309,6 +309,13 @@ export async function comprobarOrigenTrasSincronizar({ ok, puertoDb, previo, res
     const f = (await su.query('SELECT origen::text, activo_app FROM colaboradores WHERE cedula = $1', [previo.enFuente])).rows[0];
     const rechazo = (respuesta.data?.rechazadas || []).find((x) => x.cedula === previo.enFuente);
     const evento = (respuesta.data?.eventos || []).find((e) => e.cedula === previo.enFuente);
+    // Diagnóstico: los rechazos RAÍZ (no los de cascada por un evaluador que
+    // a su vez se rechazó), para saber por qué si algo sale mal.
+    const raices = (respuesta.data?.rechazadas || [])
+      .filter((x) => !x.motivos.every((m) => /no existe en la base ni entre las filas válidas/.test(m.motivo)));
+    if ((respuesta.data?.rechazadas || []).length > 5) {
+      console.log(`    (rechazos raíz de la sincronización: ${JSON.stringify(raices.slice(0, 5))})`);
+    }
     ok(f?.origen === 'sincronizado' && f.activo_app && !rechazo && evento?.campos?.includes('origen'),
       'una fila csv que la fuente trae pasa a sincronizado (evento con el campo origen)',
       `${JSON.stringify(f)} evento: ${JSON.stringify(evento)} rechazo: ${JSON.stringify(rechazo)}`);

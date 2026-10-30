@@ -46,6 +46,7 @@ import { probarCompetencias } from './competencias.pg.mjs';
 import { probarVentana } from './ventana.pg.mjs';
 import { probarCarga, prepararOrigenAntesDeSincronizar, comprobarOrigenTrasSincronizar } from './carga.pg.mjs';
 import { probarCambioCorreoEvaluador } from './evaluador.pg.mjs';
+import { probarLoginCorreo } from './correo.pg.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const RAIZ = path.resolve(AQUI, '..', '..', '..');
@@ -65,8 +66,10 @@ const API = `http://127.0.0.1:${PUERTO}/api`;
 // si algo intentara consultar la base desde aquí, fallaría en vez de tocar la
 // de desarrollo (que es el valor por defecto de config/env.js).
 process.env.DATABASE_URL = 'postgresql://nadie:nadie@127.0.0.1:1/no_usar_desde_e2e';
-process.env.AUTH_MODE = 'dev';
-if (process.env.NODE_ENV === 'production') process.env.NODE_ENV = 'development';
+// NODE_ENV=test como la pila (docker-compose.e2e.yml): el enrutador monta
+// entonces las tres rutas de acceso, las mismas que el backend de la prueba.
+process.env.AUTH_MODE = 'correo';
+process.env.NODE_ENV = 'test';
 const requerir = createRequire(import.meta.url);
 const { PERMISOS, ROLES } = requerir('../../src/config/permisos.js');
 const { listarRutas } = requerir('../../src/middleware/rbac.js');
@@ -453,6 +456,8 @@ async function main() {
   // informa (2026-10-29). Necesita el período activo; no toca las cuentas de T.
   await probarCambioCorreoEvaluador({ ok, api, abortar, puertoDb: PUERTO_DB, T,
     excluir: [evaluadorU.correo, lecturaU.correo, 'admin.do@tipti.market', 'superadmin@tipti.market'] });
+  // Login por código de correo (2026-10-29): servicio real contra PostgreSQL y HTTP.
+  await probarLoginCorreo({ ok, api, abortar, puertoDb: PUERTO_DB });
   // Origen csv frente a la sincronización real de los diferidos (ajuste 2026-10-29).
   const previoOrigen = await prepararOrigenAntesDeSincronizar({ ok, abortar, puertoDb: PUERTO_DB });
 

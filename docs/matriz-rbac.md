@@ -57,8 +57,10 @@ alguien puede editar una evaluación que no tiene asignada).
 | Método | Endpoint | Permiso | Superadmin | Admin | Evaluador | Lectura |
 |---|---|---|:-:|:-:|:-:|:-:|
 | GET | `/api/health` | *público* — healthcheck de Docker; no devuelve configuración | 🌐 | 🌐 | 🌐 | 🌐 |
-| POST | `/api/auth/dev-login` | *público* — login simulado; solo existe en desarrollo | 🌐 | 🌐 | 🌐 | 🌐 |
+| POST | `/api/auth/dev-login` | *público* — login simulado; solo existe con NODE_ENV=test | 🌐 | 🌐 | 🌐 | 🌐 |
 | POST | `/api/auth/google` | *público* — es la propia puerta de entrada | 🌐 | 🌐 | 🌐 | 🌐 |
+| POST | `/api/auth/correo/solicitar` | *público* — pide un código de acceso; misma respuesta exista o no la cuenta | 🌐 | 🌐 | 🌐 | 🌐 |
+| POST | `/api/auth/correo/verificar` | *público* — es la propia puerta de entrada | 🌐 | 🌐 | 🌐 | 🌐 |
 | GET | `/api/auth/me` | `sesion.ver` | ✅ | ✅ | ✅ | ✅ |
 | GET | `/api/health/detalle` | `infra.diagnostico` | ✅ | — | — | — |
 | GET | `/api/config-empresa` | *público* — el login necesita la marca antes de autenticar | 🌐 | 🌐 | 🌐 | 🌐 |

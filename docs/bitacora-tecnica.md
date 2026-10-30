@@ -1955,3 +1955,73 @@ El desarrollo arrancaba casi vacío, y los datos venían de «Generar datos de m
 - **`npm run test:rbac`: 529/529** (290 de matriz sobre 61 rutas: `GET /config-empresa/dominios` solo superadmin y `GET /analitica/modelo` con `analitica.ver`), con el perfil `e2e` del seed y el generador habilitado solo en esa pila.
 - **`npm run build`:** correcto.
 - **Esquema:** sin cambios en `schema.sql` ni migraciones. **Sí cambia `seed.py`**: la base de desarrollo se reconstruye con `-v` (pendiente de que el usuario lo autorice).
+
+## 2026-10-30 — Login por código de correo, configurable por instalación
+
+### Problema
+El único acceso real era Google. En desarrollo se entraba con un login simulado (correo sin credencial), que además se mostraba en la interfaz. La demo necesita entrar con los buzones de `tipti-evaluacion.com`, y cada instalación debe poder elegir su método.
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Método por instalación | `AUTH_MODE` = `google` o `correo` en todos los entornos. Solo se montan las rutas del elegido; con `NODE_ENV=test`, las tres | Una puerta que no se usa no existe |
+| Login simulado | Solo con `NODE_ENV=test` (Jest y la pila e2e). Fuera de test, `AUTH_MODE=dev` tumba el arranque con un mensaje que dice qué hacer | En desarrollo se entra como en producción |
+| Método en la interfaz (L3) | `metodo_acceso` en `GET /config-empresa`; se retira `VITE_AUTH_MODE` | Frontend y backend no pueden discrepar |
+| Envío (L1) | Directo por `correo.service`, en segundo plano tras el COMMIT; **no** por la outbox | La outbox guarda el cuerpo del mensaje (el código quedaría en claro), tarda hasta 10 s y sus reintentos no sirven para un código de 10 min |
+| El código | HMAC-SHA256 de cédula, correo y código, con clave derivada de `JWT_SECRET` por HKDF (L2). Vence a los 10 min y admite 5 intentos (ambos con CHECK), sirve una vez, hay uno vigente por cuenta (índice único parcial) y se compara con `timingSafeEqual` | Con un millón de valores posibles, un hash sin clave se rompe sin conexión |
+| Sin enumeración | `solicitar` responde 202 igual antes de mirar la base. `verificar` da el mismo 401, ejecuta las mismas 7 sentencias y tarda al menos 300 ms en todos los caminos, con un bloqueo consultivo por el correo enviado | Ni el cuerpo, ni el estado, ni el tiempo distinguen cuentas |
+| Límites (L5) | Solicitar: 5 por hora por correo enviado y 20 cada 15 min por IP. Verificar: 10 cada 15 min por correo y 30 por IP. El limitador por IP y cuenta ya no se aplica a `/correo/*` | Iguales exista o no la cuenta, y sin un contador compartido por toda una oficina |
+| Bitácora (L6) | `codigo_acceso_solicitado`, `codigo_acceso_enviado`, `codigo_acceso_no_enviado`, `login_correo` y `login_correo_fallido` con su motivo. Nunca el código; sin evento para correos sin cuenta | Auditable sin llenar la auditoría de correos ajenos |
+| Arranque | En producción, `google` o `correo`. Con `correo`, un SMTP real (no de captura), autenticado y con el TLS de `revisarSmtp` | Sin correo real nadie podría entrar |
+
+### Alternativas descartadas
+- **Outbox con despacho inmediato:** guardaría el código en claro.
+- **Secreto propio para el HMAC:** un secreto más que gestionar; la derivación por HKDF ya separa las claves.
+- **Mantener `FOR UPDATE` sobre la cuenta:** su espera delataba las cuentas existentes (LC2-01).
+
+### Contrapartidas
+- Sin reintentos de envío: si el SMTP falla, se pide otro código a los 60 s.
+- Limitadores en memoria (por proceso), como los existentes.
+- Cambiar de método no revoca las sesiones abiertas.
+- Cada verificación tarda al menos 300 ms.
+
+### Verificación
+- **`npm test`: 1309/1309 en 39 suites.** Son nuevos `codigoAcceso.util.test.js` y `loginCorreo.test.js`. Este usa una base simulada con la tabla y el reloj, y cubre:
+  - la respuesta idéntica;
+  - el hash;
+  - el reenvío, los intentos y el vencimiento;
+  - la revalidación de la cuenta y el correo ligado al código;
+  - los límites por HTTP;
+  - las mismas sentencias en todos los caminos;
+  - el tiempo mínimo y el error `55P03`.
+
+  Además cambian los tests de rutas, arranque y permisos.
+- **`npm run test:rbac`: 543/543** (63 rutas). `e2e/correo.pg.mjs`, contra PostgreSQL real, comprueba:
+  - el flujo completo;
+  - el índice de un código vigente (23505);
+  - que un código no se reutiliza, que se agota a los 5 intentos y que vence;
+  - que tres verificaciones simultáneas dan una sola sesión;
+  - que un código que vence mientras se espera el bloqueo no entra;
+  - que, con la tabla de colaboradores bloqueada, verificar no espera;
+  - que `analytics_ro` no tiene acceso (42501);
+  - que la respuesta HTTP es idéntica para una cuenta activa, una inexistente y una inactiva.
+- **`npm run build`:** correcto.
+- **Migración `2026-10-29-codigos-acceso.sql`:** aplicada dos veces sobre una base creada con el `schema.sql` de `HEAD`, sin error. Quedan 6 constraints y 2 índices; `app_rw` tiene SELECT, INSERT, UPDATE y DELETE, y `analytics_ro` no tiene permisos.
+
+### Revisión independiente (Codex, `docs/revisiones/2026-10-29-login-correo.md` y `2026-10-30-login-correo.md`)
+| Hallazgo | Veredicto | Corrección | Test |
+|---|---|---|---|
+| LC-01 (media): verificar hacía 2 consultas sin cuenta y 4 con cuenta | Confirmado | Las mismas 7 sentencias en todos los caminos y un mínimo de 300 ms | Unitario (sentencias idénticas en 6 caminos; tiempo mínimo) |
+| LC-02 (media): el vencimiento usaba `now()`, la hora de inicio de la transacción | Confirmado | `clock_timestamp()` tras los bloqueos, y otra vez al consumir; `lock_timeout` de 5 s | Unitario y **e2e real** (vence durante la espera: 401) |
+| LC-03 (media): un `AUTH_MODE` con espacios pasaba el arranque sin montar ninguna ruta | Confirmado | Se normaliza una sola vez, en `env.js` | `auth.rutas.test.js` |
+| LC2-01 (media): con la fila de la cuenta bloqueada, la espera superaba el mínimo y delataba la cuenta | Confirmado | Bloqueo consultivo por el correo enviado; la cuenta se lee sin bloquearla | Unitario (ninguna sentencia `FOR UPDATE` sobre colaboradores) y **e2e real** (con la tabla bloqueada, verificar no espera). **Sin tercera ronda** (máximo 2) |
+| LC2-02 (media): con `" google "` se saltaba la exigencia del client ID | Confirmado | La validación usa el modo normalizado | `config.validar.test.js`. **Sin tercera ronda** |
+
+### Hallazgos no buscados
+- **`42P08` de PostgreSQL:** si el mismo parámetro se usa como valor de una columna y en una comparación, PostgreSQL deduce tipos distintos. La base simulada de Jest no podía verlo; lo encontró la e2e, y se resolvió con tipos explícitos.
+- **La e2e de sincronización es intermitente.** El generador de muestra, que es aleatorio, a veces produce un evaluador que la fuente simulada trae inactivo o con el correo de otra persona, y la sincronización rechaza en cascada a sus evaluados. Pasó en 2 de 5 corridas, sin relación con esta tarea. Se añadió un diagnóstico que imprime los rechazos raíz. La solución de fondo, un generador con semilla en la e2e, queda pendiente.
+- **`.env` de desarrollo:** tiene `AUTH_MODE=dev`. Al reconstruir, el arranque fallará con un mensaje que pide `AUTH_MODE=correo`.
+
+### Verificación final de la tarea
+- `npm test` 1309/1309; `npm run test:rbac` 543/543; `npm run build` correcto.
+- **Cambia `db/schema.sql`** (tabla `codigos_acceso`) y hay una migración nueva. Las bases existentes necesitan `2026-10-29-codigos-acceso.sql`; la de desarrollo se reconstruye con `-v`, pendiente de aprobación.

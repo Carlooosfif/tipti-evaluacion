@@ -68,12 +68,17 @@ module.exports = {
   // aquí como el resto, para que la validación de arranque lo alcance.
   SERVICE_TOKEN: soloDesarrollo(process.env.SERVICE_TOKEN, 'dev-service-token'),
 
-  // Autenticación: en desarrollo se habilita el login simulado por rol.
-  // En producción AUTH_MODE=google exige OAuth 2.0 contra el dominio de
-  // correo configurados (config_empresa.dominios_correo, que edita el
-  // superadministrador). Esta variable es solo el FALLBACK si esa tabla
-  // llegara vacía — ver auth.service.js.
-  AUTH_MODE: process.env.AUTH_MODE || 'dev',
+  // Método de acceso de la INSTALACIÓN (2026-10-29): 'google' (OAuth 2.0) o
+  // 'correo' (código de 6 dígitos por correo). Igual en desarrollo que en
+  // producción: el login simulado ya no depende de esto, solo existe con
+  // NODE_ENV=test (Jest y la pila de la e2e). Cualquier otro valor tumba el
+  // arranque (config/validar.js), salvo en test.
+  // Normalizado UNA vez, aquí (LC-03): validar.js lo decide sin espacios, y
+  // las rutas y la interfaz comparan con cadenas exactas. Con " correo " el
+  // arranque pasaba y no se montaba ninguna ruta de acceso.
+  AUTH_MODE: (process.env.AUTH_MODE || '').trim() || 'correo',
+  // Solo pruebas automáticas: monta /auth/dev-login.
+  esTest: NODE_ENV === 'test',
   GOOGLE_CLIENT_ID,
   GOOGLE_ALLOWED_DOMAIN: process.env.GOOGLE_ALLOWED_DOMAIN || 'tipti.market',
 

@@ -1,7 +1,7 @@
 // ============================================================================
 // A-01 — Lo que rodea al login con Google a nivel HTTP y de arranque:
-//   * con AUTH_MODE=google el login de desarrollo NO EXISTE (404);
-//   * /auth/google sigue montado en desarrollo (se pueden usar los dos);
+//   * un método por instalación: fuera de NODE_ENV=test solo existe la ruta
+//     del AUTH_MODE elegido, y el login simulado no existe (404);
 //   * H2: la clave del limitador de /auth/google sale SOLO de lo que Google
 //     probó (el sub) o, sin prueba, de la IP — nunca del cuerpo ni de un token
 //     sin verificar;
@@ -58,19 +58,42 @@ const cerrar = (app) => (app.limitadores || []).forEach((l) => l.store?.shutdown
 // Los siguientes reutilizan las dependencias ya cargadas y tardan ~150 ms.
 const CARGA_EN_FRIO_MS = 30000;
 
-describe('qué rutas de login existen según AUTH_MODE', () => {
-  test('con AUTH_MODE=google, /auth/dev-login no existe (404)', async () => {
-    const app = appCon({ AUTH_MODE: 'google' });
+describe('qué rutas de login existen según NODE_ENV y AUTH_MODE', () => {
+  const estados = async (app) => ({
+    dev: (await request(app).post('/api/auth/dev-login').send({ correo: 'x@tipti.market' })).status,
+    google: (await request(app).post('/api/auth/google').send({})).status,
+    solicitar: (await request(app).post('/api/auth/correo/solicitar').send({})).status,
+    verificar: (await request(app).post('/api/auth/correo/verificar').send({})).status,
+  });
+
+  test('desarrollo con AUTH_MODE=google: solo /auth/google; ni login simulado ni código por correo', async () => {
+    const app = appCon({ NODE_ENV: 'development', AUTH_MODE: 'google' });
     try {
-      expect((await request(app).post('/api/auth/dev-login').send({ correo: 'x@tipti.market' })).status)
-        .toBe(404);
+      expect(await estados(app)).toEqual({ dev: 404, google: 400, solicitar: 404, verificar: 404 });
     } finally { cerrar(app); }
   }, CARGA_EN_FRIO_MS);
 
-  test('en desarrollo /auth/google está montado: sin token responde 400, no 404', async () => {
-    const app = appCon({ AUTH_MODE: 'dev' });
+  test('desarrollo con AUTH_MODE=correo: solo /auth/correo/*; sin Google ni login simulado', async () => {
+    const app = appCon({ NODE_ENV: 'development', AUTH_MODE: 'correo' });
     try {
-      expect((await request(app).post('/api/auth/google').send({})).status).toBe(400);
+      expect(await estados(app)).toEqual({ dev: 404, google: 404, solicitar: 400, verificar: 400 });
+    } finally { cerrar(app); }
+  });
+
+  test('LC-03: AUTH_MODE con espacios se normaliza; monta su ruta y la publica limpia', async () => {
+    const app = appCon({ NODE_ENV: 'development', AUTH_MODE: '  correo ' });
+    try {
+      expect(await estados(app)).toEqual({ dev: 404, google: 404, solicitar: 400, verificar: 400 });
+    } finally { cerrar(app); }
+  });
+
+  test('NODE_ENV=test: las tres (las pruebas y la matriz RBAC ven todas)', async () => {
+    const app = appCon({ NODE_ENV: 'test', AUTH_MODE: 'correo' });
+    try {
+      const e = await estados(app);
+      expect(e.google).toBe(400);
+      expect(e.solicitar).toBe(400);
+      expect(e.dev).not.toBe(404);
     } finally { cerrar(app); }
   });
 });

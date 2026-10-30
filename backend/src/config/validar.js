@@ -17,6 +17,8 @@
 
 const { interpretarLista, esHostDeCaptura } = require('../utils/destinatariosPermitidos.util');
 
+const METODOS_ACCESO = ['google', 'correo'];
+
 // Valores de .env.example y del docker-compose de desarrollo. Se rechazan
 // EXPLÍCITAMENTE en producción aunque estén definidos: el fallo más probable
 // en la práctica no es olvidar el secreto, es copiar el fichero de ejemplo tal
@@ -209,6 +211,17 @@ function validarConfiguracion(env = process.env) {
   revisarPlazos(errores, env);
   const produccion = (env.NODE_ENV || 'development') === 'production';
   revisarDestinatarios(errores, env, produccion);
+  // Método de acceso (2026-10-29): 'google' o 'correo' en TODOS los entornos.
+  // El antiguo 'dev' (login simulado) ya no existe fuera de NODE_ENV=test: en
+  // desarrollo se entra con el mismo método que en producción. Sin definir,
+  // fuera de producción vale 'correo' (config/env.js).
+  const metodo = (env.AUTH_MODE || '').trim();
+  if (!produccion && env.NODE_ENV !== 'test' && metodo && !METODOS_ACCESO.includes(metodo)) {
+    errores.push(error('AUTH_MODE', 'invalido',
+      `Debe ser 'google' o 'correo' (recibido: '${metodo}'). El login simulado ('dev') ya no ` +
+      'existe en desarrollo: pon AUTH_MODE=correo y lee los códigos en Mailpit ' +
+      '(http://127.0.0.1:8025) o en tu buzón.'));
+  }
   if (!produccion) return errores;
 
   // --- El generador de datos de muestra no existe en producción ------------
@@ -218,18 +231,33 @@ function validarConfiguracion(env = process.env) {
       'En producción déjala vacía o quítala.'));
   }
 
-  // --- H1: el login simulado no puede existir en producción ---------------
-  if (env.AUTH_MODE !== 'google') {
+  // --- H1: método de acceso explícito; nunca el login simulado ------------
+  if (!METODOS_ACCESO.includes(metodo)) {
     errores.push(error('AUTH_MODE', 'invalido',
-      `En producción debe ser 'google' (recibido: '${env.AUTH_MODE || 'sin definir'}'). ` +
-      `Con cualquier otro valor se habilitaría el login simulado, que emite una ` +
-      `sesión válida con solo un correo, sin credencial.`));
+      `En producción debe ser 'google' o 'correo' (recibido: '${metodo || 'sin definir'}'). ` +
+      'Es el método con el que se entra a la instalación.'));
+  }
+  // Con 'correo', sin un SMTP REAL nadie podría entrar: el código no llegaría.
+  // El TLS y su coherencia ya los exige revisarSmtp (más abajo).
+  if (metodo === 'correo') {
+    const host = (env.SMTP_HOST || '').trim();
+    if (host && esHostDeCaptura(host)) {
+      errores.push(error('SMTP_HOST', 'invalido',
+        `Con AUTH_MODE=correo los códigos de acceso tienen que llegar a buzones reales; ${host} ` +
+        'solo los atrapa. Configura el servidor SMTP de la empresa (ver docs/despliegue.md, Zoho Mail).'));
+    }
+    if (!(env.SMTP_USER || '').trim()) {
+      errores.push(error('SMTP_USER', 'ausente',
+        'Con AUTH_MODE=correo hace falta un SMTP autenticado (usuario y contraseña) para enviar los códigos.'));
+    }
   }
   const clientId = normalizarClientIdGoogle(env.GOOGLE_CLIENT_ID);
-  if (env.AUTH_MODE === 'google' && !clientId) {
+  // Con el modo NORMALIZADO, como lo usan las rutas (LC2-02): con " google "
+  // se montaba Google y se saltaba esta exigencia.
+  if (metodo === 'google' && !clientId) {
     errores.push(error('GOOGLE_CLIENT_ID', 'ausente',
       'Es el client_id de OAuth 2.0 contra el que se valida el id_token de Google.'));
-  } else if (env.AUTH_MODE === 'google' && !clientIdGoogleValido(clientId)) {
+  } else if (metodo === 'google' && !clientIdGoogleValido(clientId)) {
     // Un valor de ejemplo (p. ej. '123456-abc.apps…') arranca sin error y
     // deja el login roto: Google rechaza el botón y nadie puede entrar.
     errores.push(error('GOOGLE_CLIENT_ID', 'invalido',
