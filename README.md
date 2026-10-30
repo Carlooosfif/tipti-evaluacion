@@ -16,13 +16,29 @@ Abrir **http://localhost:8080** e ingresar con los accesos rápidos de desarroll
 
 | Rol | Correo |
 |---|---|
-| Administradora | `admin.do@tipti.market` |
-| Evaluador | `jose.herrera274@tipti.market` |
-| Lectura | cualquier correo de la base sintética |
+| Superadministrador (Sistemas) | `carlos.ochoa@tipti-evaluacion.com` |
+| Administrador (RRHH) | `admin@tipti-evaluacion.com` |
+| Evaluador | `evaluador@tipti-evaluacion.com` |
+| Administrador personal (opcional) | el de `DEV_ADMIN_CORREO` en `.env` |
 
-El perfil `dev` ejecuta el *seed* sintético (292 colaboradores, 4 períodos
-cerrados, catálogos completos). Sin el perfil, el sistema arranca con la base
-vacía lista para datos reales.
+El perfil `dev` **borra la base** y siembra la **base de pruebas mínima**
+(`db/seed/demo.json`, generado con `npm run seed:demo` en `backend`):
+
+- los 4 formatos de Tipti con su matriz, competencias e intervenciones;
+- el evaluador y 7 empleados (`empleado1..7@tipti-evaluacion.com`);
+- 5 trimestres **cerrados** (2025-Q3 a 2026-Q3), 35 evaluaciones con
+  trayectorias variadas: 2 en mejora, 2 estables, 2 en declive y 1 irregular;
+- sin período activo, con 60 días para activar un período (configuración de
+  demo: permite activar 2026-Q4 durante noviembre);
+- un **modelo preentrenado** con una cohorte sintética de 150 personas que no
+  está en la base (entrenar exige 100 registros; RF-08). El Dashboard lo
+  advierte.
+
+`db/seed/demo-colaboradores.csv` es el mismo evaluador y los 7 empleados en el
+formato de la carga CSV: sobre la base sembrada da «sin cambios»; sobre una
+base sin ellos, 8 altas. Sin el perfil `dev`, el sistema arranca con la base
+vacía lista para datos reales. «Generar datos de muestra» ya no está en la
+interfaz: solo lo usa la e2e.
 
 ## Arquitectura (contenedores)
 

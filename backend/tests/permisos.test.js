@@ -9,6 +9,9 @@
 // funciones son disjuntas (ver config/permisos.js), y lo que se fija aquí es
 // justamente eso: qué puede cada uno y, sobre todo, qué NO.
 // ============================================================================
+// Todas las rutas que pueden existir, también la del generador de muestra
+// (solo se monta con esta variable, en la pila de la e2e).
+process.env.DATOS_MUESTRA_HABILITADOS = '1';
 const { PERMISOS, ROLES, puede, rolesCon, definicion } = require('../src/config/permisos');
 const { permitir, publica, listarRutas } = require('../src/middleware/rbac');
 const router = require('../src/routes');

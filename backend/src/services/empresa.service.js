@@ -30,7 +30,7 @@ const { AppError } = require('../middleware/error');
 const repo = require('../repositories/empresa.repo');
 const { FRECUENCIAS, periodosPorAnio } = require('../utils/periodo.util');
 const zona = require('../config/zona');
-const { normalizarDominios, dominioDe, correoPermitido } = require('../utils/dominios.util');
+const { normalizarDominios, dominioDe, correoPermitido, soloDominios, soloCorreos } = require('../utils/dominios.util');
 
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
 const LOGO_IMAGEN_VALIDO = /^data:image\/(png|jpe?g);base64,/i;
@@ -69,8 +69,19 @@ function validar(datos) {
   }
 }
 
-function conPeriodosPorAnio(cfg) {
-  return { ...cfg, periodos_por_anio: periodosPorAnio(cfg.frecuencia_evaluacion) };
+// La configuración que devuelve CUALQUIER endpoint (el GET es público, y la
+// interfaz cachea las respuestas de los PUT en localStorage) se proyecta
+// explícitamente: los campos de marca y ciclo que usa la interfaz y solo los
+// DOMINIOS. Nunca la fila entera: con `...cfg` salía `actualizado_por`, el
+// correo de quien guardó por última vez, que puede ser uno autorizado
+// individualmente (SD-01 y SD2-01, revisión 2026-10-29-seed-demo). Los correos
+// exactos de dominios_correo (D1) solo salen por los endpoints de dominios.
+const CAMPOS_PUBLICOS = ['nombre_empresa', 'nombre_sistema', 'color_primario', 'logo_texto',
+  'logo_imagen', 'frecuencia_evaluacion', 'dias_activacion_periodo'];
+function publica(cfg) {
+  const out = Object.fromEntries(CAMPOS_PUBLICOS.map((c) => [c, cfg[c] ?? null]));
+  return { ...out, dominios_correo: soloDominios(cfg.dominios_correo),
+           periodos_por_anio: periodosPorAnio(cfg.frecuencia_evaluacion) };
 }
 
 module.exports = {
@@ -78,13 +89,20 @@ module.exports = {
   // exista una sesión. No expone nada sensible — es marca, no secretos.
   obtener: async () => {
     const cfg = await repo.obtener();
-    if (cfg) return conPeriodosPorAnio(cfg);
+    if (cfg) return publica(cfg);
     // Fallback defensivo si la tabla llegara vacía (no debería pasar tras el seed)
-    return conPeriodosPorAnio({
+    return publica({
       nombre_empresa: 'Tipti S.A.', nombre_sistema: 'Evaluación de Desempeño',
       color_primario: '#F26A21', dominios_correo: ['tipti.market'], logo_texto: 'tipti',
       logo_imagen: null, frecuencia_evaluacion: 'trimestral',
     });
+  },
+
+  // Lista COMPLETA de dominios y correos exactos (permiso 'dominios.editar'):
+  // el editor la necesita entera, o al guardar borraría los correos exactos.
+  obtenerDominios: async () => {
+    const cfg = await repo.obtener();
+    return { dominios_correo: cfg?.dominios_correo || [] };
   },
 
   // Identidad visual. Nunca toca frecuencia_evaluacion (fuera de
@@ -97,14 +115,14 @@ module.exports = {
         cambios[campo] = typeof datos[campo] === 'string' ? datos[campo].trim() : datos[campo];
       }
     }
-    if (!Object.keys(cambios).length) return conPeriodosPorAnio(await repo.obtener());
+    if (!Object.keys(cambios).length) return publica(await repo.obtener());
 
     const actualizado = await repo.actualizar(cambios, usuario);
     if (!actualizado) throw new AppError(404, 'No existe configuración de empresa (revisa el seed)');
     await db.query(
       `INSERT INTO bitacora (usuario, accion, detalle) VALUES ($1,'editar_config_empresa',$2)`,
       [usuario, JSON.stringify({ cambios: Object.keys(cambios) })]);
-    return conPeriodosPorAnio(actualizado);
+    return publica(actualizado);
   },
 
   // Dominios de acceso. Dos reglas, de distinto peso:
@@ -142,8 +160,9 @@ module.exports = {
       `SELECT rol::text AS rol, COUNT(*)::int AS total
          FROM colaboradores
         WHERE rol IS NOT NULL AND activo_app
-          AND NOT (lower(substring(correo from '@([^@]*)$')) = ANY($1::text[]))
-        GROUP BY rol ORDER BY rol`, [dominios]);
+          AND NOT (lower(substring(correo from '@([^@]*)$')) = ANY($1::text[])
+                   OR lower(correo) = ANY($2::text[]))
+        GROUP BY rol ORDER BY rol`, [soloDominios(dominios), soloCorreos(dominios)]);
     const totalFuera = fuera.reduce((a, f) => a + f.total, 0);
 
     const actualizado = await repo.actualizar({ dominios_correo: dominios }, actor.correo);
@@ -157,7 +176,8 @@ module.exports = {
       ? `${totalFuera} cuenta(s) activa(s) quedan fuera de los dominios permitidos y no podrán ` +
         `iniciar sesión: ${fuera.map((f) => `${f.total} ${f.rol}`).join(', ')}.`
       : null;
-    return { ...conPeriodosPorAnio(actualizado), advertencia, cuentas_fuera: fuera };
+    // Al superadministrador se le devuelve la lista completa (la edita él).
+    return { ...publica(actualizado), dominios_correo: dominios, advertencia, cuentas_fuera: fuera };
   },
 
   // Configuración del ciclo (permiso 'ciclo.configurar', administrador): la
@@ -221,7 +241,7 @@ module.exports = {
           [usuario, JSON.stringify({ anterior: actual.dias_activacion_periodo,
                                      nuevo: cambios.dias_activacion_periodo })]);
       }
-      return conPeriodosPorAnio(actualizado);
+      return publica(actualizado);
     });
   },
 };

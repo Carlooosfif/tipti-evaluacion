@@ -70,22 +70,24 @@ test('la plantilla se descarga como adjunto CSV UTF-8', async () => {
 describe('datos de muestra según el entorno', () => {
   // En producción env.js se niega a cargar sin secretos reales (correcto):
   // aquí solo se cambia lo que decide el montaje, `esProduccion`.
-  const rutasCon = (NODE_ENV) => {
+  const rutasCon = (NODE_ENV, habilitados = false) => {
     let router;
     jest.isolateModules(() => {
       const real = jest.requireActual('../src/config/env');
-      jest.doMock('../src/config/env', () => ({ ...real, NODE_ENV, esProduccion: NODE_ENV === 'production' }));
+      jest.doMock('../src/config/env', () => ({ ...real, NODE_ENV, esProduccion: NODE_ENV === 'production',
+        DATOS_MUESTRA_HABILITADOS: habilitados }));
       router = require('../src/routes');
     });
     return router.stack.filter((c) => c.route).map((c) => `${Object.keys(c.route.methods)[0].toUpperCase()} ${c.route.path}`);
   };
-  test('en producción /datos-muestra/generar NO existe; la carga CSV sí', () => {
-    const rutas = rutasCon('production');
+  test('en producción /datos-muestra/generar NO existe (aunque se pida); la carga CSV sí', () => {
+    const rutas = rutasCon('production', true);
     expect(rutas).not.toContain('POST /datos-muestra/generar');
     expect(rutas).toEqual(expect.arrayContaining(['GET /colaboradores/carga/plantilla',
       'POST /colaboradores/carga/vista-previa', 'POST /colaboradores/carga/confirmar']));
   });
-  test('fuera de producción sigue existiendo', () => {
-    expect(rutasCon('development')).toContain('POST /datos-muestra/generar');
+  test('fuera de producción solo existe con DATOS_MUESTRA_HABILITADOS (la pila de la e2e)', () => {
+    expect(rutasCon('development')).not.toContain('POST /datos-muestra/generar');
+    expect(rutasCon('development', true)).toContain('POST /datos-muestra/generar');
   });
 });

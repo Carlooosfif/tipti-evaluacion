@@ -42,6 +42,9 @@ module.exports = {
     try { res.json(await llamar('GET', `/tendencias/${req.params.cedula}`)); }
     catch (e) { next(e); }
   },
+  modelo: async (_req, res, next) => {
+    try { res.json(await llamar('GET', '/modelo')); } catch (e) { next(e); }
+  },
   pdi: async (req, res, next) => {
     try { res.json(await llamar('GET', `/pdi/${req.params.cedula}?k=${req.query.k || 3}`)); }
     catch (e) { next(e); }

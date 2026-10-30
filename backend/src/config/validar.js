@@ -211,6 +211,13 @@ function validarConfiguracion(env = process.env) {
   revisarDestinatarios(errores, env, produccion);
   if (!produccion) return errores;
 
+  // --- El generador de datos de muestra no existe en producción ------------
+  if ((env.DATOS_MUESTRA_HABILITADOS || '').trim()) {
+    errores.push(error('DATOS_MUESTRA_HABILITADOS', 'invalido',
+      'Solo la usa la pila de pruebas (docker-compose.e2e.yml) para generar datos aleatorios. ' +
+      'En producción déjala vacía o quítala.'));
+  }
+
   // --- H1: el login simulado no puede existir en producción ---------------
   if (env.AUTH_MODE !== 'google') {
     errores.push(error('AUTH_MODE', 'invalido',

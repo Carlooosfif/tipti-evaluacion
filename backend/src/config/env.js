@@ -42,6 +42,12 @@ if (!esProduccion && GOOGLE_CLIENT_ID && !clientIdGoogleValido(GOOGLE_CLIENT_ID)
 const soloDesarrollo = (valor, porDefecto) => valor || (esProduccion ? undefined : porDefecto);
 
 module.exports = {
+  // «Generar datos de muestra» (292 colaboradores aleatorios) salió de la
+  // interfaz con la base de demo (plan del seed 2026-10-29): su ruta solo se
+  // monta con DATOS_MUESTRA_HABILITADOS=1, que fija únicamente la pila de la
+  // e2e (docker-compose.e2e.yml). Nunca en producción: validar.js aborta.
+  DATOS_MUESTRA_HABILITADOS: !esProduccion && process.env.DATOS_MUESTRA_HABILITADOS === '1',
+
   PORT: parseInt(process.env.PORT || '4000', 10),
   NODE_ENV,
   esProduccion,

@@ -19,6 +19,8 @@ const ESCALA_DEFECTO = [
 ];
 
 module.exports = {
+  ESCALA_DEFECTO,
+
   // Secciones VIGENTES de un formato para UN número de período concreto del
   // ciclo (Fase 2: reemplaza la vieja "Q1/Q3 vs Q2/Q4" — el número de
   // período es un dato más, no un caso especial de código).

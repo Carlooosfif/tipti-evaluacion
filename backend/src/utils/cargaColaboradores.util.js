@@ -38,7 +38,7 @@
 // ============================================================================
 const crypto = require('crypto');
 const { combinarFuenteConLocal, estaVacio } = require('./sincronizacion.util');
-const { correoPermitido } = require('./dominios.util');
+const { correoPermitido, textoPermitidos } = require('./dominios.util');
 const { mensajeEvaluadosHuerfanos } = require('./evaluabilidad.util');
 
 const VERSION_PLAN = 'carga-colaboradores-v1';
@@ -208,7 +208,7 @@ function interpretarFila(crudo, { dominios = [], avisosCedula = false } = {}) {
       delete datos.correo;
     } else if (!correoPermitido(datos.correo, dominios)) {
       error('correo', datos.correo,
-        `no pertenece a un dominio permitido (${dominios.map((d) => `@${d}`).join(', ')})`);
+        `no pertenece a un dominio permitido (${textoPermitidos(dominios)})`);
       delete datos.correo;
     }
   }

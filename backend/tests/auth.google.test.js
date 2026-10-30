@@ -309,6 +309,33 @@ describe('claim hd: cuenta corporativa de Google Workspace', () => {
     await expect(auth.googleLogin('t')).resolves.toHaveProperty('token');
   });
 
+  describe('correo exacto en dominios_correo (D1, plan del seed)', () => {
+    test('un Gmail exacto entra sin abrir gmail.com; otro Gmail no, y el 403 no revela el correo exacto', async () => {
+      empresaRepo.obtener.mockResolvedValue({ dominios_correo: ['tipti-evaluacion.com', 'carlos@gmail.com'] });
+      repo.porCorreo.mockResolvedValue(CUENTA);
+      googleDevuelve(payloadValido({ email: 'Carlos@Gmail.com', hd: undefined }));
+      await expect(auth.googleLogin('t')).resolves.toHaveProperty('token');
+
+      googleDevuelve(payloadValido({ email: 'otra.persona@gmail.com', hd: undefined }));
+      const e = await falla(auth.googleLogin('t'));
+      expect(e.status).toBe(403);
+      expect(e.message).toMatch(/@tipti-evaluacion\.com y 1 correo\(s\) autorizado/);
+      expect(e.message).not.toMatch(/carlos@gmail/);
+    });
+
+    test('un correo exacto de un dominio de Workspace exige hd = su dominio', async () => {
+      empresaRepo.obtener.mockResolvedValue({ dominios_correo: ['tipti.market', 'ana@socio.com'] });
+      repo.porCorreo.mockResolvedValue({ ...CUENTA, correo: 'ana@socio.com' });
+      googleDevuelve(payloadValido({ email: 'ana@socio.com', hd: 'socio.com' }));
+      await expect(auth.googleLogin('t')).resolves.toHaveProperty('token');
+      googleDevuelve(payloadValido({ email: 'ana@socio.com' }));
+      expect((await falla(auth.googleLogin('t'))).status).toBe(403);
+      // Y el correo exacto no abre el resto de socio.com.
+      googleDevuelve(payloadValido({ email: 'beto@socio.com', hd: 'socio.com' }));
+      expect((await falla(auth.googleLogin('t'))).status).toBe(403);
+    });
+  });
+
   test('gmail.com solo entra si está en dominios_correo (instalación de cliente: no)', async () => {
     empresaRepo.obtener.mockResolvedValue({ dominios_correo: ['tipti.market'] });
     googleDevuelve(payloadValido({ email: 'carlos@gmail.com' }));

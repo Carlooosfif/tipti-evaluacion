@@ -55,6 +55,16 @@ def _dataset():
 
 def entrenar():
     X, y, n_corr = _dataset()
+    return entrenar_con(X, y, n_corr=n_corr,
+                        origen="hitl_reentrenamiento" if n_corr else "weak_labeling")
+
+
+def entrenar_con(X, y, n_corr=0, origen="weak_labeling", metricas_extra=None):
+    """Mismo entrenamiento, validación y registro que entrenar(), sobre un
+    dataset dado. Existe para el modelo PREENTRENADO de la base de demo
+    (app/preentreno.py, cohorte sintética), sin duplicar esta lógica.
+    `metricas_extra` se añade a las métricas registradas (p. ej. la nota de
+    que los datos de entrenamiento son sintéticos)."""
     if len(X) < 100:  # regla RF-08: mínimo 100 registros etiquetados
         raise ValueError(f"Se requieren >=100 registros etiquetados; hay {len(X)}")
 
@@ -81,6 +91,7 @@ def entrenar():
         "confusion_matrix": matriz, "labels": ETIQUETAS,
         "feature_importances": importancias,
         "correcciones_hitl_usadas": n_corr,
+        **(metricas_extra or {}),
     }
     apto = acc >= UMBRAL_ACCURACY
 
@@ -91,8 +102,7 @@ def entrenar():
         """INSERT INTO modelo_versiones
              (n_registros, metricas, hiperparams, origen, activo)
            VALUES (%s, %s, %s, %s, %s) RETURNING id""",
-        (len(X), json.dumps(metricas), json.dumps(HIPERPARAMS),
-         "hitl_reentrenamiento" if n_corr else "weak_labeling", apto),
+        (len(X), json.dumps(metricas), json.dumps(HIPERPARAMS), origen, apto),
         fetch=True)
     return {"modelo_version_id": filas[0]["id"], "n_registros": len(X),
             "apto_para_produccion": apto, "umbral_accuracy": UMBRAL_ACCURACY,

@@ -44,6 +44,20 @@ def clasificar():
         raise HTTPException(409, str(e))
 
 
+@app.get("/modelo", dependencies=[Depends(autenticar)])
+def modelo_activo():
+    """Versión ACTIVA del clasificador, para que el Dashboard diga con qué
+    modelo se clasificó: su métrica real y, si se preentrenó con datos
+    sintéticos (app/preentreno.py), la nota que lo advierte. None si no hay."""
+    filas = db.ejecutar("""
+        SELECT id, entrenado_en, n_registros, origen,
+               (metricas->>'accuracy')::float AS accuracy,
+               metricas->>'datos_entrenamiento' AS datos_entrenamiento,
+               metricas->>'nota' AS nota
+          FROM modelo_versiones WHERE activo""", fetch=True)
+    return filas[0] if filas else None
+
+
 @app.get("/tendencias", dependencies=[Depends(autenticar)])
 def tendencias(atencion: str | None = None):
     filtro = "AND ct.atencion = %s::nivel_atencion" if atencion else ""

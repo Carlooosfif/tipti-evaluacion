@@ -13,7 +13,7 @@
 const { Router } = require('express');
 const { permitir, publica } = require('../middleware/rbac');
 const { limitadorGoogle } = require('../middleware/limitadores');
-const { NODE_ENV, esProduccion, AUTH_MODE } = require('../config/env');
+const { NODE_ENV, esProduccion, AUTH_MODE, DATOS_MUESTRA_HABILITADOS } = require('../config/env');
 const db = require('../config/db');
 
 const auth = require('../controllers/auth.controller');
@@ -72,6 +72,7 @@ router.put('/config-empresa', ...permitir('marca.editar'), empresa.actualizar);
 // Los dominios van aparte de la marca: cambiar quién puede entrar no es lo
 // mismo que cambiar un color. Tienen su propia validación (no se puede excluir
 // a quien guarda) y su propia acción en la bitácora.
+router.get('/config-empresa/dominios', ...permitir('dominios.editar'), empresa.obtenerDominios);
 router.put('/config-empresa/dominios', ...permitir('dominios.editar'), empresa.actualizarDominios);
 router.put('/config-empresa/frecuencia', ...permitir('ciclo.configurar'), empresa.actualizarFrecuencia);
 
@@ -151,8 +152,10 @@ router.post('/sincronizacion', ...permitir('sincronizacion.ejecutar'), sincroniz
 // --- Datos de muestra (Fase 3): idempotente y marcado es_muestra; nunca pisa
 // un período real. Solo fuera de producción (2026-10-29): en una instalación
 // real la base de colaboradores se carga por CSV. Igual que el login de
-// desarrollo, en producción la ruta ni se monta (404). ---
-if (!esProduccion) {
+// desarrollo, en producción la ruta ni se monta (404). Y desde la base de
+// demo (plan del seed), tampoco en desarrollo: solo con
+// DATOS_MUESTRA_HABILITADOS=1, que pone la pila de la e2e. ---
+if (!esProduccion && DATOS_MUESTRA_HABILITADOS) {
   router.post('/datos-muestra/generar', ...permitir('datosMuestra.generar'), datosMuestra.generar);
 }
 
@@ -164,6 +167,7 @@ router.get('/reportes/consolidado', ...permitir('reportes.exportar'), reportes.c
 router.get('/analitica/tendencias', ...permitir('analitica.ver'), analitica.tendencias);
 router.get('/analitica/tendencias/:cedula', ...permitir('analitica.ver'), analitica.tendenciaDetalle);
 router.get('/analitica/pdi/:cedula', ...permitir('analitica.ver'), analitica.pdi);
+router.get('/analitica/modelo', ...permitir('analitica.ver'), analitica.modelo);
 router.post('/analitica/entrenar', ...permitir('analitica.gestionar'), analitica.entrenar);
 router.post('/analitica/clasificar', ...permitir('analitica.gestionar'), analitica.clasificar);
 router.post('/analitica/correccion', ...permitir('analitica.gestionar'), analitica.corregir);

@@ -55,11 +55,6 @@ function plazoActivacion(p) {
   return p.activable ? fecha : <span style={{ color: 'var(--rojo)' }}>vencido el {fecha}</span>;
 }
 
-// «Generar datos de muestra» solo existe fuera de producción; producción exige
-// AUTH_MODE=google (config/validar.js), así que es el mismo indicador que
-// esconde el login simulado (Login.jsx).
-const DATOS_MUESTRA = import.meta.env.VITE_AUTH_MODE !== 'google';
-
 export default function PanelAdmin() {
   const [periodos, setPeriodos] = useState([]);
   const [formatos, setFormatos] = useState([]);
@@ -278,22 +273,10 @@ export default function PanelAdmin() {
           Sincronizar ahora</button>
       </div>
 
-      {/* Solo en desarrollo (mismo criterio que el login simulado): en
-          producción la ruta ni existe y la base se carga por CSV, desde
-          Colaboradores. */}
-      {DATOS_MUESTRA && <div className="tarjeta">
-        <h2>Datos de muestra</h2>
-        <p style={{ color: 'var(--gris)' }}>
-          Carga la configuración COMPLETA de Tipti (4 formatos con sus secciones y pesos,
-          292 colaboradores con evaluadores asignados) si todavía no existe, y genera
-          períodos históricos y evaluaciones de EJEMPLO (marcadas como datos de prueba) para
-          poblar la Analítica en demostraciones. Es idempotente: si ya existe, no duplica
-          nada ni toca datos reales.
-        </p>
-        <button className="boton secundario" onClick={() => accion(
-          () => api('/datos-muestra/generar', { method: 'POST' }),
-          (r) => r.mensaje)}>Generar datos de muestra</button>
-      </div>}
+      {/* «Generar datos de muestra» salió de la interfaz (plan del seed
+          2026-10-29): el desarrollo arranca con la base de demo
+          (db/seed/demo.json) y la base real se carga por CSV, desde
+          Colaboradores. El generador queda solo para la e2e. */}
 
       <FormularioCrearFormato onCreado={cargar} setMsj={setMsj} />
 

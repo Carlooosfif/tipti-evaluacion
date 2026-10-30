@@ -33,7 +33,7 @@ const db = require('../config/db');
 const { AppError } = require('../middleware/error');
 const { GOOGLE_ALLOWED_DOMAIN } = require('../config/env');
 const { SUPERADMIN, ADMIN, EVALUADOR, LECTURA } = require('../config/permisos');
-const { correoPermitido } = require('../utils/dominios.util');
+const { correoPermitido, textoPermitidos } = require('../utils/dominios.util');
 const { cuentaPublica } = require('../utils/identidadGoogle.util');
 const repo = require('../repositories/colaboradores.repo');
 const empresaRepo = require('../repositories/empresa.repo');
@@ -72,7 +72,7 @@ async function validarCorreo(correo) {
   const dominios = cfg?.dominios_correo?.length ? cfg.dominios_correo : [GOOGLE_ALLOWED_DOMAIN];
   if (!correoPermitido(correo, dominios)) {
     throw new AppError(400,
-      `El correo debe pertenecer a un dominio permitido: ${dominios.map((d) => `@${d}`).join(', ')}`);
+      `El correo debe pertenecer a un dominio permitido: ${textoPermitidos(dominios)}`);
   }
 }
 

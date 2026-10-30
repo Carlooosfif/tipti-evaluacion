@@ -1,0 +1,5460 @@
+{
+  "version": "seed-demo-v1",
+  "generado_por": "backend/scripts/seed-demo.js (npm run seed:demo)",
+  "empresa": {
+    "nombre_empresa": "Tipti S.A.",
+    "nombre_sistema": "Evaluación de Desempeño",
+    "color_primario": "#F26A21",
+    "logo_texto": "tipti",
+    "frecuencia_evaluacion": "trimestral",
+    "dias_activacion_periodo": 60,
+    "dominios_correo": [
+      "tipti-evaluacion.com"
+    ]
+  },
+  "cuentas": [
+    {
+      "cedula": "M000000000",
+      "nombre_completo": "Carlos Ochoa (Sistemas)",
+      "correo": "carlos.ochoa@tipti-evaluacion.com",
+      "cargo": "Sistemas",
+      "area": null,
+      "rol": "superadministrador"
+    },
+    {
+      "cedula": "MADMIN0001",
+      "nombre_completo": "Administración de Talento Humano",
+      "correo": "admin@tipti-evaluacion.com",
+      "cargo": "Administradora de Desarrollo Organizacional",
+      "area": "Human Resources",
+      "rol": "administrador"
+    }
+  ],
+  "escala": [
+    {
+      "orden": 0,
+      "descripcion": "Por debajo de la meta mínima",
+      "pct_pago_variable": 0,
+      "puntaje": 0
+    },
+    {
+      "orden": 1,
+      "descripcion": "Alcanza la meta mínima",
+      "pct_pago_variable": 70,
+      "puntaje": 1
+    },
+    {
+      "orden": 2,
+      "descripcion": "Entre la meta mínima y la meta objetivo",
+      "pct_pago_variable": 90,
+      "puntaje": 2
+    },
+    {
+      "orden": 3,
+      "descripcion": "Alcanza la meta objetivo",
+      "pct_pago_variable": 100,
+      "puntaje": 3
+    },
+    {
+      "orden": 4,
+      "descripcion": "Supera la meta objetivo, bajo la meta máxima",
+      "pct_pago_variable": 105,
+      "puntaje": 4
+    },
+    {
+      "orden": 5,
+      "descripcion": "Alcanza o supera la meta máxima",
+      "pct_pago_variable": 110,
+      "puntaje": 5
+    }
+  ],
+  "formatos": [
+    {
+      "codigo": "ED-1A2",
+      "nombre": "Evaluación de Desempeño Niveles 1-2",
+      "niveles": "Operativo, Administrativo",
+      "matriz": [
+        {
+          "numero_periodo": 1,
+          "seccion": "competencias",
+          "aplica": false,
+          "peso": 0
+        },
+        {
+          "numero_periodo": 1,
+          "seccion": "objetivos",
+          "aplica": true,
+          "peso": 100
+        },
+        {
+          "numero_periodo": 2,
+          "seccion": "competencias",
+          "aplica": true,
+          "peso": 20
+        },
+        {
+          "numero_periodo": 2,
+          "seccion": "objetivos",
+          "aplica": true,
+          "peso": 80
+        },
+        {
+          "numero_periodo": 3,
+          "seccion": "competencias",
+          "aplica": false,
+          "peso": 0
+        },
+        {
+          "numero_periodo": 3,
+          "seccion": "objetivos",
+          "aplica": true,
+          "peso": 100
+        },
+        {
+          "numero_periodo": 4,
+          "seccion": "competencias",
+          "aplica": true,
+          "peso": 20
+        },
+        {
+          "numero_periodo": 4,
+          "seccion": "objetivos",
+          "aplica": true,
+          "peso": 80
+        }
+      ],
+      "competencias": [
+        {
+          "competencia": "Determinación",
+          "items": [
+            "Persiste en el logro de sus objetivos pese a los obstáculos.",
+            "Asume compromisos y los cumple en los plazos establecidos.",
+            "Mantiene el enfoque en resultados bajo presión.",
+            "Demuestra iniciativa para resolver problemas sin esperar instrucciones."
+          ]
+        },
+        {
+          "competencia": "Innovación",
+          "items": [
+            "Propone mejoras a los procesos de su área.",
+            "Adopta nuevas herramientas y métodos de trabajo.",
+            "Cuestiona constructivamente la forma habitual de hacer las cosas.",
+            "Convierte ideas en acciones concretas."
+          ]
+        },
+        {
+          "competencia": "Optimismo",
+          "items": [
+            "Mantiene una actitud constructiva frente a los cambios.",
+            "Contagia energía positiva a su equipo de trabajo.",
+            "Enfoca los errores como oportunidades de aprendizaje.",
+            "Persevera con buena disposición en contextos adversos."
+          ]
+        },
+        {
+          "competencia": "Planificación",
+          "items": [
+            "Organiza sus actividades priorizando lo importante.",
+            "Anticipa riesgos y prepara alternativas.",
+            "Administra eficientemente su tiempo y recursos.",
+            "Da seguimiento ordenado a sus pendientes."
+          ]
+        },
+        {
+          "competencia": "Agilidad",
+          "items": [
+            "Responde con rapidez a los requerimientos del negocio.",
+            "Se adapta con facilidad a prioridades cambiantes.",
+            "Simplifica tareas para entregar valor más rápido.",
+            "Toma decisiones oportunas con la información disponible."
+          ]
+        },
+        {
+          "competencia": "Integridad",
+          "items": [
+            "Es honesto en los vínculos con los demás.",
+            "Promueve acciones íntegras entre sus compañeros.",
+            "Actúa conforme a su criterio ético aun bajo presión.",
+            "Induce a otros a actuar de acuerdo con los valores."
+          ]
+        }
+      ]
+    },
+    {
+      "codigo": "ED-3A4",
+      "nombre": "Evaluación de Desempeño Niveles 3-4",
+      "niveles": "Asistente, Analista, Supervisor",
+      "matriz": [
+        {
+          "numero_periodo": 1,
+          "seccion": "competencias",
+          "aplica": false,
+          "peso": 0
+        },
+        {
+          "numero_periodo": 1,
+          "seccion": "objetivos",
+          "aplica": true,
+          "peso": 100
+        },
+        {
+          "numero_periodo": 2,
+          "seccion": "competencias",
+          "aplica": true,
+          "peso": 50
+        },
+        {
+          "numero_periodo": 2,
+          "seccion": "objetivos",
+          "aplica": true,
+          "peso": 50
+        },
+        {
+          "numero_periodo": 3,
+          "seccion": "competencias",
+          "aplica": false,
+          "peso": 0
+        },
+        {
+          "numero_periodo": 3,
+          "seccion": "objetivos",
+          "aplica": true,
+          "peso": 100
+        },
+        {
+          "numero_periodo": 4,
+          "seccion": "competencias",
+          "aplica": true,
+          "peso": 50
+        },
+        {
+          "numero_periodo": 4,
+          "seccion": "objetivos",
+          "aplica": true,
+          "peso": 50
+        }
+      ],
+      "competencias": [
+        {
+          "competencia": "Determinación",
+          "items": [
+            "Persiste en el logro de sus objetivos pese a los obstáculos.",
+            "Asume compromisos y los cumple en los plazos establecidos.",
+            "Mantiene el enfoque en resultados bajo presión.",
+            "Demuestra iniciativa para resolver problemas sin esperar instrucciones."
+          ]
+        },
+        {
+          "competencia": "Innovación",
+          "items": [
+            "Propone mejoras a los procesos de su área.",
+            "Adopta nuevas herramientas y métodos de trabajo.",
+            "Cuestiona constructivamente la forma habitual de hacer las cosas.",
+            "Convierte ideas en acciones concretas."
+          ]
+        },
+        {
+          "competencia": "Optimismo",
+          "items": [
+            "Mantiene una actitud constructiva frente a los cambios.",
+            "Contagia energía positiva a su equipo de trabajo.",
+            "Enfoca los errores como oportunidades de aprendizaje.",
+            "Persevera con buena disposición en contextos adversos."
+          ]
+        },
+        {
+          "competencia": "Planificación",
+          "items": [
+            "Organiza sus actividades priorizando lo importante.",
+            "Anticipa riesgos y prepara alternativas.",
+            "Administra eficientemente su tiempo y recursos.",
+            "Da seguimiento ordenado a sus pendientes."
+          ]
+        },
+        {
+          "competencia": "Agilidad",
+          "items": [
+            "Responde con rapidez a los requerimientos del negocio.",
+            "Se adapta con facilidad a prioridades cambiantes.",
+            "Simplifica tareas para entregar valor más rápido.",
+            "Toma decisiones oportunas con la información disponible."
+          ]
+        },
+        {
+          "competencia": "Integridad",
+          "items": [
+            "Es honesto en los vínculos con los demás.",
+            "Promueve acciones íntegras entre sus compañeros.",
+            "Actúa conforme a su criterio ético aun bajo presión.",
+            "Induce a otros a actuar de acuerdo con los valores."
+          ]
+        }
+      ]
+    },
+    {
+      "codigo": "ED-5A6",
+      "nombre": "Evaluación de Desempeño Niveles 5-6",
+      "niveles": "Leader, Head, Manager",
+      "matriz": [
+        {
+          "numero_periodo": 1,
+          "seccion": "competencias",
+          "aplica": false,
+          "peso": 0
+        },
+        {
+          "numero_periodo": 1,
+          "seccion": "objetivos",
+          "aplica": true,
+          "peso": 100
+        },
+        {
+          "numero_periodo": 2,
+          "seccion": "competencias",
+          "aplica": true,
+          "peso": 60
+        },
+        {
+          "numero_periodo": 2,
+          "seccion": "objetivos",
+          "aplica": true,
+          "peso": 40
+        },
+        {
+          "numero_periodo": 3,
+          "seccion": "competencias",
+          "aplica": false,
+          "peso": 0
+        },
+        {
+          "numero_periodo": 3,
+          "seccion": "objetivos",
+          "aplica": true,
+          "peso": 100
+        },
+        {
+          "numero_periodo": 4,
+          "seccion": "competencias",
+          "aplica": true,
+          "peso": 60
+        },
+        {
+          "numero_periodo": 4,
+          "seccion": "objetivos",
+          "aplica": true,
+          "peso": 40
+        }
+      ],
+      "competencias": [
+        {
+          "competencia": "Determinación",
+          "items": [
+            "Persiste en el logro de sus objetivos pese a los obstáculos.",
+            "Asume compromisos y los cumple en los plazos establecidos.",
+            "Mantiene el enfoque en resultados bajo presión.",
+            "Demuestra iniciativa para resolver problemas sin esperar instrucciones."
+          ]
+        },
+        {
+          "competencia": "Innovación",
+          "items": [
+            "Propone mejoras a los procesos de su área.",
+            "Adopta nuevas herramientas y métodos de trabajo.",
+            "Cuestiona constructivamente la forma habitual de hacer las cosas.",
+            "Convierte ideas en acciones concretas."
+          ]
+        },
+        {
+          "competencia": "Optimismo",
+          "items": [
+            "Mantiene una actitud constructiva frente a los cambios.",
+            "Contagia energía positiva a su equipo de trabajo.",
+            "Enfoca los errores como oportunidades de aprendizaje.",
+            "Persevera con buena disposición en contextos adversos."
+          ]
+        },
+        {
+          "competencia": "Planificación",
+          "items": [
+            "Organiza sus actividades priorizando lo importante.",
+            "Anticipa riesgos y prepara alternativas.",
+            "Administra eficientemente su tiempo y recursos.",
+            "Da seguimiento ordenado a sus pendientes."
+          ]
+        },
+        {
+          "competencia": "Agilidad",
+          "items": [
+            "Responde con rapidez a los requerimientos del negocio.",
+            "Se adapta con facilidad a prioridades cambiantes.",
+            "Simplifica tareas para entregar valor más rápido.",
+            "Toma decisiones oportunas con la información disponible."
+          ]
+        },
+        {
+          "competencia": "Integridad",
+          "items": [
+            "Es honesto en los vínculos con los demás.",
+            "Promueve acciones íntegras entre sus compañeros.",
+            "Actúa conforme a su criterio ético aun bajo presión.",
+            "Induce a otros a actuar de acuerdo con los valores."
+          ]
+        }
+      ]
+    },
+    {
+      "codigo": "ED-7A8",
+      "nombre": "Evaluación de Desempeño Niveles 7-8",
+      "niveles": "Senior Manager, Director",
+      "matriz": [
+        {
+          "numero_periodo": 1,
+          "seccion": "competencias",
+          "aplica": false,
+          "peso": 0
+        },
+        {
+          "numero_periodo": 1,
+          "seccion": "objetivos",
+          "aplica": true,
+          "peso": 100
+        },
+        {
+          "numero_periodo": 2,
+          "seccion": "competencias",
+          "aplica": true,
+          "peso": 60
+        },
+        {
+          "numero_periodo": 2,
+          "seccion": "objetivos",
+          "aplica": true,
+          "peso": 40
+        },
+        {
+          "numero_periodo": 3,
+          "seccion": "competencias",
+          "aplica": false,
+          "peso": 0
+        },
+        {
+          "numero_periodo": 3,
+          "seccion": "objetivos",
+          "aplica": true,
+          "peso": 100
+        },
+        {
+          "numero_periodo": 4,
+          "seccion": "competencias",
+          "aplica": true,
+          "peso": 60
+        },
+        {
+          "numero_periodo": 4,
+          "seccion": "objetivos",
+          "aplica": true,
+          "peso": 40
+        }
+      ],
+      "competencias": [
+        {
+          "competencia": "Determinación",
+          "items": [
+            "Persiste en el logro de sus objetivos pese a los obstáculos.",
+            "Asume compromisos y los cumple en los plazos establecidos.",
+            "Mantiene el enfoque en resultados bajo presión.",
+            "Demuestra iniciativa para resolver problemas sin esperar instrucciones."
+          ]
+        },
+        {
+          "competencia": "Innovación",
+          "items": [
+            "Propone mejoras a los procesos de su área.",
+            "Adopta nuevas herramientas y métodos de trabajo.",
+            "Cuestiona constructivamente la forma habitual de hacer las cosas.",
+            "Convierte ideas en acciones concretas."
+          ]
+        },
+        {
+          "competencia": "Optimismo",
+          "items": [
+            "Mantiene una actitud constructiva frente a los cambios.",
+            "Contagia energía positiva a su equipo de trabajo.",
+            "Enfoca los errores como oportunidades de aprendizaje.",
+            "Persevera con buena disposición en contextos adversos."
+          ]
+        },
+        {
+          "competencia": "Planificación",
+          "items": [
+            "Organiza sus actividades priorizando lo importante.",
+            "Anticipa riesgos y prepara alternativas.",
+            "Administra eficientemente su tiempo y recursos.",
+            "Da seguimiento ordenado a sus pendientes."
+          ]
+        },
+        {
+          "competencia": "Agilidad",
+          "items": [
+            "Responde con rapidez a los requerimientos del negocio.",
+            "Se adapta con facilidad a prioridades cambiantes.",
+            "Simplifica tareas para entregar valor más rápido.",
+            "Toma decisiones oportunas con la información disponible."
+          ]
+        },
+        {
+          "competencia": "Integridad",
+          "items": [
+            "Es honesto en los vínculos con los demás.",
+            "Promueve acciones íntegras entre sus compañeros.",
+            "Actúa conforme a su criterio ético aun bajo presión.",
+            "Induce a otros a actuar de acuerdo con los valores."
+          ]
+        }
+      ]
+    }
+  ],
+  "intervenciones": [
+    {
+      "codigo": "INT-001",
+      "nombre": "Curso: Gestión del tiempo y prioridades",
+      "tipo": "curso",
+      "competencias": [
+        "Planificación",
+        "Agilidad"
+      ]
+    },
+    {
+      "codigo": "INT-002",
+      "nombre": "Curso: Metodologías ágiles para operaciones",
+      "tipo": "curso",
+      "competencias": [
+        "Agilidad",
+        "Innovación"
+      ]
+    },
+    {
+      "codigo": "INT-003",
+      "nombre": "Curso: Resolución creativa de problemas",
+      "tipo": "curso",
+      "competencias": [
+        "Innovación",
+        "Determinación"
+      ]
+    },
+    {
+      "codigo": "INT-004",
+      "nombre": "Curso: Ética profesional y cumplimiento",
+      "tipo": "curso",
+      "competencias": [
+        "Integridad"
+      ]
+    },
+    {
+      "codigo": "INT-005",
+      "nombre": "Curso: Planificación operativa con OKRs",
+      "tipo": "curso",
+      "competencias": [
+        "Planificación"
+      ]
+    },
+    {
+      "codigo": "INT-006",
+      "nombre": "Curso: Resiliencia y manejo del estrés",
+      "tipo": "curso",
+      "competencias": [
+        "Optimismo",
+        "Determinación"
+      ]
+    },
+    {
+      "codigo": "INT-007",
+      "nombre": "Curso: Herramientas digitales de productividad",
+      "tipo": "curso",
+      "competencias": [
+        "Agilidad",
+        "Planificación"
+      ]
+    },
+    {
+      "codigo": "INT-008",
+      "nombre": "Curso: Innovación en servicio al cliente",
+      "tipo": "curso",
+      "competencias": [
+        "Innovación",
+        "Optimismo"
+      ]
+    },
+    {
+      "codigo": "INT-101",
+      "nombre": "Mentoría con líder de área senior",
+      "tipo": "mentoria",
+      "competencias": [
+        "Determinación",
+        "Planificación"
+      ]
+    },
+    {
+      "codigo": "INT-102",
+      "nombre": "Mentoría en gestión de proyectos",
+      "tipo": "mentoria",
+      "competencias": [
+        "Planificación",
+        "Agilidad"
+      ]
+    },
+    {
+      "codigo": "INT-103",
+      "nombre": "Mentoría en cultura y valores Tipti",
+      "tipo": "mentoria",
+      "competencias": [
+        "Integridad",
+        "Optimismo"
+      ]
+    },
+    {
+      "codigo": "INT-104",
+      "nombre": "Mentoría inversa en herramientas digitales",
+      "tipo": "mentoria",
+      "competencias": [
+        "Innovación",
+        "Agilidad"
+      ]
+    },
+    {
+      "codigo": "INT-105",
+      "nombre": "Coaching de desempeño individual",
+      "tipo": "mentoria",
+      "competencias": [
+        "Determinación",
+        "Optimismo"
+      ]
+    },
+    {
+      "codigo": "INT-106",
+      "nombre": "Mentoría en toma de decisiones operativas",
+      "tipo": "mentoria",
+      "competencias": [
+        "Agilidad",
+        "Determinación"
+      ]
+    },
+    {
+      "codigo": "INT-201",
+      "nombre": "Lectura guiada: Los 7 hábitos de la gente altamente efectiva",
+      "tipo": "lectura",
+      "competencias": [
+        "Planificación",
+        "Determinación"
+      ]
+    },
+    {
+      "codigo": "INT-202",
+      "nombre": "Lectura guiada: Mindset — La actitud del éxito",
+      "tipo": "lectura",
+      "competencias": [
+        "Optimismo",
+        "Determinación"
+      ]
+    },
+    {
+      "codigo": "INT-203",
+      "nombre": "Lectura guiada: Sprint — Resolver problemas en 5 días",
+      "tipo": "lectura",
+      "competencias": [
+        "Innovación",
+        "Agilidad"
+      ]
+    },
+    {
+      "codigo": "INT-204",
+      "nombre": "Lectura guiada: Ética para la vida profesional",
+      "tipo": "lectura",
+      "competencias": [
+        "Integridad"
+      ]
+    },
+    {
+      "codigo": "INT-301",
+      "nombre": "Asignación: liderar una mejora de proceso en su área",
+      "tipo": "asignacion",
+      "competencias": [
+        "Innovación",
+        "Planificación",
+        "Determinación"
+      ]
+    },
+    {
+      "codigo": "INT-302",
+      "nombre": "Asignación: rotación temporal en otra área operativa",
+      "tipo": "asignacion",
+      "competencias": [
+        "Agilidad",
+        "Optimismo"
+      ]
+    },
+    {
+      "codigo": "INT-303",
+      "nombre": "Asignación: documentar y estandarizar un procedimiento",
+      "tipo": "asignacion",
+      "competencias": [
+        "Planificación",
+        "Integridad"
+      ]
+    },
+    {
+      "codigo": "INT-304",
+      "nombre": "Asignación: co-facilitar inducción de nuevos ingresos",
+      "tipo": "asignacion",
+      "competencias": [
+        "Optimismo",
+        "Integridad"
+      ]
+    },
+    {
+      "codigo": "INT-305",
+      "nombre": "Asignación: piloto de nueva herramienta en su equipo",
+      "tipo": "asignacion",
+      "competencias": [
+        "Innovación",
+        "Agilidad"
+      ]
+    },
+    {
+      "codigo": "INT-306",
+      "nombre": "Asignación: plan de metas trimestrales con seguimiento",
+      "tipo": "asignacion",
+      "competencias": [
+        "Planificación",
+        "Determinación"
+      ]
+    }
+  ],
+  "colaboradores": [
+    {
+      "cedula": "0912345600",
+      "nombre_completo": "Daniela Paredes Salazar",
+      "correo": "evaluador@tipti-evaluacion.com",
+      "cargo": "Manager de Área",
+      "area": "Operaciones",
+      "nivel": "Manager",
+      "region": "Costa",
+      "ciudad": "Guayaquil",
+      "fecha_ingreso": "2021-02-01",
+      "formato_codigo": "ED-5A6",
+      "correo_evaluador": "admin@tipti-evaluacion.com",
+      "jefe_reporte": "Administración de Talento Humano",
+      "rol": "evaluador"
+    },
+    {
+      "cedula": "0912355732",
+      "nombre_completo": "Andrés Cevallos Vega",
+      "correo": "empleado1@tipti-evaluacion.com",
+      "cargo": "Operador Logístico",
+      "area": "Operaciones",
+      "nivel": "Operativo",
+      "region": "Costa",
+      "ciudad": "Guayaquil",
+      "fecha_ingreso": "2022-03-14",
+      "formato_codigo": "ED-1A2",
+      "correo_evaluador": "evaluador@tipti-evaluacion.com",
+      "jefe_reporte": "Daniela Paredes Salazar",
+      "rol": null
+    },
+    {
+      "cedula": "0912365863",
+      "nombre_completo": "Gabriela Torres Andrade",
+      "correo": "empleado2@tipti-evaluacion.com",
+      "cargo": "Supervisor de Zona",
+      "area": "Operaciones",
+      "nivel": "Supervisor",
+      "region": "Sierra",
+      "ciudad": "Quito",
+      "fecha_ingreso": "2021-09-01",
+      "formato_codigo": "ED-3A4",
+      "correo_evaluador": "evaluador@tipti-evaluacion.com",
+      "jefe_reporte": "Daniela Paredes Salazar",
+      "rol": null
+    },
+    {
+      "cedula": "0912375995",
+      "nombre_completo": "Javier Morales Ríos",
+      "correo": "empleado3@tipti-evaluacion.com",
+      "cargo": "Shopper Coordinador",
+      "area": "Operaciones",
+      "nivel": "Operativo",
+      "region": "Sierra",
+      "ciudad": "Quito",
+      "fecha_ingreso": "2020-06-15",
+      "formato_codigo": "ED-1A2",
+      "correo_evaluador": "evaluador@tipti-evaluacion.com",
+      "jefe_reporte": "Daniela Paredes Salazar",
+      "rol": null
+    },
+    {
+      "cedula": "0912386125",
+      "nombre_completo": "Valeria Salazar Bravo",
+      "correo": "empleado4@tipti-evaluacion.com",
+      "cargo": "Team Leader",
+      "area": "Operaciones",
+      "nivel": "Leader",
+      "region": "Costa",
+      "ciudad": "Guayaquil",
+      "fecha_ingreso": "2019-11-04",
+      "formato_codigo": "ED-5A6",
+      "correo_evaluador": "evaluador@tipti-evaluacion.com",
+      "jefe_reporte": "Daniela Paredes Salazar",
+      "rol": null
+    },
+    {
+      "cedula": "0912396256",
+      "nombre_completo": "Luis Herrera Castro",
+      "correo": "empleado5@tipti-evaluacion.com",
+      "cargo": "Auxiliar de Bodega",
+      "area": "Operaciones",
+      "nivel": "Operativo",
+      "region": "Sierra",
+      "ciudad": "Cuenca",
+      "fecha_ingreso": "2021-01-18",
+      "formato_codigo": "ED-1A2",
+      "correo_evaluador": "evaluador@tipti-evaluacion.com",
+      "jefe_reporte": "Daniela Paredes Salazar",
+      "rol": null
+    },
+    {
+      "cedula": "0912406386",
+      "nombre_completo": "Paola Jiménez Guerrero",
+      "correo": "empleado6@tipti-evaluacion.com",
+      "cargo": "Supervisor de Turno",
+      "area": "Care Team",
+      "nivel": "Supervisor",
+      "region": "Sierra",
+      "ciudad": "Quito",
+      "fecha_ingreso": "2020-08-24",
+      "formato_codigo": "ED-3A4",
+      "correo_evaluador": "evaluador@tipti-evaluacion.com",
+      "jefe_reporte": "Daniela Paredes Salazar",
+      "rol": null
+    },
+    {
+      "cedula": "0912416518",
+      "nombre_completo": "Esteban Vallejo Naranjo",
+      "correo": "empleado7@tipti-evaluacion.com",
+      "cargo": "Director de Área",
+      "area": "Marketing",
+      "nivel": "Director",
+      "region": "Sierra",
+      "ciudad": "Quito",
+      "fecha_ingreso": "2018-04-02",
+      "formato_codigo": "ED-7A8",
+      "correo_evaluador": "evaluador@tipti-evaluacion.com",
+      "jefe_reporte": "Daniela Paredes Salazar",
+      "rol": null
+    }
+  ],
+  "periodos": [
+    {
+      "anio": 2025,
+      "numero_periodo": 3,
+      "frecuencia": "trimestral",
+      "periodos_por_anio": 4,
+      "etiqueta": "2025-Q3",
+      "fecha_inicio": "2025-07-01",
+      "fecha_fin": "2025-09-30",
+      "creado_en": "2025-07-01T08:00:00-05:00",
+      "cerrado_en": "2025-10-10T18:00:00-05:00",
+      "evaluaciones": [
+        {
+          "cedula": "0912355732",
+          "nombre_colaborador": "Andrés Cevallos Vega",
+          "correo_colaborador": "empleado1@tipti-evaluacion.com",
+          "cargo": "Operador Logístico",
+          "area": "Operaciones",
+          "nivel": "Operativo",
+          "formato_codigo": "ED-1A2",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2025-07-06T09:00:00-05:00",
+          "fecha_lista": "2025-09-22T16:00:00-05:00",
+          "puntaje_objetivos": 2.4,
+          "puntaje_competencias": null,
+          "puntaje_final": 2.4,
+          "cerrada_en": "2025-10-10T18:00:00-05:00",
+          "puntaje_al_cierre": 2.4,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Cumplimiento de pedidos entregados a tiempo",
+              "palanca": "Optimización de rutas logísticas",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 95,
+              "cumplimiento_supera": 100,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 95,
+              "puntaje": 3,
+              "puntaje_ponderado": 1.2
+            },
+            {
+              "orden": 2,
+              "objetivo": "Tiempo promedio de entrega",
+              "palanca": "Rediseño de rutas de despacho",
+              "unidad": "minutos",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 40,
+              "cumplimiento_supera": 25,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 50,
+              "puntaje": 2,
+              "puntaje_ponderado": 0.6
+            },
+            {
+              "orden": 3,
+              "objetivo": "Productividad por colaborador",
+              "palanca": "Rediseño de procesos operativos",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 100,
+              "cumplimiento_supera": 115,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 92.5,
+              "puntaje": 2,
+              "puntaje_ponderado": 0.6
+            }
+          ],
+          "competencias": []
+        },
+        {
+          "cedula": "0912365863",
+          "nombre_colaborador": "Gabriela Torres Andrade",
+          "correo_colaborador": "empleado2@tipti-evaluacion.com",
+          "cargo": "Supervisor de Zona",
+          "area": "Operaciones",
+          "nivel": "Supervisor",
+          "formato_codigo": "ED-3A4",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2025-07-06T09:00:00-05:00",
+          "fecha_lista": "2025-09-23T16:00:00-05:00",
+          "puntaje_objetivos": 3,
+          "puntaje_competencias": null,
+          "puntaje_final": 3,
+          "cerrada_en": "2025-10-10T18:00:00-05:00",
+          "puntaje_al_cierre": 3,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Índice de satisfacción del cliente (NPS)",
+              "palanca": "Programa de mejora de experiencia",
+              "unidad": "puntos",
+              "sentido": "directa",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 75,
+              "cumplimiento_supera": 85,
+              "peso_objetivo": 50,
+              "resultado_alcanzado": 75,
+              "puntaje": 3,
+              "puntaje_ponderado": 1.5
+            },
+            {
+              "orden": 2,
+              "objetivo": "Quejas de clientes recibidas",
+              "palanca": "Plan de mejora de atención al cliente",
+              "unidad": "quejas",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 40,
+              "cumplimiento_meta": 20,
+              "cumplimiento_supera": 8,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 20,
+              "puntaje": 3,
+              "puntaje_ponderado": 0.9
+            },
+            {
+              "orden": 3,
+              "objetivo": "Productividad por colaborador",
+              "palanca": "Rediseño de procesos operativos",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 100,
+              "cumplimiento_supera": 115,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 100,
+              "puntaje": 3,
+              "puntaje_ponderado": 0.6
+            }
+          ],
+          "competencias": []
+        },
+        {
+          "cedula": "0912375995",
+          "nombre_colaborador": "Javier Morales Ríos",
+          "correo_colaborador": "empleado3@tipti-evaluacion.com",
+          "cargo": "Shopper Coordinador",
+          "area": "Operaciones",
+          "nivel": "Operativo",
+          "formato_codigo": "ED-1A2",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2025-07-06T09:00:00-05:00",
+          "fecha_lista": "2025-09-24T16:00:00-05:00",
+          "puntaje_objetivos": 3.6,
+          "puntaje_competencias": null,
+          "puntaje_final": 3.6,
+          "cerrada_en": "2025-10-10T18:00:00-05:00",
+          "puntaje_al_cierre": 3.6,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Productividad por colaborador",
+              "palanca": "Rediseño de procesos operativos",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 100,
+              "cumplimiento_supera": 115,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 100,
+              "puntaje": 3,
+              "puntaje_ponderado": 1.2
+            },
+            {
+              "orden": 2,
+              "objetivo": "Tasa de rotación de personal del área",
+              "palanca": "Plan de retención de talento",
+              "unidad": "%",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 12,
+              "cumplimiento_meta": 7,
+              "cumplimiento_supera": 3,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 5,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.6
+            },
+            {
+              "orden": 3,
+              "objetivo": "Cumplimiento de pedidos entregados a tiempo",
+              "palanca": "Optimización de rutas logísticas",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 95,
+              "cumplimiento_supera": 100,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 97.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 0.8
+            }
+          ],
+          "competencias": []
+        },
+        {
+          "cedula": "0912386125",
+          "nombre_colaborador": "Valeria Salazar Bravo",
+          "correo_colaborador": "empleado4@tipti-evaluacion.com",
+          "cargo": "Team Leader",
+          "area": "Operaciones",
+          "nivel": "Leader",
+          "formato_codigo": "ED-5A6",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2025-07-06T09:00:00-05:00",
+          "fecha_lista": "2025-09-25T16:00:00-05:00",
+          "puntaje_objetivos": 4,
+          "puntaje_competencias": null,
+          "puntaje_final": 4,
+          "cerrada_en": "2025-10-10T18:00:00-05:00",
+          "puntaje_al_cierre": 4,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Incremento de ventas del área",
+              "palanca": "Campaña de fidelización de clientes",
+              "unidad": "$",
+              "sentido": "directa",
+              "cumplimiento_minimo": 80000,
+              "cumplimiento_meta": 100000,
+              "cumplimiento_supera": 120000,
+              "peso_objetivo": 60,
+              "resultado_alcanzado": 110000,
+              "puntaje": 4,
+              "puntaje_ponderado": 2.4
+            },
+            {
+              "orden": 2,
+              "objetivo": "Tiempo promedio de entrega",
+              "palanca": "Rediseño de rutas de despacho",
+              "unidad": "minutos",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 40,
+              "cumplimiento_supera": 25,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 32.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 0.8
+            },
+            {
+              "orden": 3,
+              "objetivo": "Cumplimiento de pedidos entregados a tiempo",
+              "palanca": "Optimización de rutas logísticas",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 95,
+              "cumplimiento_supera": 100,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 97.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 0.8
+            }
+          ],
+          "competencias": []
+        },
+        {
+          "cedula": "0912396256",
+          "nombre_colaborador": "Luis Herrera Castro",
+          "correo_colaborador": "empleado5@tipti-evaluacion.com",
+          "cargo": "Auxiliar de Bodega",
+          "area": "Operaciones",
+          "nivel": "Operativo",
+          "formato_codigo": "ED-1A2",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2025-07-06T09:00:00-05:00",
+          "fecha_lista": "2025-09-26T16:00:00-05:00",
+          "puntaje_objetivos": 4.4,
+          "puntaje_competencias": null,
+          "puntaje_final": 4.4,
+          "cerrada_en": "2025-10-10T18:00:00-05:00",
+          "puntaje_al_cierre": 4.4,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Cumplimiento de pedidos entregados a tiempo",
+              "palanca": "Optimización de rutas logísticas",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 95,
+              "cumplimiento_supera": 100,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 105,
+              "puntaje": 5,
+              "puntaje_ponderado": 2
+            },
+            {
+              "orden": 2,
+              "objetivo": "Reducción de mermas de inventario",
+              "palanca": "Control de calidad en bodega",
+              "unidad": "%",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 6,
+              "cumplimiento_meta": 3,
+              "cumplimiento_supera": 1,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 2,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.2
+            },
+            {
+              "orden": 3,
+              "objetivo": "Productividad por colaborador",
+              "palanca": "Rediseño de procesos operativos",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 100,
+              "cumplimiento_supera": 115,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 107.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.2
+            }
+          ],
+          "competencias": []
+        },
+        {
+          "cedula": "0912406386",
+          "nombre_colaborador": "Paola Jiménez Guerrero",
+          "correo_colaborador": "empleado6@tipti-evaluacion.com",
+          "cargo": "Supervisor de Turno",
+          "area": "Care Team",
+          "nivel": "Supervisor",
+          "formato_codigo": "ED-3A4",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2025-07-06T09:00:00-05:00",
+          "fecha_lista": "2025-09-27T16:00:00-05:00",
+          "puntaje_objetivos": 3.8,
+          "puntaje_competencias": null,
+          "puntaje_final": 3.8,
+          "cerrada_en": "2025-10-10T18:00:00-05:00",
+          "puntaje_al_cierre": 3.8,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Índice de satisfacción del cliente (NPS)",
+              "palanca": "Programa de mejora de experiencia",
+              "unidad": "puntos",
+              "sentido": "directa",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 75,
+              "cumplimiento_supera": 85,
+              "peso_objetivo": 50,
+              "resultado_alcanzado": 80,
+              "puntaje": 4,
+              "puntaje_ponderado": 2
+            },
+            {
+              "orden": 2,
+              "objetivo": "Quejas de clientes recibidas",
+              "palanca": "Plan de mejora de atención al cliente",
+              "unidad": "quejas",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 40,
+              "cumplimiento_meta": 20,
+              "cumplimiento_supera": 8,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 14,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.2
+            },
+            {
+              "orden": 3,
+              "objetivo": "Tiempo promedio de entrega",
+              "palanca": "Rediseño de rutas de despacho",
+              "unidad": "minutos",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 40,
+              "cumplimiento_supera": 25,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 40,
+              "puntaje": 3,
+              "puntaje_ponderado": 0.6
+            }
+          ],
+          "competencias": []
+        },
+        {
+          "cedula": "0912416518",
+          "nombre_colaborador": "Esteban Vallejo Naranjo",
+          "correo_colaborador": "empleado7@tipti-evaluacion.com",
+          "cargo": "Director de Área",
+          "area": "Marketing",
+          "nivel": "Director",
+          "formato_codigo": "ED-7A8",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2025-07-06T09:00:00-05:00",
+          "fecha_lista": "2025-09-28T16:00:00-05:00",
+          "puntaje_objetivos": 2.6,
+          "puntaje_competencias": null,
+          "puntaje_final": 2.6,
+          "cerrada_en": "2025-10-10T18:00:00-05:00",
+          "puntaje_al_cierre": 2.6,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Incremento de ventas del área",
+              "palanca": "Campaña de fidelización de clientes",
+              "unidad": "$",
+              "sentido": "directa",
+              "cumplimiento_minimo": 80000,
+              "cumplimiento_meta": 100000,
+              "cumplimiento_supera": 120000,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 90000,
+              "puntaje": 2,
+              "puntaje_ponderado": 0.8
+            },
+            {
+              "orden": 2,
+              "objetivo": "Incidentes de seguridad reportados",
+              "palanca": "Reforzamiento del protocolo de seguridad",
+              "unidad": "incidentes",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 10,
+              "cumplimiento_meta": 4,
+              "cumplimiento_supera": 1,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 4,
+              "puntaje": 3,
+              "puntaje_ponderado": 0.9
+            },
+            {
+              "orden": 3,
+              "objetivo": "Nuevos clientes captados",
+              "palanca": "Estrategia de adquisición digital",
+              "unidad": "clientes",
+              "sentido": "directa",
+              "cumplimiento_minimo": 150,
+              "cumplimiento_meta": 200,
+              "cumplimiento_supera": 260,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 200,
+              "puntaje": 3,
+              "puntaje_ponderado": 0.9
+            }
+          ],
+          "competencias": []
+        }
+      ]
+    },
+    {
+      "anio": 2025,
+      "numero_periodo": 4,
+      "frecuencia": "trimestral",
+      "periodos_por_anio": 4,
+      "etiqueta": "2025-Q4",
+      "fecha_inicio": "2025-10-01",
+      "fecha_fin": "2025-12-31",
+      "creado_en": "2025-10-01T08:00:00-05:00",
+      "cerrado_en": "2026-01-10T18:00:00-05:00",
+      "evaluaciones": [
+        {
+          "cedula": "0912355732",
+          "nombre_colaborador": "Andrés Cevallos Vega",
+          "correo_colaborador": "empleado1@tipti-evaluacion.com",
+          "cargo": "Operador Logístico",
+          "area": "Operaciones",
+          "nivel": "Operativo",
+          "formato_codigo": "ED-1A2",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": true,
+          "peso_objetivos": 80,
+          "peso_competencias": 20,
+          "estado": "lista",
+          "fecha_creacion": "2025-10-06T09:00:00-05:00",
+          "fecha_lista": "2025-12-23T16:00:00-05:00",
+          "puntaje_objetivos": 2.9,
+          "puntaje_competencias": 2.92,
+          "puntaje_final": 2.9,
+          "cerrada_en": "2026-01-10T18:00:00-05:00",
+          "puntaje_al_cierre": 2.9,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Cumplimiento de pedidos entregados a tiempo",
+              "palanca": "Optimización de rutas logísticas",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 95,
+              "cumplimiento_supera": 100,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 90,
+              "puntaje": 2,
+              "puntaje_ponderado": 0.8
+            },
+            {
+              "orden": 2,
+              "objetivo": "Tiempo promedio de entrega",
+              "palanca": "Rediseño de rutas de despacho",
+              "unidad": "minutos",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 40,
+              "cumplimiento_supera": 25,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 40,
+              "puntaje": 3,
+              "puntaje_ponderado": 0.9
+            },
+            {
+              "orden": 3,
+              "objetivo": "Productividad por colaborador",
+              "palanca": "Rediseño de procesos operativos",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 100,
+              "cumplimiento_supera": 115,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 107.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.2
+            }
+          ],
+          "competencias": [
+            {
+              "competencia": "Determinación",
+              "orden_item": 1,
+              "descripcion": "Persiste en el logro de sus objetivos pese a los obstáculos.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 2,
+              "descripcion": "Asume compromisos y los cumple en los plazos establecidos.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 3,
+              "descripcion": "Mantiene el enfoque en resultados bajo presión.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 4,
+              "descripcion": "Demuestra iniciativa para resolver problemas sin esperar instrucciones.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 1,
+              "descripcion": "Propone mejoras a los procesos de su área.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 2,
+              "descripcion": "Adopta nuevas herramientas y métodos de trabajo.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 3,
+              "descripcion": "Cuestiona constructivamente la forma habitual de hacer las cosas.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 4,
+              "descripcion": "Convierte ideas en acciones concretas.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 1,
+              "descripcion": "Mantiene una actitud constructiva frente a los cambios.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 2,
+              "descripcion": "Contagia energía positiva a su equipo de trabajo.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 3,
+              "descripcion": "Enfoca los errores como oportunidades de aprendizaje.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 4,
+              "descripcion": "Persevera con buena disposición en contextos adversos.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 1,
+              "descripcion": "Organiza sus actividades priorizando lo importante.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 2,
+              "descripcion": "Anticipa riesgos y prepara alternativas.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 3,
+              "descripcion": "Administra eficientemente su tiempo y recursos.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 4,
+              "descripcion": "Da seguimiento ordenado a sus pendientes.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 1,
+              "descripcion": "Responde con rapidez a los requerimientos del negocio.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 2,
+              "descripcion": "Se adapta con facilidad a prioridades cambiantes.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 3,
+              "descripcion": "Simplifica tareas para entregar valor más rápido.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 4,
+              "descripcion": "Toma decisiones oportunas con la información disponible.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 1,
+              "descripcion": "Es honesto en los vínculos con los demás.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 2,
+              "descripcion": "Promueve acciones íntegras entre sus compañeros.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 3,
+              "descripcion": "Actúa conforme a su criterio ético aun bajo presión.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 4,
+              "descripcion": "Induce a otros a actuar de acuerdo con los valores.",
+              "puntaje": 2
+            }
+          ]
+        },
+        {
+          "cedula": "0912365863",
+          "nombre_colaborador": "Gabriela Torres Andrade",
+          "correo_colaborador": "empleado2@tipti-evaluacion.com",
+          "cargo": "Supervisor de Zona",
+          "area": "Operaciones",
+          "nivel": "Supervisor",
+          "formato_codigo": "ED-3A4",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": true,
+          "peso_objetivos": 50,
+          "peso_competencias": 50,
+          "estado": "lista",
+          "fecha_creacion": "2025-10-06T09:00:00-05:00",
+          "fecha_lista": "2025-12-24T16:00:00-05:00",
+          "puntaje_objetivos": 3.2,
+          "puntaje_competencias": 3.21,
+          "puntaje_final": 3.21,
+          "cerrada_en": "2026-01-10T18:00:00-05:00",
+          "puntaje_al_cierre": 3.21,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Índice de satisfacción del cliente (NPS)",
+              "palanca": "Programa de mejora de experiencia",
+              "unidad": "puntos",
+              "sentido": "directa",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 75,
+              "cumplimiento_supera": 85,
+              "peso_objetivo": 50,
+              "resultado_alcanzado": 75,
+              "puntaje": 3,
+              "puntaje_ponderado": 1.5
+            },
+            {
+              "orden": 2,
+              "objetivo": "Quejas de clientes recibidas",
+              "palanca": "Plan de mejora de atención al cliente",
+              "unidad": "quejas",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 40,
+              "cumplimiento_meta": 20,
+              "cumplimiento_supera": 8,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 20,
+              "puntaje": 3,
+              "puntaje_ponderado": 0.9
+            },
+            {
+              "orden": 3,
+              "objetivo": "Productividad por colaborador",
+              "palanca": "Rediseño de procesos operativos",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 100,
+              "cumplimiento_supera": 115,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 107.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 0.8
+            }
+          ],
+          "competencias": [
+            {
+              "competencia": "Determinación",
+              "orden_item": 1,
+              "descripcion": "Persiste en el logro de sus objetivos pese a los obstáculos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 2,
+              "descripcion": "Asume compromisos y los cumple en los plazos establecidos.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 3,
+              "descripcion": "Mantiene el enfoque en resultados bajo presión.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 4,
+              "descripcion": "Demuestra iniciativa para resolver problemas sin esperar instrucciones.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 1,
+              "descripcion": "Propone mejoras a los procesos de su área.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 2,
+              "descripcion": "Adopta nuevas herramientas y métodos de trabajo.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 3,
+              "descripcion": "Cuestiona constructivamente la forma habitual de hacer las cosas.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 4,
+              "descripcion": "Convierte ideas en acciones concretas.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 1,
+              "descripcion": "Mantiene una actitud constructiva frente a los cambios.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 2,
+              "descripcion": "Contagia energía positiva a su equipo de trabajo.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 3,
+              "descripcion": "Enfoca los errores como oportunidades de aprendizaje.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 4,
+              "descripcion": "Persevera con buena disposición en contextos adversos.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 1,
+              "descripcion": "Organiza sus actividades priorizando lo importante.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 2,
+              "descripcion": "Anticipa riesgos y prepara alternativas.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 3,
+              "descripcion": "Administra eficientemente su tiempo y recursos.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 4,
+              "descripcion": "Da seguimiento ordenado a sus pendientes.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 1,
+              "descripcion": "Responde con rapidez a los requerimientos del negocio.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 2,
+              "descripcion": "Se adapta con facilidad a prioridades cambiantes.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 3,
+              "descripcion": "Simplifica tareas para entregar valor más rápido.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 4,
+              "descripcion": "Toma decisiones oportunas con la información disponible.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 1,
+              "descripcion": "Es honesto en los vínculos con los demás.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 2,
+              "descripcion": "Promueve acciones íntegras entre sus compañeros.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 3,
+              "descripcion": "Actúa conforme a su criterio ético aun bajo presión.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 4,
+              "descripcion": "Induce a otros a actuar de acuerdo con los valores.",
+              "puntaje": 4
+            }
+          ]
+        },
+        {
+          "cedula": "0912375995",
+          "nombre_colaborador": "Javier Morales Ríos",
+          "correo_colaborador": "empleado3@tipti-evaluacion.com",
+          "cargo": "Shopper Coordinador",
+          "area": "Operaciones",
+          "nivel": "Operativo",
+          "formato_codigo": "ED-1A2",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": true,
+          "peso_objetivos": 80,
+          "peso_competencias": 20,
+          "estado": "lista",
+          "fecha_creacion": "2025-10-06T09:00:00-05:00",
+          "fecha_lista": "2025-12-25T16:00:00-05:00",
+          "puntaje_objetivos": 3.4,
+          "puntaje_competencias": 3.5,
+          "puntaje_final": 3.42,
+          "cerrada_en": "2026-01-10T18:00:00-05:00",
+          "puntaje_al_cierre": 3.42,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Productividad por colaborador",
+              "palanca": "Rediseño de procesos operativos",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 100,
+              "cumplimiento_supera": 115,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 100,
+              "puntaje": 3,
+              "puntaje_ponderado": 1.2
+            },
+            {
+              "orden": 2,
+              "objetivo": "Tasa de rotación de personal del área",
+              "palanca": "Plan de retención de talento",
+              "unidad": "%",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 12,
+              "cumplimiento_meta": 7,
+              "cumplimiento_supera": 3,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 5,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.6
+            },
+            {
+              "orden": 3,
+              "objetivo": "Cumplimiento de pedidos entregados a tiempo",
+              "palanca": "Optimización de rutas logísticas",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 95,
+              "cumplimiento_supera": 100,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 95,
+              "puntaje": 3,
+              "puntaje_ponderado": 0.6
+            }
+          ],
+          "competencias": [
+            {
+              "competencia": "Determinación",
+              "orden_item": 1,
+              "descripcion": "Persiste en el logro de sus objetivos pese a los obstáculos.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 2,
+              "descripcion": "Asume compromisos y los cumple en los plazos establecidos.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 3,
+              "descripcion": "Mantiene el enfoque en resultados bajo presión.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 4,
+              "descripcion": "Demuestra iniciativa para resolver problemas sin esperar instrucciones.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 1,
+              "descripcion": "Propone mejoras a los procesos de su área.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 2,
+              "descripcion": "Adopta nuevas herramientas y métodos de trabajo.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 3,
+              "descripcion": "Cuestiona constructivamente la forma habitual de hacer las cosas.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 4,
+              "descripcion": "Convierte ideas en acciones concretas.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 1,
+              "descripcion": "Mantiene una actitud constructiva frente a los cambios.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 2,
+              "descripcion": "Contagia energía positiva a su equipo de trabajo.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 3,
+              "descripcion": "Enfoca los errores como oportunidades de aprendizaje.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 4,
+              "descripcion": "Persevera con buena disposición en contextos adversos.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 1,
+              "descripcion": "Organiza sus actividades priorizando lo importante.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 2,
+              "descripcion": "Anticipa riesgos y prepara alternativas.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 3,
+              "descripcion": "Administra eficientemente su tiempo y recursos.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 4,
+              "descripcion": "Da seguimiento ordenado a sus pendientes.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 1,
+              "descripcion": "Responde con rapidez a los requerimientos del negocio.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 2,
+              "descripcion": "Se adapta con facilidad a prioridades cambiantes.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 3,
+              "descripcion": "Simplifica tareas para entregar valor más rápido.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 4,
+              "descripcion": "Toma decisiones oportunas con la información disponible.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 1,
+              "descripcion": "Es honesto en los vínculos con los demás.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 2,
+              "descripcion": "Promueve acciones íntegras entre sus compañeros.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 3,
+              "descripcion": "Actúa conforme a su criterio ético aun bajo presión.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 4,
+              "descripcion": "Induce a otros a actuar de acuerdo con los valores.",
+              "puntaje": 3
+            }
+          ]
+        },
+        {
+          "cedula": "0912386125",
+          "nombre_colaborador": "Valeria Salazar Bravo",
+          "correo_colaborador": "empleado4@tipti-evaluacion.com",
+          "cargo": "Team Leader",
+          "area": "Operaciones",
+          "nivel": "Leader",
+          "formato_codigo": "ED-5A6",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": true,
+          "peso_objetivos": 40,
+          "peso_competencias": 60,
+          "estado": "lista",
+          "fecha_creacion": "2025-10-06T09:00:00-05:00",
+          "fecha_lista": "2025-12-26T16:00:00-05:00",
+          "puntaje_objetivos": 4,
+          "puntaje_competencias": 4.08,
+          "puntaje_final": 4.05,
+          "cerrada_en": "2026-01-10T18:00:00-05:00",
+          "puntaje_al_cierre": 4.05,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Incremento de ventas del área",
+              "palanca": "Campaña de fidelización de clientes",
+              "unidad": "$",
+              "sentido": "directa",
+              "cumplimiento_minimo": 80000,
+              "cumplimiento_meta": 100000,
+              "cumplimiento_supera": 120000,
+              "peso_objetivo": 60,
+              "resultado_alcanzado": 110000,
+              "puntaje": 4,
+              "puntaje_ponderado": 2.4
+            },
+            {
+              "orden": 2,
+              "objetivo": "Tiempo promedio de entrega",
+              "palanca": "Rediseño de rutas de despacho",
+              "unidad": "minutos",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 40,
+              "cumplimiento_supera": 25,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 32.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 0.8
+            },
+            {
+              "orden": 3,
+              "objetivo": "Cumplimiento de pedidos entregados a tiempo",
+              "palanca": "Optimización de rutas logísticas",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 95,
+              "cumplimiento_supera": 100,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 97.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 0.8
+            }
+          ],
+          "competencias": [
+            {
+              "competencia": "Determinación",
+              "orden_item": 1,
+              "descripcion": "Persiste en el logro de sus objetivos pese a los obstáculos.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 2,
+              "descripcion": "Asume compromisos y los cumple en los plazos establecidos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 3,
+              "descripcion": "Mantiene el enfoque en resultados bajo presión.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 4,
+              "descripcion": "Demuestra iniciativa para resolver problemas sin esperar instrucciones.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 1,
+              "descripcion": "Propone mejoras a los procesos de su área.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 2,
+              "descripcion": "Adopta nuevas herramientas y métodos de trabajo.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 3,
+              "descripcion": "Cuestiona constructivamente la forma habitual de hacer las cosas.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 4,
+              "descripcion": "Convierte ideas en acciones concretas.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 1,
+              "descripcion": "Mantiene una actitud constructiva frente a los cambios.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 2,
+              "descripcion": "Contagia energía positiva a su equipo de trabajo.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 3,
+              "descripcion": "Enfoca los errores como oportunidades de aprendizaje.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 4,
+              "descripcion": "Persevera con buena disposición en contextos adversos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 1,
+              "descripcion": "Organiza sus actividades priorizando lo importante.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 2,
+              "descripcion": "Anticipa riesgos y prepara alternativas.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 3,
+              "descripcion": "Administra eficientemente su tiempo y recursos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 4,
+              "descripcion": "Da seguimiento ordenado a sus pendientes.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 1,
+              "descripcion": "Responde con rapidez a los requerimientos del negocio.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 2,
+              "descripcion": "Se adapta con facilidad a prioridades cambiantes.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 3,
+              "descripcion": "Simplifica tareas para entregar valor más rápido.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 4,
+              "descripcion": "Toma decisiones oportunas con la información disponible.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 1,
+              "descripcion": "Es honesto en los vínculos con los demás.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 2,
+              "descripcion": "Promueve acciones íntegras entre sus compañeros.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 3,
+              "descripcion": "Actúa conforme a su criterio ético aun bajo presión.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 4,
+              "descripcion": "Induce a otros a actuar de acuerdo con los valores.",
+              "puntaje": 4
+            }
+          ]
+        },
+        {
+          "cedula": "0912396256",
+          "nombre_colaborador": "Luis Herrera Castro",
+          "correo_colaborador": "empleado5@tipti-evaluacion.com",
+          "cargo": "Auxiliar de Bodega",
+          "area": "Operaciones",
+          "nivel": "Operativo",
+          "formato_codigo": "ED-1A2",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": true,
+          "peso_objetivos": 80,
+          "peso_competencias": 20,
+          "estado": "lista",
+          "fecha_creacion": "2025-10-06T09:00:00-05:00",
+          "fecha_lista": "2025-12-27T16:00:00-05:00",
+          "puntaje_objetivos": 3.9,
+          "puntaje_competencias": 3.92,
+          "puntaje_final": 3.9,
+          "cerrada_en": "2026-01-10T18:00:00-05:00",
+          "puntaje_al_cierre": 3.9,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Cumplimiento de pedidos entregados a tiempo",
+              "palanca": "Optimización de rutas logísticas",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 95,
+              "cumplimiento_supera": 100,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 95,
+              "puntaje": 3,
+              "puntaje_ponderado": 1.2
+            },
+            {
+              "orden": 2,
+              "objetivo": "Reducción de mermas de inventario",
+              "palanca": "Control de calidad en bodega",
+              "unidad": "%",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 6,
+              "cumplimiento_meta": 3,
+              "cumplimiento_supera": 1,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 2,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.2
+            },
+            {
+              "orden": 3,
+              "objetivo": "Productividad por colaborador",
+              "palanca": "Rediseño de procesos operativos",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 100,
+              "cumplimiento_supera": 115,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 120.75,
+              "puntaje": 5,
+              "puntaje_ponderado": 1.5
+            }
+          ],
+          "competencias": [
+            {
+              "competencia": "Determinación",
+              "orden_item": 1,
+              "descripcion": "Persiste en el logro de sus objetivos pese a los obstáculos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 2,
+              "descripcion": "Asume compromisos y los cumple en los plazos establecidos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 3,
+              "descripcion": "Mantiene el enfoque en resultados bajo presión.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 4,
+              "descripcion": "Demuestra iniciativa para resolver problemas sin esperar instrucciones.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 1,
+              "descripcion": "Propone mejoras a los procesos de su área.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 2,
+              "descripcion": "Adopta nuevas herramientas y métodos de trabajo.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 3,
+              "descripcion": "Cuestiona constructivamente la forma habitual de hacer las cosas.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 4,
+              "descripcion": "Convierte ideas en acciones concretas.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 1,
+              "descripcion": "Mantiene una actitud constructiva frente a los cambios.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 2,
+              "descripcion": "Contagia energía positiva a su equipo de trabajo.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 3,
+              "descripcion": "Enfoca los errores como oportunidades de aprendizaje.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 4,
+              "descripcion": "Persevera con buena disposición en contextos adversos.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 1,
+              "descripcion": "Organiza sus actividades priorizando lo importante.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 2,
+              "descripcion": "Anticipa riesgos y prepara alternativas.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 3,
+              "descripcion": "Administra eficientemente su tiempo y recursos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 4,
+              "descripcion": "Da seguimiento ordenado a sus pendientes.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 1,
+              "descripcion": "Responde con rapidez a los requerimientos del negocio.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 2,
+              "descripcion": "Se adapta con facilidad a prioridades cambiantes.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 3,
+              "descripcion": "Simplifica tareas para entregar valor más rápido.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 4,
+              "descripcion": "Toma decisiones oportunas con la información disponible.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 1,
+              "descripcion": "Es honesto en los vínculos con los demás.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 2,
+              "descripcion": "Promueve acciones íntegras entre sus compañeros.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 3,
+              "descripcion": "Actúa conforme a su criterio ético aun bajo presión.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 4,
+              "descripcion": "Induce a otros a actuar de acuerdo con los valores.",
+              "puntaje": 2
+            }
+          ]
+        },
+        {
+          "cedula": "0912406386",
+          "nombre_colaborador": "Paola Jiménez Guerrero",
+          "correo_colaborador": "empleado6@tipti-evaluacion.com",
+          "cargo": "Supervisor de Turno",
+          "area": "Care Team",
+          "nivel": "Supervisor",
+          "formato_codigo": "ED-3A4",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": true,
+          "peso_objetivos": 50,
+          "peso_competencias": 50,
+          "estado": "lista",
+          "fecha_creacion": "2025-10-06T09:00:00-05:00",
+          "fecha_lista": "2025-12-28T16:00:00-05:00",
+          "puntaje_objetivos": 3.5,
+          "puntaje_competencias": 3.5,
+          "puntaje_final": 3.5,
+          "cerrada_en": "2026-01-10T18:00:00-05:00",
+          "puntaje_al_cierre": 3.5,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Índice de satisfacción del cliente (NPS)",
+              "palanca": "Programa de mejora de experiencia",
+              "unidad": "puntos",
+              "sentido": "directa",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 75,
+              "cumplimiento_supera": 85,
+              "peso_objetivo": 50,
+              "resultado_alcanzado": 75,
+              "puntaje": 3,
+              "puntaje_ponderado": 1.5
+            },
+            {
+              "orden": 2,
+              "objetivo": "Quejas de clientes recibidas",
+              "palanca": "Plan de mejora de atención al cliente",
+              "unidad": "quejas",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 40,
+              "cumplimiento_meta": 20,
+              "cumplimiento_supera": 8,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 14,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.2
+            },
+            {
+              "orden": 3,
+              "objetivo": "Tiempo promedio de entrega",
+              "palanca": "Rediseño de rutas de despacho",
+              "unidad": "minutos",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 40,
+              "cumplimiento_supera": 25,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 32.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 0.8
+            }
+          ],
+          "competencias": [
+            {
+              "competencia": "Determinación",
+              "orden_item": 1,
+              "descripcion": "Persiste en el logro de sus objetivos pese a los obstáculos.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 2,
+              "descripcion": "Asume compromisos y los cumple en los plazos establecidos.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 3,
+              "descripcion": "Mantiene el enfoque en resultados bajo presión.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 4,
+              "descripcion": "Demuestra iniciativa para resolver problemas sin esperar instrucciones.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 1,
+              "descripcion": "Propone mejoras a los procesos de su área.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 2,
+              "descripcion": "Adopta nuevas herramientas y métodos de trabajo.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 3,
+              "descripcion": "Cuestiona constructivamente la forma habitual de hacer las cosas.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 4,
+              "descripcion": "Convierte ideas en acciones concretas.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 1,
+              "descripcion": "Mantiene una actitud constructiva frente a los cambios.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 2,
+              "descripcion": "Contagia energía positiva a su equipo de trabajo.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 3,
+              "descripcion": "Enfoca los errores como oportunidades de aprendizaje.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 4,
+              "descripcion": "Persevera con buena disposición en contextos adversos.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 1,
+              "descripcion": "Organiza sus actividades priorizando lo importante.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 2,
+              "descripcion": "Anticipa riesgos y prepara alternativas.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 3,
+              "descripcion": "Administra eficientemente su tiempo y recursos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 4,
+              "descripcion": "Da seguimiento ordenado a sus pendientes.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 1,
+              "descripcion": "Responde con rapidez a los requerimientos del negocio.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 2,
+              "descripcion": "Se adapta con facilidad a prioridades cambiantes.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 3,
+              "descripcion": "Simplifica tareas para entregar valor más rápido.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 4,
+              "descripcion": "Toma decisiones oportunas con la información disponible.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 1,
+              "descripcion": "Es honesto en los vínculos con los demás.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 2,
+              "descripcion": "Promueve acciones íntegras entre sus compañeros.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 3,
+              "descripcion": "Actúa conforme a su criterio ético aun bajo presión.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 4,
+              "descripcion": "Induce a otros a actuar de acuerdo con los valores.",
+              "puntaje": 3
+            }
+          ]
+        },
+        {
+          "cedula": "0912416518",
+          "nombre_colaborador": "Esteban Vallejo Naranjo",
+          "correo_colaborador": "empleado7@tipti-evaluacion.com",
+          "cargo": "Director de Área",
+          "area": "Marketing",
+          "nivel": "Director",
+          "formato_codigo": "ED-7A8",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": true,
+          "peso_objetivos": 40,
+          "peso_competencias": 60,
+          "estado": "lista",
+          "fecha_creacion": "2025-10-06T09:00:00-05:00",
+          "fecha_lista": "2025-12-29T16:00:00-05:00",
+          "puntaje_objetivos": 4.3,
+          "puntaje_competencias": 4.29,
+          "puntaje_final": 4.29,
+          "cerrada_en": "2026-01-10T18:00:00-05:00",
+          "puntaje_al_cierre": 4.29,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Incremento de ventas del área",
+              "palanca": "Campaña de fidelización de clientes",
+              "unidad": "$",
+              "sentido": "directa",
+              "cumplimiento_minimo": 80000,
+              "cumplimiento_meta": 100000,
+              "cumplimiento_supera": 120000,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 110000,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.6
+            },
+            {
+              "orden": 2,
+              "objetivo": "Incidentes de seguridad reportados",
+              "palanca": "Reforzamiento del protocolo de seguridad",
+              "unidad": "incidentes",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 10,
+              "cumplimiento_meta": 4,
+              "cumplimiento_supera": 1,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 2.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.2
+            },
+            {
+              "orden": 3,
+              "objetivo": "Nuevos clientes captados",
+              "palanca": "Estrategia de adquisición digital",
+              "unidad": "clientes",
+              "sentido": "directa",
+              "cumplimiento_minimo": 150,
+              "cumplimiento_meta": 200,
+              "cumplimiento_supera": 260,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 273,
+              "puntaje": 5,
+              "puntaje_ponderado": 1.5
+            }
+          ],
+          "competencias": [
+            {
+              "competencia": "Determinación",
+              "orden_item": 1,
+              "descripcion": "Persiste en el logro de sus objetivos pese a los obstáculos.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 2,
+              "descripcion": "Asume compromisos y los cumple en los plazos establecidos.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 3,
+              "descripcion": "Mantiene el enfoque en resultados bajo presión.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 4,
+              "descripcion": "Demuestra iniciativa para resolver problemas sin esperar instrucciones.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 1,
+              "descripcion": "Propone mejoras a los procesos de su área.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 2,
+              "descripcion": "Adopta nuevas herramientas y métodos de trabajo.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 3,
+              "descripcion": "Cuestiona constructivamente la forma habitual de hacer las cosas.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 4,
+              "descripcion": "Convierte ideas en acciones concretas.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 1,
+              "descripcion": "Mantiene una actitud constructiva frente a los cambios.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 2,
+              "descripcion": "Contagia energía positiva a su equipo de trabajo.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 3,
+              "descripcion": "Enfoca los errores como oportunidades de aprendizaje.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 4,
+              "descripcion": "Persevera con buena disposición en contextos adversos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 1,
+              "descripcion": "Organiza sus actividades priorizando lo importante.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 2,
+              "descripcion": "Anticipa riesgos y prepara alternativas.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 3,
+              "descripcion": "Administra eficientemente su tiempo y recursos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 4,
+              "descripcion": "Da seguimiento ordenado a sus pendientes.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 1,
+              "descripcion": "Responde con rapidez a los requerimientos del negocio.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 2,
+              "descripcion": "Se adapta con facilidad a prioridades cambiantes.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 3,
+              "descripcion": "Simplifica tareas para entregar valor más rápido.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 4,
+              "descripcion": "Toma decisiones oportunas con la información disponible.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 1,
+              "descripcion": "Es honesto en los vínculos con los demás.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 2,
+              "descripcion": "Promueve acciones íntegras entre sus compañeros.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 3,
+              "descripcion": "Actúa conforme a su criterio ético aun bajo presión.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 4,
+              "descripcion": "Induce a otros a actuar de acuerdo con los valores.",
+              "puntaje": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "anio": 2026,
+      "numero_periodo": 1,
+      "frecuencia": "trimestral",
+      "periodos_por_anio": 4,
+      "etiqueta": "2026-Q1",
+      "fecha_inicio": "2026-01-01",
+      "fecha_fin": "2026-03-31",
+      "creado_en": "2026-01-01T08:00:00-05:00",
+      "cerrado_en": "2026-04-10T18:00:00-05:00",
+      "evaluaciones": [
+        {
+          "cedula": "0912355732",
+          "nombre_colaborador": "Andrés Cevallos Vega",
+          "correo_colaborador": "empleado1@tipti-evaluacion.com",
+          "cargo": "Operador Logístico",
+          "area": "Operaciones",
+          "nivel": "Operativo",
+          "formato_codigo": "ED-1A2",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2026-01-06T09:00:00-05:00",
+          "fecha_lista": "2026-03-23T16:00:00-05:00",
+          "puntaje_objetivos": 3.3,
+          "puntaje_competencias": null,
+          "puntaje_final": 3.3,
+          "cerrada_en": "2026-04-10T18:00:00-05:00",
+          "puntaje_al_cierre": 3.3,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Cumplimiento de pedidos entregados a tiempo",
+              "palanca": "Optimización de rutas logísticas",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 95,
+              "cumplimiento_supera": 100,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 95,
+              "puntaje": 3,
+              "puntaje_ponderado": 1.2
+            },
+            {
+              "orden": 2,
+              "objetivo": "Tiempo promedio de entrega",
+              "palanca": "Rediseño de rutas de despacho",
+              "unidad": "minutos",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 40,
+              "cumplimiento_supera": 25,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 40,
+              "puntaje": 3,
+              "puntaje_ponderado": 0.9
+            },
+            {
+              "orden": 3,
+              "objetivo": "Productividad por colaborador",
+              "palanca": "Rediseño de procesos operativos",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 100,
+              "cumplimiento_supera": 115,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 107.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.2
+            }
+          ],
+          "competencias": []
+        },
+        {
+          "cedula": "0912365863",
+          "nombre_colaborador": "Gabriela Torres Andrade",
+          "correo_colaborador": "empleado2@tipti-evaluacion.com",
+          "cargo": "Supervisor de Zona",
+          "area": "Operaciones",
+          "nivel": "Supervisor",
+          "formato_codigo": "ED-3A4",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2026-01-06T09:00:00-05:00",
+          "fecha_lista": "2026-03-24T16:00:00-05:00",
+          "puntaje_objetivos": 3.6,
+          "puntaje_competencias": null,
+          "puntaje_final": 3.6,
+          "cerrada_en": "2026-04-10T18:00:00-05:00",
+          "puntaje_al_cierre": 3.6,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Índice de satisfacción del cliente (NPS)",
+              "palanca": "Programa de mejora de experiencia",
+              "unidad": "puntos",
+              "sentido": "directa",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 75,
+              "cumplimiento_supera": 85,
+              "peso_objetivo": 50,
+              "resultado_alcanzado": 75,
+              "puntaje": 3,
+              "puntaje_ponderado": 1.5
+            },
+            {
+              "orden": 2,
+              "objetivo": "Quejas de clientes recibidas",
+              "palanca": "Plan de mejora de atención al cliente",
+              "unidad": "quejas",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 40,
+              "cumplimiento_meta": 20,
+              "cumplimiento_supera": 8,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 6.4,
+              "puntaje": 5,
+              "puntaje_ponderado": 1.5
+            },
+            {
+              "orden": 3,
+              "objetivo": "Productividad por colaborador",
+              "palanca": "Rediseño de procesos operativos",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 100,
+              "cumplimiento_supera": 115,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 100,
+              "puntaje": 3,
+              "puntaje_ponderado": 0.6
+            }
+          ],
+          "competencias": []
+        },
+        {
+          "cedula": "0912375995",
+          "nombre_colaborador": "Javier Morales Ríos",
+          "correo_colaborador": "empleado3@tipti-evaluacion.com",
+          "cargo": "Shopper Coordinador",
+          "area": "Operaciones",
+          "nivel": "Operativo",
+          "formato_codigo": "ED-1A2",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2026-01-06T09:00:00-05:00",
+          "fecha_lista": "2026-03-25T16:00:00-05:00",
+          "puntaje_objetivos": 3.6,
+          "puntaje_competencias": null,
+          "puntaje_final": 3.6,
+          "cerrada_en": "2026-04-10T18:00:00-05:00",
+          "puntaje_al_cierre": 3.6,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Productividad por colaborador",
+              "palanca": "Rediseño de procesos operativos",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 100,
+              "cumplimiento_supera": 115,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 100,
+              "puntaje": 3,
+              "puntaje_ponderado": 1.2
+            },
+            {
+              "orden": 2,
+              "objetivo": "Tasa de rotación de personal del área",
+              "palanca": "Plan de retención de talento",
+              "unidad": "%",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 12,
+              "cumplimiento_meta": 7,
+              "cumplimiento_supera": 3,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 5,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.6
+            },
+            {
+              "orden": 3,
+              "objetivo": "Cumplimiento de pedidos entregados a tiempo",
+              "palanca": "Optimización de rutas logísticas",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 95,
+              "cumplimiento_supera": 100,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 97.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 0.8
+            }
+          ],
+          "competencias": []
+        },
+        {
+          "cedula": "0912386125",
+          "nombre_colaborador": "Valeria Salazar Bravo",
+          "correo_colaborador": "empleado4@tipti-evaluacion.com",
+          "cargo": "Team Leader",
+          "area": "Operaciones",
+          "nivel": "Leader",
+          "formato_codigo": "ED-5A6",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2026-01-06T09:00:00-05:00",
+          "fecha_lista": "2026-03-26T16:00:00-05:00",
+          "puntaje_objetivos": 4,
+          "puntaje_competencias": null,
+          "puntaje_final": 4,
+          "cerrada_en": "2026-04-10T18:00:00-05:00",
+          "puntaje_al_cierre": 4,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Incremento de ventas del área",
+              "palanca": "Campaña de fidelización de clientes",
+              "unidad": "$",
+              "sentido": "directa",
+              "cumplimiento_minimo": 80000,
+              "cumplimiento_meta": 100000,
+              "cumplimiento_supera": 120000,
+              "peso_objetivo": 60,
+              "resultado_alcanzado": 110000,
+              "puntaje": 4,
+              "puntaje_ponderado": 2.4
+            },
+            {
+              "orden": 2,
+              "objetivo": "Tiempo promedio de entrega",
+              "palanca": "Rediseño de rutas de despacho",
+              "unidad": "minutos",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 40,
+              "cumplimiento_supera": 25,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 32.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 0.8
+            },
+            {
+              "orden": 3,
+              "objetivo": "Cumplimiento de pedidos entregados a tiempo",
+              "palanca": "Optimización de rutas logísticas",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 95,
+              "cumplimiento_supera": 100,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 97.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 0.8
+            }
+          ],
+          "competencias": []
+        },
+        {
+          "cedula": "0912396256",
+          "nombre_colaborador": "Luis Herrera Castro",
+          "correo_colaborador": "empleado5@tipti-evaluacion.com",
+          "cargo": "Auxiliar de Bodega",
+          "area": "Operaciones",
+          "nivel": "Operativo",
+          "formato_codigo": "ED-1A2",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2026-01-06T09:00:00-05:00",
+          "fecha_lista": "2026-03-27T16:00:00-05:00",
+          "puntaje_objetivos": 3.5,
+          "puntaje_competencias": null,
+          "puntaje_final": 3.5,
+          "cerrada_en": "2026-04-10T18:00:00-05:00",
+          "puntaje_al_cierre": 3.5,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Cumplimiento de pedidos entregados a tiempo",
+              "palanca": "Optimización de rutas logísticas",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 95,
+              "cumplimiento_supera": 100,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 90,
+              "puntaje": 2,
+              "puntaje_ponderado": 0.8
+            },
+            {
+              "orden": 2,
+              "objetivo": "Reducción de mermas de inventario",
+              "palanca": "Control de calidad en bodega",
+              "unidad": "%",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 6,
+              "cumplimiento_meta": 3,
+              "cumplimiento_supera": 1,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 2,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.2
+            },
+            {
+              "orden": 3,
+              "objetivo": "Productividad por colaborador",
+              "palanca": "Rediseño de procesos operativos",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 100,
+              "cumplimiento_supera": 115,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 120.75,
+              "puntaje": 5,
+              "puntaje_ponderado": 1.5
+            }
+          ],
+          "competencias": []
+        },
+        {
+          "cedula": "0912406386",
+          "nombre_colaborador": "Paola Jiménez Guerrero",
+          "correo_colaborador": "empleado6@tipti-evaluacion.com",
+          "cargo": "Supervisor de Turno",
+          "area": "Care Team",
+          "nivel": "Supervisor",
+          "formato_codigo": "ED-3A4",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2026-01-06T09:00:00-05:00",
+          "fecha_lista": "2026-03-28T16:00:00-05:00",
+          "puntaje_objetivos": 3.1,
+          "puntaje_competencias": null,
+          "puntaje_final": 3.1,
+          "cerrada_en": "2026-04-10T18:00:00-05:00",
+          "puntaje_al_cierre": 3.1,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Índice de satisfacción del cliente (NPS)",
+              "palanca": "Programa de mejora de experiencia",
+              "unidad": "puntos",
+              "sentido": "directa",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 75,
+              "cumplimiento_supera": 85,
+              "peso_objetivo": 50,
+              "resultado_alcanzado": 75,
+              "puntaje": 3,
+              "puntaje_ponderado": 1.5
+            },
+            {
+              "orden": 2,
+              "objetivo": "Quejas de clientes recibidas",
+              "palanca": "Plan de mejora de atención al cliente",
+              "unidad": "quejas",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 40,
+              "cumplimiento_meta": 20,
+              "cumplimiento_supera": 8,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 14,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.2
+            },
+            {
+              "orden": 3,
+              "objetivo": "Tiempo promedio de entrega",
+              "palanca": "Rediseño de rutas de despacho",
+              "unidad": "minutos",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 40,
+              "cumplimiento_supera": 25,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 50,
+              "puntaje": 2,
+              "puntaje_ponderado": 0.4
+            }
+          ],
+          "competencias": []
+        },
+        {
+          "cedula": "0912416518",
+          "nombre_colaborador": "Esteban Vallejo Naranjo",
+          "correo_colaborador": "empleado7@tipti-evaluacion.com",
+          "cargo": "Director de Área",
+          "area": "Marketing",
+          "nivel": "Director",
+          "formato_codigo": "ED-7A8",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2026-01-06T09:00:00-05:00",
+          "fecha_lista": "2026-03-29T16:00:00-05:00",
+          "puntaje_objetivos": 2.8,
+          "puntaje_competencias": null,
+          "puntaje_final": 2.8,
+          "cerrada_en": "2026-04-10T18:00:00-05:00",
+          "puntaje_al_cierre": 2.8,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Incremento de ventas del área",
+              "palanca": "Campaña de fidelización de clientes",
+              "unidad": "$",
+              "sentido": "directa",
+              "cumplimiento_minimo": 80000,
+              "cumplimiento_meta": 100000,
+              "cumplimiento_supera": 120000,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 110000,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.6
+            },
+            {
+              "orden": 2,
+              "objetivo": "Incidentes de seguridad reportados",
+              "palanca": "Reforzamiento del protocolo de seguridad",
+              "unidad": "incidentes",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 10,
+              "cumplimiento_meta": 4,
+              "cumplimiento_supera": 1,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 7,
+              "puntaje": 2,
+              "puntaje_ponderado": 0.6
+            },
+            {
+              "orden": 3,
+              "objetivo": "Nuevos clientes captados",
+              "palanca": "Estrategia de adquisición digital",
+              "unidad": "clientes",
+              "sentido": "directa",
+              "cumplimiento_minimo": 150,
+              "cumplimiento_meta": 200,
+              "cumplimiento_supera": 260,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 175,
+              "puntaje": 2,
+              "puntaje_ponderado": 0.6
+            }
+          ],
+          "competencias": []
+        }
+      ]
+    },
+    {
+      "anio": 2026,
+      "numero_periodo": 2,
+      "frecuencia": "trimestral",
+      "periodos_por_anio": 4,
+      "etiqueta": "2026-Q2",
+      "fecha_inicio": "2026-04-01",
+      "fecha_fin": "2026-06-30",
+      "creado_en": "2026-04-01T08:00:00-05:00",
+      "cerrado_en": "2026-07-10T18:00:00-05:00",
+      "evaluaciones": [
+        {
+          "cedula": "0912355732",
+          "nombre_colaborador": "Andrés Cevallos Vega",
+          "correo_colaborador": "empleado1@tipti-evaluacion.com",
+          "cargo": "Operador Logístico",
+          "area": "Operaciones",
+          "nivel": "Operativo",
+          "formato_codigo": "ED-1A2",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": true,
+          "peso_objetivos": 80,
+          "peso_competencias": 20,
+          "estado": "lista",
+          "fecha_creacion": "2026-04-06T09:00:00-05:00",
+          "fecha_lista": "2026-06-22T16:00:00-05:00",
+          "puntaje_objetivos": 3.8,
+          "puntaje_competencias": 3.79,
+          "puntaje_final": 3.8,
+          "cerrada_en": "2026-07-10T18:00:00-05:00",
+          "puntaje_al_cierre": 3.8,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Cumplimiento de pedidos entregados a tiempo",
+              "palanca": "Optimización de rutas logísticas",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 95,
+              "cumplimiento_supera": 100,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 105,
+              "puntaje": 5,
+              "puntaje_ponderado": 2
+            },
+            {
+              "orden": 2,
+              "objetivo": "Tiempo promedio de entrega",
+              "palanca": "Rediseño de rutas de despacho",
+              "unidad": "minutos",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 40,
+              "cumplimiento_supera": 25,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 40,
+              "puntaje": 3,
+              "puntaje_ponderado": 0.9
+            },
+            {
+              "orden": 3,
+              "objetivo": "Productividad por colaborador",
+              "palanca": "Rediseño de procesos operativos",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 100,
+              "cumplimiento_supera": 115,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 100,
+              "puntaje": 3,
+              "puntaje_ponderado": 0.9
+            }
+          ],
+          "competencias": [
+            {
+              "competencia": "Determinación",
+              "orden_item": 1,
+              "descripcion": "Persiste en el logro de sus objetivos pese a los obstáculos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 2,
+              "descripcion": "Asume compromisos y los cumple en los plazos establecidos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 3,
+              "descripcion": "Mantiene el enfoque en resultados bajo presión.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 4,
+              "descripcion": "Demuestra iniciativa para resolver problemas sin esperar instrucciones.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 1,
+              "descripcion": "Propone mejoras a los procesos de su área.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 2,
+              "descripcion": "Adopta nuevas herramientas y métodos de trabajo.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 3,
+              "descripcion": "Cuestiona constructivamente la forma habitual de hacer las cosas.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 4,
+              "descripcion": "Convierte ideas en acciones concretas.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 1,
+              "descripcion": "Mantiene una actitud constructiva frente a los cambios.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 2,
+              "descripcion": "Contagia energía positiva a su equipo de trabajo.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 3,
+              "descripcion": "Enfoca los errores como oportunidades de aprendizaje.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 4,
+              "descripcion": "Persevera con buena disposición en contextos adversos.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 1,
+              "descripcion": "Organiza sus actividades priorizando lo importante.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 2,
+              "descripcion": "Anticipa riesgos y prepara alternativas.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 3,
+              "descripcion": "Administra eficientemente su tiempo y recursos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 4,
+              "descripcion": "Da seguimiento ordenado a sus pendientes.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 1,
+              "descripcion": "Responde con rapidez a los requerimientos del negocio.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 2,
+              "descripcion": "Se adapta con facilidad a prioridades cambiantes.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 3,
+              "descripcion": "Simplifica tareas para entregar valor más rápido.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 4,
+              "descripcion": "Toma decisiones oportunas con la información disponible.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 1,
+              "descripcion": "Es honesto en los vínculos con los demás.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 2,
+              "descripcion": "Promueve acciones íntegras entre sus compañeros.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 3,
+              "descripcion": "Actúa conforme a su criterio ético aun bajo presión.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 4,
+              "descripcion": "Induce a otros a actuar de acuerdo con los valores.",
+              "puntaje": 3
+            }
+          ]
+        },
+        {
+          "cedula": "0912365863",
+          "nombre_colaborador": "Gabriela Torres Andrade",
+          "correo_colaborador": "empleado2@tipti-evaluacion.com",
+          "cargo": "Supervisor de Zona",
+          "area": "Operaciones",
+          "nivel": "Supervisor",
+          "formato_codigo": "ED-3A4",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": true,
+          "peso_objetivos": 50,
+          "peso_competencias": 50,
+          "estado": "lista",
+          "fecha_creacion": "2026-04-06T09:00:00-05:00",
+          "fecha_lista": "2026-06-23T16:00:00-05:00",
+          "puntaje_objetivos": 3.9,
+          "puntaje_competencias": 3.92,
+          "puntaje_final": 3.91,
+          "cerrada_en": "2026-07-10T18:00:00-05:00",
+          "puntaje_al_cierre": 3.91,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Índice de satisfacción del cliente (NPS)",
+              "palanca": "Programa de mejora de experiencia",
+              "unidad": "puntos",
+              "sentido": "directa",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 75,
+              "cumplimiento_supera": 85,
+              "peso_objetivo": 50,
+              "resultado_alcanzado": 80,
+              "puntaje": 4,
+              "puntaje_ponderado": 2
+            },
+            {
+              "orden": 2,
+              "objetivo": "Quejas de clientes recibidas",
+              "palanca": "Plan de mejora de atención al cliente",
+              "unidad": "quejas",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 40,
+              "cumplimiento_meta": 20,
+              "cumplimiento_supera": 8,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 20,
+              "puntaje": 3,
+              "puntaje_ponderado": 0.9
+            },
+            {
+              "orden": 3,
+              "objetivo": "Productividad por colaborador",
+              "palanca": "Rediseño de procesos operativos",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 100,
+              "cumplimiento_supera": 115,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 120.75,
+              "puntaje": 5,
+              "puntaje_ponderado": 1
+            }
+          ],
+          "competencias": [
+            {
+              "competencia": "Determinación",
+              "orden_item": 1,
+              "descripcion": "Persiste en el logro de sus objetivos pese a los obstáculos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 2,
+              "descripcion": "Asume compromisos y los cumple en los plazos establecidos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 3,
+              "descripcion": "Mantiene el enfoque en resultados bajo presión.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 4,
+              "descripcion": "Demuestra iniciativa para resolver problemas sin esperar instrucciones.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 1,
+              "descripcion": "Propone mejoras a los procesos de su área.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 2,
+              "descripcion": "Adopta nuevas herramientas y métodos de trabajo.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 3,
+              "descripcion": "Cuestiona constructivamente la forma habitual de hacer las cosas.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 4,
+              "descripcion": "Convierte ideas en acciones concretas.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 1,
+              "descripcion": "Mantiene una actitud constructiva frente a los cambios.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 2,
+              "descripcion": "Contagia energía positiva a su equipo de trabajo.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 3,
+              "descripcion": "Enfoca los errores como oportunidades de aprendizaje.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 4,
+              "descripcion": "Persevera con buena disposición en contextos adversos.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 1,
+              "descripcion": "Organiza sus actividades priorizando lo importante.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 2,
+              "descripcion": "Anticipa riesgos y prepara alternativas.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 3,
+              "descripcion": "Administra eficientemente su tiempo y recursos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 4,
+              "descripcion": "Da seguimiento ordenado a sus pendientes.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 1,
+              "descripcion": "Responde con rapidez a los requerimientos del negocio.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 2,
+              "descripcion": "Se adapta con facilidad a prioridades cambiantes.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 3,
+              "descripcion": "Simplifica tareas para entregar valor más rápido.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 4,
+              "descripcion": "Toma decisiones oportunas con la información disponible.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 1,
+              "descripcion": "Es honesto en los vínculos con los demás.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 2,
+              "descripcion": "Promueve acciones íntegras entre sus compañeros.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 3,
+              "descripcion": "Actúa conforme a su criterio ético aun bajo presión.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 4,
+              "descripcion": "Induce a otros a actuar de acuerdo con los valores.",
+              "puntaje": 4
+            }
+          ]
+        },
+        {
+          "cedula": "0912375995",
+          "nombre_colaborador": "Javier Morales Ríos",
+          "correo_colaborador": "empleado3@tipti-evaluacion.com",
+          "cargo": "Shopper Coordinador",
+          "area": "Operaciones",
+          "nivel": "Operativo",
+          "formato_codigo": "ED-1A2",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": true,
+          "peso_objetivos": 80,
+          "peso_competencias": 20,
+          "estado": "lista",
+          "fecha_creacion": "2026-04-06T09:00:00-05:00",
+          "fecha_lista": "2026-06-24T16:00:00-05:00",
+          "puntaje_objetivos": 3.6,
+          "puntaje_competencias": 3.58,
+          "puntaje_final": 3.6,
+          "cerrada_en": "2026-07-10T18:00:00-05:00",
+          "puntaje_al_cierre": 3.6,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Productividad por colaborador",
+              "palanca": "Rediseño de procesos operativos",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 100,
+              "cumplimiento_supera": 115,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 100,
+              "puntaje": 3,
+              "puntaje_ponderado": 1.2
+            },
+            {
+              "orden": 2,
+              "objetivo": "Tasa de rotación de personal del área",
+              "palanca": "Plan de retención de talento",
+              "unidad": "%",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 12,
+              "cumplimiento_meta": 7,
+              "cumplimiento_supera": 3,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 5,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.6
+            },
+            {
+              "orden": 3,
+              "objetivo": "Cumplimiento de pedidos entregados a tiempo",
+              "palanca": "Optimización de rutas logísticas",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 95,
+              "cumplimiento_supera": 100,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 97.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 0.8
+            }
+          ],
+          "competencias": [
+            {
+              "competencia": "Determinación",
+              "orden_item": 1,
+              "descripcion": "Persiste en el logro de sus objetivos pese a los obstáculos.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 2,
+              "descripcion": "Asume compromisos y los cumple en los plazos establecidos.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 3,
+              "descripcion": "Mantiene el enfoque en resultados bajo presión.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 4,
+              "descripcion": "Demuestra iniciativa para resolver problemas sin esperar instrucciones.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 1,
+              "descripcion": "Propone mejoras a los procesos de su área.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 2,
+              "descripcion": "Adopta nuevas herramientas y métodos de trabajo.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 3,
+              "descripcion": "Cuestiona constructivamente la forma habitual de hacer las cosas.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 4,
+              "descripcion": "Convierte ideas en acciones concretas.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 1,
+              "descripcion": "Mantiene una actitud constructiva frente a los cambios.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 2,
+              "descripcion": "Contagia energía positiva a su equipo de trabajo.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 3,
+              "descripcion": "Enfoca los errores como oportunidades de aprendizaje.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 4,
+              "descripcion": "Persevera con buena disposición en contextos adversos.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 1,
+              "descripcion": "Organiza sus actividades priorizando lo importante.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 2,
+              "descripcion": "Anticipa riesgos y prepara alternativas.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 3,
+              "descripcion": "Administra eficientemente su tiempo y recursos.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 4,
+              "descripcion": "Da seguimiento ordenado a sus pendientes.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 1,
+              "descripcion": "Responde con rapidez a los requerimientos del negocio.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 2,
+              "descripcion": "Se adapta con facilidad a prioridades cambiantes.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 3,
+              "descripcion": "Simplifica tareas para entregar valor más rápido.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 4,
+              "descripcion": "Toma decisiones oportunas con la información disponible.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 1,
+              "descripcion": "Es honesto en los vínculos con los demás.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 2,
+              "descripcion": "Promueve acciones íntegras entre sus compañeros.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 3,
+              "descripcion": "Actúa conforme a su criterio ético aun bajo presión.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 4,
+              "descripcion": "Induce a otros a actuar de acuerdo con los valores.",
+              "puntaje": 3
+            }
+          ]
+        },
+        {
+          "cedula": "0912386125",
+          "nombre_colaborador": "Valeria Salazar Bravo",
+          "correo_colaborador": "empleado4@tipti-evaluacion.com",
+          "cargo": "Team Leader",
+          "area": "Operaciones",
+          "nivel": "Leader",
+          "formato_codigo": "ED-5A6",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": true,
+          "peso_objetivos": 40,
+          "peso_competencias": 60,
+          "estado": "lista",
+          "fecha_creacion": "2026-04-06T09:00:00-05:00",
+          "fecha_lista": "2026-06-25T16:00:00-05:00",
+          "puntaje_objetivos": 4,
+          "puntaje_competencias": 4,
+          "puntaje_final": 4,
+          "cerrada_en": "2026-07-10T18:00:00-05:00",
+          "puntaje_al_cierre": 4,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Incremento de ventas del área",
+              "palanca": "Campaña de fidelización de clientes",
+              "unidad": "$",
+              "sentido": "directa",
+              "cumplimiento_minimo": 80000,
+              "cumplimiento_meta": 100000,
+              "cumplimiento_supera": 120000,
+              "peso_objetivo": 60,
+              "resultado_alcanzado": 110000,
+              "puntaje": 4,
+              "puntaje_ponderado": 2.4
+            },
+            {
+              "orden": 2,
+              "objetivo": "Tiempo promedio de entrega",
+              "palanca": "Rediseño de rutas de despacho",
+              "unidad": "minutos",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 40,
+              "cumplimiento_supera": 25,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 32.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 0.8
+            },
+            {
+              "orden": 3,
+              "objetivo": "Cumplimiento de pedidos entregados a tiempo",
+              "palanca": "Optimización de rutas logísticas",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 95,
+              "cumplimiento_supera": 100,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 97.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 0.8
+            }
+          ],
+          "competencias": [
+            {
+              "competencia": "Determinación",
+              "orden_item": 1,
+              "descripcion": "Persiste en el logro de sus objetivos pese a los obstáculos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 2,
+              "descripcion": "Asume compromisos y los cumple en los plazos establecidos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 3,
+              "descripcion": "Mantiene el enfoque en resultados bajo presión.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 4,
+              "descripcion": "Demuestra iniciativa para resolver problemas sin esperar instrucciones.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 1,
+              "descripcion": "Propone mejoras a los procesos de su área.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 2,
+              "descripcion": "Adopta nuevas herramientas y métodos de trabajo.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 3,
+              "descripcion": "Cuestiona constructivamente la forma habitual de hacer las cosas.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 4,
+              "descripcion": "Convierte ideas en acciones concretas.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 1,
+              "descripcion": "Mantiene una actitud constructiva frente a los cambios.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 2,
+              "descripcion": "Contagia energía positiva a su equipo de trabajo.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 3,
+              "descripcion": "Enfoca los errores como oportunidades de aprendizaje.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 4,
+              "descripcion": "Persevera con buena disposición en contextos adversos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 1,
+              "descripcion": "Organiza sus actividades priorizando lo importante.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 2,
+              "descripcion": "Anticipa riesgos y prepara alternativas.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 3,
+              "descripcion": "Administra eficientemente su tiempo y recursos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 4,
+              "descripcion": "Da seguimiento ordenado a sus pendientes.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 1,
+              "descripcion": "Responde con rapidez a los requerimientos del negocio.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 2,
+              "descripcion": "Se adapta con facilidad a prioridades cambiantes.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 3,
+              "descripcion": "Simplifica tareas para entregar valor más rápido.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 4,
+              "descripcion": "Toma decisiones oportunas con la información disponible.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 1,
+              "descripcion": "Es honesto en los vínculos con los demás.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 2,
+              "descripcion": "Promueve acciones íntegras entre sus compañeros.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 3,
+              "descripcion": "Actúa conforme a su criterio ético aun bajo presión.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 4,
+              "descripcion": "Induce a otros a actuar de acuerdo con los valores.",
+              "puntaje": 4
+            }
+          ]
+        },
+        {
+          "cedula": "0912396256",
+          "nombre_colaborador": "Luis Herrera Castro",
+          "correo_colaborador": "empleado5@tipti-evaluacion.com",
+          "cargo": "Auxiliar de Bodega",
+          "area": "Operaciones",
+          "nivel": "Operativo",
+          "formato_codigo": "ED-1A2",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": true,
+          "peso_objetivos": 80,
+          "peso_competencias": 20,
+          "estado": "lista",
+          "fecha_creacion": "2026-04-06T09:00:00-05:00",
+          "fecha_lista": "2026-06-26T16:00:00-05:00",
+          "puntaje_objetivos": 3,
+          "puntaje_competencias": 3,
+          "puntaje_final": 3,
+          "cerrada_en": "2026-07-10T18:00:00-05:00",
+          "puntaje_al_cierre": 3,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Cumplimiento de pedidos entregados a tiempo",
+              "palanca": "Optimización de rutas logísticas",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 95,
+              "cumplimiento_supera": 100,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 95,
+              "puntaje": 3,
+              "puntaje_ponderado": 1.2
+            },
+            {
+              "orden": 2,
+              "objetivo": "Reducción de mermas de inventario",
+              "palanca": "Control de calidad en bodega",
+              "unidad": "%",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 6,
+              "cumplimiento_meta": 3,
+              "cumplimiento_supera": 1,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 3,
+              "puntaje": 3,
+              "puntaje_ponderado": 0.9
+            },
+            {
+              "orden": 3,
+              "objetivo": "Productividad por colaborador",
+              "palanca": "Rediseño de procesos operativos",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 100,
+              "cumplimiento_supera": 115,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 100,
+              "puntaje": 3,
+              "puntaje_ponderado": 0.9
+            }
+          ],
+          "competencias": [
+            {
+              "competencia": "Determinación",
+              "orden_item": 1,
+              "descripcion": "Persiste en el logro de sus objetivos pese a los obstáculos.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 2,
+              "descripcion": "Asume compromisos y los cumple en los plazos establecidos.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 3,
+              "descripcion": "Mantiene el enfoque en resultados bajo presión.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 4,
+              "descripcion": "Demuestra iniciativa para resolver problemas sin esperar instrucciones.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 1,
+              "descripcion": "Propone mejoras a los procesos de su área.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 2,
+              "descripcion": "Adopta nuevas herramientas y métodos de trabajo.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 3,
+              "descripcion": "Cuestiona constructivamente la forma habitual de hacer las cosas.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 4,
+              "descripcion": "Convierte ideas en acciones concretas.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 1,
+              "descripcion": "Mantiene una actitud constructiva frente a los cambios.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 2,
+              "descripcion": "Contagia energía positiva a su equipo de trabajo.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 3,
+              "descripcion": "Enfoca los errores como oportunidades de aprendizaje.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 4,
+              "descripcion": "Persevera con buena disposición en contextos adversos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 1,
+              "descripcion": "Organiza sus actividades priorizando lo importante.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 2,
+              "descripcion": "Anticipa riesgos y prepara alternativas.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 3,
+              "descripcion": "Administra eficientemente su tiempo y recursos.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 4,
+              "descripcion": "Da seguimiento ordenado a sus pendientes.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 1,
+              "descripcion": "Responde con rapidez a los requerimientos del negocio.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 2,
+              "descripcion": "Se adapta con facilidad a prioridades cambiantes.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 3,
+              "descripcion": "Simplifica tareas para entregar valor más rápido.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 4,
+              "descripcion": "Toma decisiones oportunas con la información disponible.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 1,
+              "descripcion": "Es honesto en los vínculos con los demás.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 2,
+              "descripcion": "Promueve acciones íntegras entre sus compañeros.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 3,
+              "descripcion": "Actúa conforme a su criterio ético aun bajo presión.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 4,
+              "descripcion": "Induce a otros a actuar de acuerdo con los valores.",
+              "puntaje": 2
+            }
+          ]
+        },
+        {
+          "cedula": "0912406386",
+          "nombre_colaborador": "Paola Jiménez Guerrero",
+          "correo_colaborador": "empleado6@tipti-evaluacion.com",
+          "cargo": "Supervisor de Turno",
+          "area": "Care Team",
+          "nivel": "Supervisor",
+          "formato_codigo": "ED-3A4",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": true,
+          "peso_objetivos": 50,
+          "peso_competencias": 50,
+          "estado": "lista",
+          "fecha_creacion": "2026-04-06T09:00:00-05:00",
+          "fecha_lista": "2026-06-27T16:00:00-05:00",
+          "puntaje_objetivos": 2.8,
+          "puntaje_competencias": 2.79,
+          "puntaje_final": 2.8,
+          "cerrada_en": "2026-07-10T18:00:00-05:00",
+          "puntaje_al_cierre": 2.8,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Índice de satisfacción del cliente (NPS)",
+              "palanca": "Programa de mejora de experiencia",
+              "unidad": "puntos",
+              "sentido": "directa",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 75,
+              "cumplimiento_supera": 85,
+              "peso_objetivo": 50,
+              "resultado_alcanzado": 75,
+              "puntaje": 3,
+              "puntaje_ponderado": 1.5
+            },
+            {
+              "orden": 2,
+              "objetivo": "Quejas de clientes recibidas",
+              "palanca": "Plan de mejora de atención al cliente",
+              "unidad": "quejas",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 40,
+              "cumplimiento_meta": 20,
+              "cumplimiento_supera": 8,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 20,
+              "puntaje": 3,
+              "puntaje_ponderado": 0.9
+            },
+            {
+              "orden": 3,
+              "objetivo": "Tiempo promedio de entrega",
+              "palanca": "Rediseño de rutas de despacho",
+              "unidad": "minutos",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 40,
+              "cumplimiento_supera": 25,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 50,
+              "puntaje": 2,
+              "puntaje_ponderado": 0.4
+            }
+          ],
+          "competencias": [
+            {
+              "competencia": "Determinación",
+              "orden_item": 1,
+              "descripcion": "Persiste en el logro de sus objetivos pese a los obstáculos.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 2,
+              "descripcion": "Asume compromisos y los cumple en los plazos establecidos.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 3,
+              "descripcion": "Mantiene el enfoque en resultados bajo presión.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 4,
+              "descripcion": "Demuestra iniciativa para resolver problemas sin esperar instrucciones.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 1,
+              "descripcion": "Propone mejoras a los procesos de su área.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 2,
+              "descripcion": "Adopta nuevas herramientas y métodos de trabajo.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 3,
+              "descripcion": "Cuestiona constructivamente la forma habitual de hacer las cosas.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 4,
+              "descripcion": "Convierte ideas en acciones concretas.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 1,
+              "descripcion": "Mantiene una actitud constructiva frente a los cambios.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 2,
+              "descripcion": "Contagia energía positiva a su equipo de trabajo.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 3,
+              "descripcion": "Enfoca los errores como oportunidades de aprendizaje.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 4,
+              "descripcion": "Persevera con buena disposición en contextos adversos.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 1,
+              "descripcion": "Organiza sus actividades priorizando lo importante.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 2,
+              "descripcion": "Anticipa riesgos y prepara alternativas.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 3,
+              "descripcion": "Administra eficientemente su tiempo y recursos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 4,
+              "descripcion": "Da seguimiento ordenado a sus pendientes.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 1,
+              "descripcion": "Responde con rapidez a los requerimientos del negocio.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 2,
+              "descripcion": "Se adapta con facilidad a prioridades cambiantes.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 3,
+              "descripcion": "Simplifica tareas para entregar valor más rápido.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 4,
+              "descripcion": "Toma decisiones oportunas con la información disponible.",
+              "puntaje": 2
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 1,
+              "descripcion": "Es honesto en los vínculos con los demás.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 2,
+              "descripcion": "Promueve acciones íntegras entre sus compañeros.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 3,
+              "descripcion": "Actúa conforme a su criterio ético aun bajo presión.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 4,
+              "descripcion": "Induce a otros a actuar de acuerdo con los valores.",
+              "puntaje": 2
+            }
+          ]
+        },
+        {
+          "cedula": "0912416518",
+          "nombre_colaborador": "Esteban Vallejo Naranjo",
+          "correo_colaborador": "empleado7@tipti-evaluacion.com",
+          "cargo": "Director de Área",
+          "area": "Marketing",
+          "nivel": "Director",
+          "formato_codigo": "ED-7A8",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": true,
+          "peso_objetivos": 40,
+          "peso_competencias": 60,
+          "estado": "lista",
+          "fecha_creacion": "2026-04-06T09:00:00-05:00",
+          "fecha_lista": "2026-06-28T16:00:00-05:00",
+          "puntaje_objetivos": 4.4,
+          "puntaje_competencias": 4.42,
+          "puntaje_final": 4.41,
+          "cerrada_en": "2026-07-10T18:00:00-05:00",
+          "puntaje_al_cierre": 4.41,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Incremento de ventas del área",
+              "palanca": "Campaña de fidelización de clientes",
+              "unidad": "$",
+              "sentido": "directa",
+              "cumplimiento_minimo": 80000,
+              "cumplimiento_meta": 100000,
+              "cumplimiento_supera": 120000,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 126000,
+              "puntaje": 5,
+              "puntaje_ponderado": 2
+            },
+            {
+              "orden": 2,
+              "objetivo": "Incidentes de seguridad reportados",
+              "palanca": "Reforzamiento del protocolo de seguridad",
+              "unidad": "incidentes",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 10,
+              "cumplimiento_meta": 4,
+              "cumplimiento_supera": 1,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 2.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.2
+            },
+            {
+              "orden": 3,
+              "objetivo": "Nuevos clientes captados",
+              "palanca": "Estrategia de adquisición digital",
+              "unidad": "clientes",
+              "sentido": "directa",
+              "cumplimiento_minimo": 150,
+              "cumplimiento_meta": 200,
+              "cumplimiento_supera": 260,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 230,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.2
+            }
+          ],
+          "competencias": [
+            {
+              "competencia": "Determinación",
+              "orden_item": 1,
+              "descripcion": "Persiste en el logro de sus objetivos pese a los obstáculos.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 2,
+              "descripcion": "Asume compromisos y los cumple en los plazos establecidos.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 3,
+              "descripcion": "Mantiene el enfoque en resultados bajo presión.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Determinación",
+              "orden_item": 4,
+              "descripcion": "Demuestra iniciativa para resolver problemas sin esperar instrucciones.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 1,
+              "descripcion": "Propone mejoras a los procesos de su área.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 2,
+              "descripcion": "Adopta nuevas herramientas y métodos de trabajo.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 3,
+              "descripcion": "Cuestiona constructivamente la forma habitual de hacer las cosas.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Innovación",
+              "orden_item": 4,
+              "descripcion": "Convierte ideas en acciones concretas.",
+              "puntaje": 3
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 1,
+              "descripcion": "Mantiene una actitud constructiva frente a los cambios.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 2,
+              "descripcion": "Contagia energía positiva a su equipo de trabajo.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 3,
+              "descripcion": "Enfoca los errores como oportunidades de aprendizaje.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Optimismo",
+              "orden_item": 4,
+              "descripcion": "Persevera con buena disposición en contextos adversos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 1,
+              "descripcion": "Organiza sus actividades priorizando lo importante.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 2,
+              "descripcion": "Anticipa riesgos y prepara alternativas.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 3,
+              "descripcion": "Administra eficientemente su tiempo y recursos.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Planificación",
+              "orden_item": 4,
+              "descripcion": "Da seguimiento ordenado a sus pendientes.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 1,
+              "descripcion": "Responde con rapidez a los requerimientos del negocio.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 2,
+              "descripcion": "Se adapta con facilidad a prioridades cambiantes.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 3,
+              "descripcion": "Simplifica tareas para entregar valor más rápido.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Agilidad",
+              "orden_item": 4,
+              "descripcion": "Toma decisiones oportunas con la información disponible.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 1,
+              "descripcion": "Es honesto en los vínculos con los demás.",
+              "puntaje": 5
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 2,
+              "descripcion": "Promueve acciones íntegras entre sus compañeros.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 3,
+              "descripcion": "Actúa conforme a su criterio ético aun bajo presión.",
+              "puntaje": 4
+            },
+            {
+              "competencia": "Integridad",
+              "orden_item": 4,
+              "descripcion": "Induce a otros a actuar de acuerdo con los valores.",
+              "puntaje": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "anio": 2026,
+      "numero_periodo": 3,
+      "frecuencia": "trimestral",
+      "periodos_por_anio": 4,
+      "etiqueta": "2026-Q3",
+      "fecha_inicio": "2026-07-01",
+      "fecha_fin": "2026-09-30",
+      "creado_en": "2026-07-01T08:00:00-05:00",
+      "cerrado_en": "2026-10-10T18:00:00-05:00",
+      "evaluaciones": [
+        {
+          "cedula": "0912355732",
+          "nombre_colaborador": "Andrés Cevallos Vega",
+          "correo_colaborador": "empleado1@tipti-evaluacion.com",
+          "cargo": "Operador Logístico",
+          "area": "Operaciones",
+          "nivel": "Operativo",
+          "formato_codigo": "ED-1A2",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2026-07-06T09:00:00-05:00",
+          "fecha_lista": "2026-09-22T16:00:00-05:00",
+          "puntaje_objetivos": 4.3,
+          "puntaje_competencias": null,
+          "puntaje_final": 4.3,
+          "cerrada_en": "2026-10-10T18:00:00-05:00",
+          "puntaje_al_cierre": 4.3,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Cumplimiento de pedidos entregados a tiempo",
+              "palanca": "Optimización de rutas logísticas",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 95,
+              "cumplimiento_supera": 100,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 97.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.6
+            },
+            {
+              "orden": 2,
+              "objetivo": "Tiempo promedio de entrega",
+              "palanca": "Rediseño de rutas de despacho",
+              "unidad": "minutos",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 40,
+              "cumplimiento_supera": 25,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 32.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.2
+            },
+            {
+              "orden": 3,
+              "objetivo": "Productividad por colaborador",
+              "palanca": "Rediseño de procesos operativos",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 100,
+              "cumplimiento_supera": 115,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 120.75,
+              "puntaje": 5,
+              "puntaje_ponderado": 1.5
+            }
+          ],
+          "competencias": []
+        },
+        {
+          "cedula": "0912365863",
+          "nombre_colaborador": "Gabriela Torres Andrade",
+          "correo_colaborador": "empleado2@tipti-evaluacion.com",
+          "cargo": "Supervisor de Zona",
+          "area": "Operaciones",
+          "nivel": "Supervisor",
+          "formato_codigo": "ED-3A4",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2026-07-06T09:00:00-05:00",
+          "fecha_lista": "2026-09-23T16:00:00-05:00",
+          "puntaje_objetivos": 4.4,
+          "puntaje_competencias": null,
+          "puntaje_final": 4.4,
+          "cerrada_en": "2026-10-10T18:00:00-05:00",
+          "puntaje_al_cierre": 4.4,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Índice de satisfacción del cliente (NPS)",
+              "palanca": "Programa de mejora de experiencia",
+              "unidad": "puntos",
+              "sentido": "directa",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 75,
+              "cumplimiento_supera": 85,
+              "peso_objetivo": 50,
+              "resultado_alcanzado": 89.25,
+              "puntaje": 5,
+              "puntaje_ponderado": 2.5
+            },
+            {
+              "orden": 2,
+              "objetivo": "Quejas de clientes recibidas",
+              "palanca": "Plan de mejora de atención al cliente",
+              "unidad": "quejas",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 40,
+              "cumplimiento_meta": 20,
+              "cumplimiento_supera": 8,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 20,
+              "puntaje": 3,
+              "puntaje_ponderado": 0.9
+            },
+            {
+              "orden": 3,
+              "objetivo": "Productividad por colaborador",
+              "palanca": "Rediseño de procesos operativos",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 100,
+              "cumplimiento_supera": 115,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 120.75,
+              "puntaje": 5,
+              "puntaje_ponderado": 1
+            }
+          ],
+          "competencias": []
+        },
+        {
+          "cedula": "0912375995",
+          "nombre_colaborador": "Javier Morales Ríos",
+          "correo_colaborador": "empleado3@tipti-evaluacion.com",
+          "cargo": "Shopper Coordinador",
+          "area": "Operaciones",
+          "nivel": "Operativo",
+          "formato_codigo": "ED-1A2",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2026-07-06T09:00:00-05:00",
+          "fecha_lista": "2026-09-24T16:00:00-05:00",
+          "puntaje_objetivos": 3.6,
+          "puntaje_competencias": null,
+          "puntaje_final": 3.6,
+          "cerrada_en": "2026-10-10T18:00:00-05:00",
+          "puntaje_al_cierre": 3.6,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Productividad por colaborador",
+              "palanca": "Rediseño de procesos operativos",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 100,
+              "cumplimiento_supera": 115,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 100,
+              "puntaje": 3,
+              "puntaje_ponderado": 1.2
+            },
+            {
+              "orden": 2,
+              "objetivo": "Tasa de rotación de personal del área",
+              "palanca": "Plan de retención de talento",
+              "unidad": "%",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 12,
+              "cumplimiento_meta": 7,
+              "cumplimiento_supera": 3,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 5,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.6
+            },
+            {
+              "orden": 3,
+              "objetivo": "Cumplimiento de pedidos entregados a tiempo",
+              "palanca": "Optimización de rutas logísticas",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 95,
+              "cumplimiento_supera": 100,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 97.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 0.8
+            }
+          ],
+          "competencias": []
+        },
+        {
+          "cedula": "0912386125",
+          "nombre_colaborador": "Valeria Salazar Bravo",
+          "correo_colaborador": "empleado4@tipti-evaluacion.com",
+          "cargo": "Team Leader",
+          "area": "Operaciones",
+          "nivel": "Leader",
+          "formato_codigo": "ED-5A6",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2026-07-06T09:00:00-05:00",
+          "fecha_lista": "2026-09-25T16:00:00-05:00",
+          "puntaje_objetivos": 4,
+          "puntaje_competencias": null,
+          "puntaje_final": 4,
+          "cerrada_en": "2026-10-10T18:00:00-05:00",
+          "puntaje_al_cierre": 4,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Incremento de ventas del área",
+              "palanca": "Campaña de fidelización de clientes",
+              "unidad": "$",
+              "sentido": "directa",
+              "cumplimiento_minimo": 80000,
+              "cumplimiento_meta": 100000,
+              "cumplimiento_supera": 120000,
+              "peso_objetivo": 60,
+              "resultado_alcanzado": 110000,
+              "puntaje": 4,
+              "puntaje_ponderado": 2.4
+            },
+            {
+              "orden": 2,
+              "objetivo": "Tiempo promedio de entrega",
+              "palanca": "Rediseño de rutas de despacho",
+              "unidad": "minutos",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 40,
+              "cumplimiento_supera": 25,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 32.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 0.8
+            },
+            {
+              "orden": 3,
+              "objetivo": "Cumplimiento de pedidos entregados a tiempo",
+              "palanca": "Optimización de rutas logísticas",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 95,
+              "cumplimiento_supera": 100,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 97.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 0.8
+            }
+          ],
+          "competencias": []
+        },
+        {
+          "cedula": "0912396256",
+          "nombre_colaborador": "Luis Herrera Castro",
+          "correo_colaborador": "empleado5@tipti-evaluacion.com",
+          "cargo": "Auxiliar de Bodega",
+          "area": "Operaciones",
+          "nivel": "Operativo",
+          "formato_codigo": "ED-1A2",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2026-07-06T09:00:00-05:00",
+          "fecha_lista": "2026-09-26T16:00:00-05:00",
+          "puntaje_objetivos": 2.5,
+          "puntaje_competencias": null,
+          "puntaje_final": 2.5,
+          "cerrada_en": "2026-10-10T18:00:00-05:00",
+          "puntaje_al_cierre": 2.5,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Cumplimiento de pedidos entregados a tiempo",
+              "palanca": "Optimización de rutas logísticas",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 95,
+              "cumplimiento_supera": 100,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 85,
+              "puntaje": 1,
+              "puntaje_ponderado": 0.4
+            },
+            {
+              "orden": 2,
+              "objetivo": "Reducción de mermas de inventario",
+              "palanca": "Control de calidad en bodega",
+              "unidad": "%",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 6,
+              "cumplimiento_meta": 3,
+              "cumplimiento_supera": 1,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 3,
+              "puntaje": 3,
+              "puntaje_ponderado": 0.9
+            },
+            {
+              "orden": 3,
+              "objetivo": "Productividad por colaborador",
+              "palanca": "Rediseño de procesos operativos",
+              "unidad": "%",
+              "sentido": "directa",
+              "cumplimiento_minimo": 85,
+              "cumplimiento_meta": 100,
+              "cumplimiento_supera": 115,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 107.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.2
+            }
+          ],
+          "competencias": []
+        },
+        {
+          "cedula": "0912406386",
+          "nombre_colaborador": "Paola Jiménez Guerrero",
+          "correo_colaborador": "empleado6@tipti-evaluacion.com",
+          "cargo": "Supervisor de Turno",
+          "area": "Care Team",
+          "nivel": "Supervisor",
+          "formato_codigo": "ED-3A4",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2026-07-06T09:00:00-05:00",
+          "fecha_lista": "2026-09-27T16:00:00-05:00",
+          "puntaje_objetivos": 2.4,
+          "puntaje_competencias": null,
+          "puntaje_final": 2.4,
+          "cerrada_en": "2026-10-10T18:00:00-05:00",
+          "puntaje_al_cierre": 2.4,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Índice de satisfacción del cliente (NPS)",
+              "palanca": "Programa de mejora de experiencia",
+              "unidad": "puntos",
+              "sentido": "directa",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 75,
+              "cumplimiento_supera": 85,
+              "peso_objetivo": 50,
+              "resultado_alcanzado": 67.5,
+              "puntaje": 2,
+              "puntaje_ponderado": 1
+            },
+            {
+              "orden": 2,
+              "objetivo": "Quejas de clientes recibidas",
+              "palanca": "Plan de mejora de atención al cliente",
+              "unidad": "quejas",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 40,
+              "cumplimiento_meta": 20,
+              "cumplimiento_supera": 8,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 30,
+              "puntaje": 2,
+              "puntaje_ponderado": 0.6
+            },
+            {
+              "orden": 3,
+              "objetivo": "Tiempo promedio de entrega",
+              "palanca": "Rediseño de rutas de despacho",
+              "unidad": "minutos",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 60,
+              "cumplimiento_meta": 40,
+              "cumplimiento_supera": 25,
+              "peso_objetivo": 20,
+              "resultado_alcanzado": 32.5,
+              "puntaje": 4,
+              "puntaje_ponderado": 0.8
+            }
+          ],
+          "competencias": []
+        },
+        {
+          "cedula": "0912416518",
+          "nombre_colaborador": "Esteban Vallejo Naranjo",
+          "correo_colaborador": "empleado7@tipti-evaluacion.com",
+          "cargo": "Director de Área",
+          "area": "Marketing",
+          "nivel": "Director",
+          "formato_codigo": "ED-7A8",
+          "jefe": "Daniela Paredes Salazar",
+          "correo_evaluador": "evaluador@tipti-evaluacion.com",
+          "cedula_evaluador": "0912345600",
+          "usa_objetivos": true,
+          "usa_competencias": false,
+          "peso_objetivos": 100,
+          "peso_competencias": 0,
+          "estado": "lista",
+          "fecha_creacion": "2026-07-06T09:00:00-05:00",
+          "fecha_lista": "2026-09-28T16:00:00-05:00",
+          "puntaje_objetivos": 2.9,
+          "puntaje_competencias": null,
+          "puntaje_final": 2.9,
+          "cerrada_en": "2026-10-10T18:00:00-05:00",
+          "puntaje_al_cierre": 2.9,
+          "objetivos": [
+            {
+              "orden": 1,
+              "objetivo": "Incremento de ventas del área",
+              "palanca": "Campaña de fidelización de clientes",
+              "unidad": "$",
+              "sentido": "directa",
+              "cumplimiento_minimo": 80000,
+              "cumplimiento_meta": 100000,
+              "cumplimiento_supera": 120000,
+              "peso_objetivo": 40,
+              "resultado_alcanzado": 90000,
+              "puntaje": 2,
+              "puntaje_ponderado": 0.8
+            },
+            {
+              "orden": 2,
+              "objetivo": "Incidentes de seguridad reportados",
+              "palanca": "Reforzamiento del protocolo de seguridad",
+              "unidad": "incidentes",
+              "sentido": "indirecta",
+              "cumplimiento_minimo": 10,
+              "cumplimiento_meta": 4,
+              "cumplimiento_supera": 1,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 4,
+              "puntaje": 3,
+              "puntaje_ponderado": 0.9
+            },
+            {
+              "orden": 3,
+              "objetivo": "Nuevos clientes captados",
+              "palanca": "Estrategia de adquisición digital",
+              "unidad": "clientes",
+              "sentido": "directa",
+              "cumplimiento_minimo": 150,
+              "cumplimiento_meta": 200,
+              "cumplimiento_supera": 260,
+              "peso_objetivo": 30,
+              "resultado_alcanzado": 230,
+              "puntaje": 4,
+              "puntaje_ponderado": 1.2
+            }
+          ],
+          "competencias": []
+        }
+      ]
+    }
+  ],
+  "trayectorias": [
+    {
+      "cedula": "0912355732",
+      "correo": "empleado1@tipti-evaluacion.com",
+      "prevista": "mejora_sostenida",
+      "serie": [
+        2.4,
+        2.9,
+        3.3,
+        3.8,
+        4.3
+      ],
+      "etiqueta_debil": "mejora_sostenida"
+    },
+    {
+      "cedula": "0912365863",
+      "correo": "empleado2@tipti-evaluacion.com",
+      "prevista": "mejora_sostenida",
+      "serie": [
+        3,
+        3.21,
+        3.6,
+        3.91,
+        4.4
+      ],
+      "etiqueta_debil": "mejora_sostenida"
+    },
+    {
+      "cedula": "0912375995",
+      "correo": "empleado3@tipti-evaluacion.com",
+      "prevista": "estable",
+      "serie": [
+        3.6,
+        3.42,
+        3.6,
+        3.6,
+        3.6
+      ],
+      "etiqueta_debil": "estable"
+    },
+    {
+      "cedula": "0912386125",
+      "correo": "empleado4@tipti-evaluacion.com",
+      "prevista": "estable",
+      "serie": [
+        4,
+        4.05,
+        4,
+        4,
+        4
+      ],
+      "etiqueta_debil": "estable"
+    },
+    {
+      "cedula": "0912396256",
+      "correo": "empleado5@tipti-evaluacion.com",
+      "prevista": "declive",
+      "serie": [
+        4.4,
+        3.9,
+        3.5,
+        3,
+        2.5
+      ],
+      "etiqueta_debil": "declive"
+    },
+    {
+      "cedula": "0912406386",
+      "correo": "empleado6@tipti-evaluacion.com",
+      "prevista": "declive",
+      "serie": [
+        3.8,
+        3.5,
+        3.1,
+        2.8,
+        2.4
+      ],
+      "etiqueta_debil": "declive"
+    },
+    {
+      "cedula": "0912416518",
+      "correo": "empleado7@tipti-evaluacion.com",
+      "prevista": "volatil",
+      "serie": [
+        2.6,
+        4.29,
+        2.8,
+        4.41,
+        2.9
+      ],
+      "etiqueta_debil": "volatil"
+    }
+  ]
+}

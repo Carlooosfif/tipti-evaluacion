@@ -8,6 +8,7 @@
     "dev": "node --watch src/index.js",
     "test": "jest --coverage",
     "docs:rbac": "node scripts/generar-matriz-rbac.js",
+    "seed:demo": "node scripts/seed-demo.js",
     "test:rbac": "node tests/e2e/rbac.e2e.mjs"
   },
   "license": "UNLICENSED",

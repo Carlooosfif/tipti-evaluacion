@@ -52,6 +52,8 @@ npm run build     # frontend
 
 # Si cambias permisos o rutas
 npm run docs:rbac # backend: regenera docs/matriz-rbac.md (un test lo exige)
+npm run seed:demo # backend: regenera db/seed/demo.json y demo-colaboradores.csv
+                  # (un test exige que coincidan con lo que genera el script)
 npm run test:rbac # backend: e2e de RBAC sobre una pila Docker DESECHABLE
                   # (docker-compose.e2e.yml). Se niega a correr contra la base
                   # de desarrollo y la destruye al terminar. También corre en CI.
@@ -462,7 +464,9 @@ para los dos caminos:
   `db/migraciones/2026-10-29-origen-csv.sql`.
 - Lectura del archivo sin dependencias (`utils/csv.util.js`): BOM, UTF-8 o
   Windows-1252, `;` o `,`, RFC 4180 estricto, 1 MB y 5 000 filas.
-- «Generar datos de muestra» solo existe fuera de producción.
+- «Generar datos de muestra» salió de la interfaz: su ruta solo se monta con
+  `DATOS_MUESTRA_HABILITADOS=1`, que pone únicamente la pila de la e2e (en
+  producción, el arranque falla si está). El desarrollo usa la base de demo.
 
 **`propagarReasignacion` toma el evaluador anterior de cada EVALUACIÓN**, no
 del correo del colaborador: cuando un evaluador cambia de correo, sus evaluados
@@ -498,7 +502,18 @@ El client ID llega al frontend como build arg (Vite lo fija al construir) desde
 el mismo `GOOGLE_CLIENT_ID` del `.env` que usa el backend; el login de
 desarrollo ni siquiera se compila en un build con `AUTH_MODE=google`. En
 desarrollo, `DEV_ADMIN_CORREO` (en `.env`, fuera de git) hace que el seed cree
-esa cuenta como administrador y permita su dominio. El limitador de
+esa cuenta como administrador y permita ese **correo exacto** (no su dominio).
+**`dominios_correo` admite correos exactos** (D1, 2026-10-29): una entrada con
+`@` vale solo para ese correo, en el login, el alta de cuentas, el CSV y la
+sincronización (`utils/dominios.util.js`). Lo que se protege es la LISTA de
+acceso: el `GET /config-empresa` público (proyección explícita de campos) y
+los mensajes de error solo muestran los dominios (`soloDominios`,
+`textoPermitidos`); la bitácora de `editar_dominios` muestra a RRHH los
+dominios y cuántos correos exactos, no cuáles; la lista completa sale solo por
+`GET /config-empresa/dominios` (superadmin). **No** se oculta la identidad de
+quien actúa (SD2-02, decidido 2026-10-29): la auditoría identifica al actor
+por el correo de su cuenta, como en todo el sistema, así que si el superadmin
+entra con un correo exacto RRHH lo ve como autor de sus acciones. El limitador de
 `/auth/google` va EN la ruta, entre verificar y autorizar
 (`middleware/limitadores.js`): su clave es el `sub` verificado o, sin
 verificación, la IP — nunca el cuerpo ni un token sin verificar (R2-2).
@@ -581,11 +596,34 @@ sigue siendo la etiqueta buena — el renombrado es de identificadores y no movi
 nada de lo que el usuario ve. Hay un test que fija `Q1..Q4` por si alguien toma
 el prefijo por parte de esta deuda.
 
+**Base de pruebas mínima (seed `demo`, 2026-10-29).** El perfil `dev` siembra
+`db/seed/demo.json`, que genera `backend/scripts/seed-demo.js` con el motor y
+las fechas reales (`seed.py` solo inserta; plan en
+`docs/revisiones/2026-10-29-seed-plan.md`): superadmin
+`carlos.ochoa@tipti-evaluacion.com`, admin `admin@tipti-evaluacion.com`, los 4
+formatos, el evaluador y 7 empleados (origen `csv`), 5 trimestres cerrados
+(2025-Q3 a 2026-Q3) con trayectorias 2 mejora / 2 estable / 2 declive / 1
+irregular, sin período activo y `dias_activacion_periodo = 60` (configuración
+de DEMO, para activar 2026-Q4 en noviembre). Los datos cumplen ya las
+invariantes del lote 1 (pesos enteros que suman 100, metas en orden,
+puntajes del motor). `db/seed/demo-colaboradores.csv` da «sin cambios» sobre
+esa base. `SEED_PERFIL` es obligatorio: `demo` (desarrollo) o `e2e` (la base
+de siempre de la e2e, `tipti.market`).
+
+**Modelo preentrenado (demo).** Entrenar exige 100 registros (RF-08) y la demo
+tiene 7 personas: el seed entrena con una cohorte SINTÉTICA determinista de 150
+personas que no se inserta en la base (`analytics/app/preentreno.py`), la
+registra con origen `sintetico_preentrenado` y una nota en sus métricas, y
+clasifica a los 7. El Dashboard muestra la versión activa y la advertencia
+(`GET /analitica/modelo`). De `modelo.py` solo se extrajo `entrenar_con()`
+del cuerpo de `entrenar()` (sin cambio de comportamiento): el lote 3 de la
+auditoría (A01-A07) lo reescribirá.
+
 **Cuidado al levantar el entorno de desarrollo:** `db/seed/seed.py` empieza con
 un `DELETE FROM` de **todas** las tablas (y desactiva temporalmente el trigger
 append-only de la bitácora para poder vaciarla). El servicio `seed` corre en
 cada `docker compose --profile dev up -d`, así que **cualquier `up -d` con el
-perfil `dev` borra los datos de muestra**, no solo el `--build`. Para recargar
+perfil `dev` vuelve a la base de demo**, no solo el `--build`. Para recargar
 solo un servicio sin perder el estado: `docker compose up -d backend` (sin
 `--profile dev`). En producción no aplica: sin el perfil, `seed` no se levanta.
 

@@ -612,6 +612,12 @@ async function generarEvaluaciones(usuario) {
 }
 
 module.exports = {
+  // Catálogos de Tipti, compartidos con el seed de demo
+  // (scripts/seed-demo.js): una sola fuente para formatos, competencias,
+  // intervenciones y KPIs de ejemplo.
+  catalogos: { FORMATOS_TIPTI, COMPETENCIAS, ITEMS_COMPETENCIA, INTERVENCIONES,
+               OBJETIVOS_DIRECTOS, OBJETIVOS_INDIRECTOS },
+
   generar: async (usuario) => {
     const carga = await cargarConfiguracionTipti(usuario);
     const evals = await generarEvaluaciones(usuario);

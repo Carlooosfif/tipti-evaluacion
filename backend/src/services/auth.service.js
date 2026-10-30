@@ -20,7 +20,7 @@ const { JWT_SECRET, JWT_EXPIRES, AUTH_MODE, GOOGLE_ALLOWED_DOMAIN, GOOGLE_CLIENT
         esProduccion } = require('../config/env');
 const db = require('../config/db');
 const { AppError } = require('../middleware/error');
-const { correoPermitido, dominioDe } = require('../utils/dominios.util');
+const { correoPermitido, dominioDe, dominiosParaHd, textoPermitidos } = require('../utils/dominios.util');
 const { huellaSub } = require('../utils/identidadGoogle.util');
 const colaboradoresRepo = require('../repositories/colaboradores.repo');
 const empresaRepo = require('../repositories/empresa.repo');
@@ -350,14 +350,15 @@ module.exports = {
     const dominios = cfg?.dominios_correo?.length ? cfg.dominios_correo : [GOOGLE_ALLOWED_DOMAIN];
     if (!correoPermitido(payload.email, dominios)) {
       // Los dominios ya son públicos (GET /config-empresa): nombrarlos no
-      // revela nada y le dice al usuario con qué cuenta debe entrar.
-      throw new AppError(403,
-        `Solo pueden entrar cuentas de ${dominios.map((d) => `@${d}`).join(', ')}.`);
+      // revela nada y le dice al usuario con qué cuenta debe entrar. Los
+      // correos exactos, no: son datos de personas (textoPermitidos).
+      throw new AppError(403, `Solo pueden entrar cuentas de ${textoPermitidos(dominios)}.`);
     }
 
     const dominio = dominioDe(payload.email);
     const hd = String(payload.hd || '').trim().toLowerCase();
-    const permitidos = dominios.map((d) => String(d).trim().toLowerCase());
+    // Un correo exacto de un dominio de Workspace trae ese dominio como `hd`.
+    const permitidos = dominiosParaHd(dominios);
     if (!DOMINIOS_CUENTAS_GOOGLE.includes(dominio) && (!hd || !permitidos.includes(hd))) {
       throw new AppError(403,
         `Para entrar con una cuenta de @${dominio} tiene que ser la cuenta corporativa de ` +

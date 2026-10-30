@@ -20,10 +20,13 @@ export default function Dashboard() {
   const [sel, setSel] = useState(null);       // detalle del colaborador elegido
   const [pdi, setPdi] = useState(null);
   const [msj, setMsj] = useState(null);
+  const [modelo, setModelo] = useState(null); // versión activa (con qué se clasificó)
 
   const cargar = () => api(`/analitica/tendencias${filtro ? `?atencion=${filtro}` : ''}`)
     .then(setFilas).catch((e) => setMsj({ tipo: 'error', texto: e.message }));
   useEffect(() => { cargar(); }, [filtro]);
+  const cargarModelo = () => api('/analitica/modelo').then(setModelo).catch(() => setModelo(null));
+  useEffect(() => { cargarModelo(); }, []);
 
   const areas = [...new Set(filas.map((f) => f.area).filter(Boolean))].sort();
   const visibles = area ? filas.filter((f) => f.area === area) : filas;
@@ -55,7 +58,7 @@ export default function Dashboard() {
         texto: `Modelo v${ent.modelo_version_id} (accuracy ${ent.metricas.accuracy}, ` +
                `${ent.metricas.correcciones_hitl_usadas} correcciones humanas) · ` +
                `${cls.clasificados} colaboradores clasificados` });
-      await cargar();
+      await cargar(); await cargarModelo();
     } catch (e) { setMsj({ tipo: 'error', texto: e.message }); }
   };
 
@@ -65,6 +68,18 @@ export default function Dashboard() {
     <>
       <h1>Analítica de desempeño</h1>
       {msj && <div className={`aviso ${msj.tipo}`} role="status">{msj.texto}</div>}
+
+      {/* Con qué modelo se clasificó. Si se preentrenó con una cohorte
+          sintética (base de demo), se dice aquí: no describe a personas reales. */}
+      {modelo && (
+        <div className={`aviso ${modelo.datos_entrenamiento === 'sinteticos' ? 'error' : ''}`} role="note">
+          <strong>Modelo v{modelo.id}</strong> · accuracy {modelo.accuracy} en validación cruzada ·{' '}
+          {modelo.n_registros} registros · entrenado el {new Date(modelo.entrenado_en).toLocaleDateString('es-EC')}
+          {modelo.datos_entrenamiento === 'sinteticos' && (
+            <><br /><strong>Entrenado con datos sintéticos.</strong> {modelo.nota}</>
+          )}
+        </div>
+      )}
 
       <div className="tarjeta" style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
         <span><span className="chip atencion_prioritaria">{conteo('atencion_prioritaria')} atención prioritaria</span></span>

@@ -3,7 +3,8 @@
 # ----------------------------------------------------------------------------
 # Cinco servicios (más mailpit, solo perfil dev):
 #   db        PostgreSQL 16; aplica db/schema.sql al inicializar el volumen.
-#   seed      One-shot: puebla los datos sintéticos y termina (perfil dev).
+#   seed      One-shot: BORRA la base, siembra la base de demo (db/seed/demo.json)
+#             y entrena el modelo preentrenado; luego termina (perfil dev).
 #   backend   Node/Express, conectado como app_rw (nunca superusuario).
 #   analytics FastAPI, conectado como analytics_ro (solo lectura del dominio).
 #   frontend  Nginx: sirve la SPA y proxya /api -> backend.
@@ -38,13 +39,21 @@ services:
     profiles: ["dev"]           # datos sintéticos: solo con --profile dev
     environment:
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres_dev}@db:5432/tipti_eval
+      # Base de pruebas mínima (7 empleados, 5 trimestres cerrados). Ver
+      # db/seed/seed.py y docs/revisiones/2026-10-29-seed-plan.md.
+      SEED_PERFIL: demo
+      # El modelo preentrenado lo entrena el código del microservicio (esta
+      # imagen es la suya) con SU rol de base, y deja el artefacto en el mismo
+      # volumen que lee el servicio analytics.
+      ANALYTICS_DATABASE_URL: postgresql://analytics_ro:${ANALYTICS_RO_PASSWORD:-analytics_ro_dev}@db:5432/tipti_eval
       # Opcional, solo desarrollo: tu cuenta personal de Google como
-      # administrador, con su dominio permitido. Ver db/seed/seed.py. El seed
-      # solo corre con --profile dev: una instalación de producción nunca lo
-      # ejecuta.
+      # administrador; se permite ese CORREO EXACTO, no su dominio entero.
+      # El seed solo corre con --profile dev: una instalación de producción
+      # nunca lo ejecuta.
       DEV_ADMIN_CORREO: ${DEV_ADMIN_CORREO:-}
     volumes:
       - ./db/seed:/seed:ro
+      - modelos:/app/modelos
     command: ["python", "/seed/seed.py"]
     depends_on:
       db:

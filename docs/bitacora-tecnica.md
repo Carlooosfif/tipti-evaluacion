@@ -1890,3 +1890,68 @@ Segunda pasada: sin hallazgos. Un script suyo con 54 adopciones, 5 fuera de los 
 
 ### Hallazgos no buscados
 - El recorte de eventos a 50 en la bitácora de la sincronización ya existía y sigue igual para el resto de eventos; solo las rechazadas y ahora las adopciones van enteras.
+
+## 2026-10-29 — Base de pruebas mínima (seed `demo`), correos exactos de acceso y modelo preentrenado
+
+### Problema
+El desarrollo arrancaba casi vacío, y los datos venían de «Generar datos de muestra»: 292 colaboradores y evaluaciones aleatorias que además violaban las invariantes que añadirá el lote 1 de la auditoría (pesos 33,33 × 3, puntajes 5,01, competencias con decimales). Para las pruebas en vivo hacía falta una base pequeña, conocida y válida, con historia suficiente para la analítica. Y el Gmail del administrador solo podía entrar abriendo `gmail.com` entero.
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Fuente de los datos | `backend/scripts/seed-demo.js` genera `db/seed/demo.json` y el CSV con el motor, las fechas (`periodo.util`) y los catálogos reales; `seed.py` solo inserta | Los puntajes «calculados por el motor» lo son de verdad, sin copiar la fórmula a Python |
+| Pesos | Enteros que suman 100 (40/30/30, 50/30/20, 40/40/20 y 60/20/20) | Con pesos enteros, puntaje × peso / 100 es exacto a 2 decimales: el motor actual y el del lote 1 dan el mismo resultado |
+| Trayectorias | El script elige puntajes enteros de objetivos y competencias que se acercan a la serie buscada; un test exige la etiqueta prevista con las reglas de `features.py` | 2 mejora, 2 estables, 2 declive y 1 irregular, comprobados y no supuestos |
+| Cohortes | Niveles compartidos: Operativo 3, Supervisor 2 | El PDI y el Z-score comparan con el mismo nivel; con niveles distintos no habría brechas |
+| Perfiles | `SEED_PERFIL` obligatorio: `demo` (desarrollo) o `e2e` (la base de siempre) | La e2e no cambia; un seed sin perfil no borra nada |
+| D1, correos exactos | Una entrada de `dominios_correo` con `@` en medio admite solo ese correo, en login, alta, CSV y sincronización. Lo público y los mensajes muestran solo los dominios | Un Gmail entra sin abrir `gmail.com` |
+| D2 | El Gmail sigue en `DEV_ADMIN_CORREO`, en `.env` | No queda en git |
+| D3 | El evaluador tiene `ED-5A6` y lo evalúa el administrador, sin historia | No aparece como «sin formato» en cada activación |
+| D4, modelo | Cohorte sintética determinista de 150 personas, solo en memoria; origen `sintetico_preentrenado` con nota; el Dashboard lo muestra (`GET /analitica/modelo`) | RF-08 exige 100 registros y no se baja el umbral |
+| `modelo.py` | Solo se extrae `entrenar_con()` del cuerpo de `entrenar()`; `entrenar()` lo llama con los mismos argumentos | El lote 3 lo reescribirá; cambio mínimo y sin cambio de comportamiento |
+| Días de activación | 60, documentado como configuración de demo | Activar 2026-Q4 en vivo durante noviembre |
+| Generador | Fuera de la interfaz; la ruta solo con `DATOS_MUESTRA_HABILITADOS=1` (pila e2e); en producción el arranque falla | La e2e lo sigue usando para poblar su base |
+
+### Alternativas descartadas
+- **Calcular los puntajes en Python:** duplicaba el motor.
+- **Abrir `gmail.com`:** el CSV y la sincronización aceptarían cualquier Gmail.
+- **Bajar el umbral de RF-08:** cambia una regla del documento.
+- **Insertar la cohorte sintética en la base:** contaminaría reportes y analítica con 150 personas inexistentes.
+
+### Contrapartidas
+- Los cohortes de una persona (Leader, Director) no tienen brechas en el PDI.
+- La primera pasada del seed y las siguientes dejan el mismo contenido, pero la secuencia de `modelo_versiones` no se reinicia (v1, v2…).
+- Si el preentrenamiento fallara, los datos ya quedaron confirmados: el seed no es atómico con el modelo.
+
+### Verificación
+- **`npm test`: 1257/1257 en 37 suites** (eran 1141). Nuevos:
+  - `seedDemo.test.js` (89): archivos iguales a lo que genera el script, puntajes del motor, invariantes del lote 1, fechas, trayectorias y el CSV con la carga real (8 «sin cambios» sobre la base sembrada, 8 altas sin ellos, 8 rechazos sin formatos);
+  - D1 en `dominios.test.js` y `auth.google.test.js`; el arranque con `DATOS_MUESTRA_HABILITADOS` en producción.
+- **`npm run test:rbac`:** ver «Verificación final».
+- **`npm run build`:** correcto.
+- **Seed real sobre un PostgreSQL desechable** (no el de desarrollo):
+  - 4 cuentas, 4 formatos, 7 empleados, 5 períodos cerrados y 35 evaluaciones;
+  - cero violaciones en las consultas de invariantes;
+  - modelo v1 con accuracy 0,9933 (150 registros sintéticos);
+  - los 7 clasificados como previsto (2 mejora, 2 estable, 2 declive con atención prioritaria, 1 volátil);
+  - PDI con brechas en las cohortes compartidas;
+  - una segunda pasada deja la base igual.
+
+### Revisión independiente (Codex, `docs/revisiones/2026-10-29-seed-demo.md` y `-2.md`)
+| Hallazgo | Veredicto | Corrección | Test |
+|---|---|---|---|
+| SD-01 (media): el GET público devolvía `actualizado_por` | Confirmado | Proyección explícita de campos públicos | `dominios.test.js` |
+| SD-02 (media): el editor podía guardar la lista pública recortada y borrar los correos exactos | Confirmado | Sin la lista completa no se edita ni se guarda; reintento; una respuesta tardía no pisa | Reproducción con el componente real (no hay arnés de tests en el frontend) |
+| SD-03 (media): la bitácora daba a RRHH los correos exactos de `editar_dominios` | Confirmado | Redacción en la lectura: dominios y cuántos correos | `dominios.test.js` |
+| SD2-01 (baja): las respuestas de los PUT llevaban `actualizado_por` a `localStorage` | Confirmado | Toda respuesta de configuración va proyectada | `dominios.test.js`. **Sin tercera ronda** (máximo 2) |
+| SD2-02 (media): `bitacora.usuario` muestra a RRHH el correo del actor, aunque sea un correo exacto | Confirmado; **aceptado** por decisión del usuario (opción a) | Sin cambio de código: se documenta que se protege la lista de acceso, no la identidad del actor, que RRHH audita por diseño | — |
+
+### Hallazgos no buscados
+- El PDI compara con la cohorte del mismo nivel: con niveles todos distintos, una base pequeña nunca muestra brechas.
+- `String.replace` con un reemplazo de texto interpreta `$'` (el resto del archivo): una edición del SQL con `'@([^@]*)$'` corrompió `empresa.service.js` y se rehízo con reemplazo por función.
+
+### Verificación final de la tarea
+- **`npm test`: 1257/1257 en 37 suites.**
+- **`npm run test:rbac`: 529/529** (290 de matriz sobre 61 rutas: `GET /config-empresa/dominios` solo superadmin y `GET /analitica/modelo` con `analitica.ver`), con el perfil `e2e` del seed y el generador habilitado solo en esa pila.
+- **`npm run build`:** correcto.
+- **Esquema:** sin cambios en `schema.sql` ni migraciones. **Sí cambia `seed.py`**: la base de desarrollo se reconstruye con `-v` (pendiente de que el usuario lo autorice).

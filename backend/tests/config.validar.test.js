@@ -35,6 +35,16 @@ describe('producción bien configurada', () => {
   });
 });
 
+describe('el generador de datos de muestra no existe en producción (plan del seed)', () => {
+  test('DATOS_MUESTRA_HABILITADOS con valor en producción aborta el arranque', () => {
+    expect(variables(variantes({ DATOS_MUESTRA_HABILITADOS: '1' }))).toEqual(['DATOS_MUESTRA_HABILITADOS']);
+    expect(variables(variantes({ DATOS_MUESTRA_HABILITADOS: '' }))).toEqual([]);
+  });
+  test('fuera de producción se admite (la pila de la e2e la usa)', () => {
+    expect(variables({ NODE_ENV: 'development', DATOS_MUESTRA_HABILITADOS: '1' })).toEqual([]);
+  });
+});
+
 describe('H1 — el login simulado no puede existir en producción', () => {
   test.each([
     ['dev', 'el valor por defecto de docker-compose'],

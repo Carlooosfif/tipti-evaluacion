@@ -11,6 +11,11 @@ module.exports = {
     try { res.json(await svc.actualizar(req.body, req.user.correo)); }
     catch (e) { next(e); }
   },
+  // Lista completa de dominios y correos exactos (permiso 'dominios.editar'):
+  // la pública no lleva los correos exactos.
+  obtenerDominios: async (_req, res, next) => {
+    try { res.json(await svc.obtenerDominios()); } catch (e) { next(e); }
+  },
   // Dominios de acceso (permiso 'dominios.editar'). Recibe el usuario
   // completo: la validación necesita el correo de quien guarda.
   actualizarDominios: async (req, res, next) => {

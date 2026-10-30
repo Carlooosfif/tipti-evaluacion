@@ -73,7 +73,7 @@ export default function ConfiguracionNegocio() {
 
       {cfg && (
         <>
-          <Dominios cfg={cfg} onGuardado={recordar} />
+          <Dominios onGuardado={recordar} />
 
           <div className="tarjeta">
             <h2 style={{ marginTop: 0 }}>Marca</h2>
@@ -152,18 +152,35 @@ export default function ConfiguracionNegocio() {
 }
 
 // Dominios de acceso: una lista editable, guardada aparte de la marca.
-function Dominios({ cfg, onGuardado }) {
-  const [lista, setLista] = useState(cfg.dominios_correo || []);
+function Dominios({ onGuardado }) {
+  // null = la lista completa aún no llegó. NO se parte de cfg.dominios_correo:
+  // esa es la pública, sin los correos exactos, y guardarla los borraría
+  // (SD-02, revisión 2026-10-29-seed-demo). Sin la lista completa no se edita
+  // ni se guarda.
+  const [lista, setLista] = useState(null);
+  const [errorCarga, setErrorCarga] = useState(null);
   const [nuevo, setNuevo] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [msj, setMsj] = useState(null);
   const yo = sesion.usuario();
-  const miDominio = (yo?.correo || '').split('@').pop().toLowerCase();
+  const miCorreo = (yo?.correo || '').toLowerCase();
+  const miDominio = miCorreo.split('@').pop();
+
+  // La configuración pública no trae los correos exactos (son datos de
+  // personas): la lista completa sale de su propio endpoint. Una respuesta que
+  // llegue tarde no pisa lo que ya se esté editando.
+  const cargarLista = () => {
+    setErrorCarga(null);
+    api('/config-empresa/dominios')
+      .then((r) => setLista((actual) => actual ?? r.dominios_correo))
+      .catch((e) => setErrorCarga(e.message));
+  };
+  useEffect(() => { cargarLista(); }, []);
 
   const agregar = () => {
     const d = nuevo.trim().toLowerCase().replace(/^@/, '');
     if (!d) return;
-    if (!lista.includes(d)) setLista([...lista, d]);
+    if (lista && !lista.includes(d)) setLista([...lista, d]);
     setNuevo('');
   };
   const quitar = (d) => setLista(lista.filter((x) => x !== d));
@@ -172,7 +189,9 @@ function Dominios({ cfg, onGuardado }) {
     setGuardando(true); setMsj(null);
     try {
       const r = await api('/config-empresa/dominios', { method: 'PUT', body: { dominios_correo: lista } });
-      onGuardado(r);
+      // A la configuración en memoria (y a localStorage, que lee la pantalla
+      // de inicio) solo van los dominios: los correos exactos se quedan aquí.
+      onGuardado({ ...r, dominios_correo: r.dominios_correo.filter((d) => !d.includes('@')) });
       setLista(r.dominios_correo);
       // El aviso de cuentas que quedan fuera NO bloquea: se guarda, pero se
       // dice claramente a quién afecta.
@@ -186,20 +205,38 @@ function Dominios({ cfg, onGuardado }) {
 
   // El backend es quien decide, pero el aviso previo ahorra el viaje y explica
   // por qué el botón no va a funcionar.
-  const meExcluye = lista.length > 0 && !lista.includes(miDominio);
+  if (!lista) {
+    return (
+      <div className="tarjeta">
+        <h2 style={{ marginTop: 0 }}>Dominios de acceso</h2>
+        {errorCarga ? (
+          <div className="aviso error" role="alert">
+            No se pudo cargar la lista completa de dominios ({errorCarga}). Sin ella no se puede
+            editar: se borrarían los correos autorizados individualmente.{' '}
+            <button type="button" className="boton secundario" onClick={cargarLista}>Reintentar</button>
+          </div>
+        ) : <p style={{ color: 'var(--gris)' }}>Cargando dominios…</p>}
+      </div>
+    );
+  }
+  const meExcluye = lista.length > 0 && !lista.includes(miDominio) && !lista.includes(miCorreo);
+  // Una entrada con @ en medio es un correo exacto, no un dominio.
+  const rotulo = (d) => (d.includes('@') ? d : `@${d}`);
 
   return (
     <div className="tarjeta">
       <h2 style={{ marginTop: 0 }}>Dominios de acceso</h2>
       <p style={{ color: 'var(--gris)', marginTop: 0 }}>
         Solo las cuentas de Google de estos dominios pueden iniciar sesión. Quitar un
-        dominio deja fuera a todas las cuentas que lo usan.
+        dominio deja fuera a todas las cuentas que lo usan. Para admitir una sola
+        cuenta sin abrir su dominio entero (p. ej. un Gmail), escribe el correo
+        completo: vale solo para ese correo y no se muestra en la pantalla de inicio.
       </p>
       {msj && <div className={`aviso ${msj.tipo}`} role="status">{msj.texto}</div>}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
         {lista.map((d) => (
           <span key={d} className="chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            @{d}{d === miDominio && <span style={{ fontSize: 11 }}>(tu cuenta)</span>}
+            {rotulo(d)}{(d === miDominio || d === miCorreo) && <span style={{ fontSize: 11 }}>(tu cuenta)</span>}
             <button type="button" aria-label={`Quitar ${d}`} onClick={() => quitar(d)}
               style={{ border: 0, background: 'none', cursor: 'pointer', fontWeight: 700 }}>×</button>
           </span>
@@ -207,13 +244,13 @@ function Dominios({ cfg, onGuardado }) {
         {!lista.length && <span style={{ color: 'var(--gris)' }}>Sin dominios: nadie podría entrar.</span>}
       </div>
       <div style={{ display: 'flex', gap: 8, maxWidth: 420 }}>
-        <input value={nuevo} placeholder="empresa.com" aria-label="Nuevo dominio"
+        <input value={nuevo} placeholder="empresa.com o persona@gmail.com" aria-label="Nuevo dominio o correo"
           onChange={(e) => setNuevo(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && agregar()} />
         <button type="button" className="boton secundario" onClick={agregar}>Añadir</button>
       </div>
       {meExcluye && (
         <div className="aviso error" role="alert">
-          Esta lista no incluye <strong>@{miDominio}</strong>, el dominio de tu propia cuenta:
+          Esta lista no incluye <strong>@{miDominio}</strong> ni tu correo, el de tu propia cuenta:
           perderías el acceso, así que no se podrá guardar.
         </div>
       )}

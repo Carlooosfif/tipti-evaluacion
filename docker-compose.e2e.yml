@@ -41,6 +41,9 @@ services:
     build: ./analytics
     environment:
       DATABASE_URL: postgresql://postgres:postgres_e2e@db:5432/tipti_eval_e2e
+      # La base de siempre de la e2e (tipti.market, admin.do@, superadmin@),
+      # no la base de demo del desarrollo. Ver db/seed/seed.py.
+      SEED_PERFIL: e2e
     volumes:
       - ./db/seed:/seed:ro
     command: ["python", "/seed/seed.py"]
@@ -64,6 +67,9 @@ services:
       SMTP_HOST: ""
       # La prueba inicia sesión con varias cuentas seguidas desde la misma IP.
       LOGIN_MAX_INTENTOS: "1000"
+      # «Generar datos de muestra» salió de la interfaz: solo existe en esta
+      # pila, que lo usa para poblar la base desechable (292 colaboradores).
+      DATOS_MUESTRA_HABILITADOS: "1"
     volumes:
       - ./db/fuente:/fuente:ro
     ports:

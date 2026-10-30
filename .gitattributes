@@ -8,3 +8,8 @@
 # Archivos CSV reales de Excel para los tests de la carga: se versionan BYTE A
 # BYTE (CRLF, Windows-1252, BOM). Con eol=lf, git los reescribiría.
 backend/tests/fixtures/csv/** binary
+# Base de demo: tests/seedDemo.test.js exige que coincidan BYTE A BYTE con lo
+# que genera backend/scripts/seed-demo.js (el CSV lleva BOM y CRLF, como la
+# plantilla de la carga, para que Excel lo abra sin preguntar).
+db/seed/demo-colaboradores.csv binary
+db/seed/demo.json -text

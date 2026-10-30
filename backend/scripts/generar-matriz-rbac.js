@@ -24,6 +24,9 @@ const RUTA_DOC = path.join(__dirname, '..', '..', 'docs', 'matriz-rbac.md');
 function cargarEnrutador() {
   process.env.NODE_ENV = process.env.NODE_ENV === 'test' ? 'test' : 'development';
   process.env.AUTH_MODE = 'dev';
+  // La matriz describe todas las rutas que pueden existir: también la del
+  // generador de muestra, que solo se monta en la pila de la e2e.
+  process.env.DATOS_MUESTRA_HABILITADOS = '1';
   // eslint-disable-next-line global-require
   return require('../src/routes');
 }

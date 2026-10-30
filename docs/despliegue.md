@@ -6,8 +6,27 @@ completa de instalación (asistente de primer arranque) es parte de la Fase 5.
 ## Dominios de acceso y cuentas de Google
 
 Solo pueden iniciar sesión las cuentas de Google cuyo correo pertenece a uno de
-los dominios de `config_empresa.dominios_correo`. Los edita el
-superadministrador (`PUT /api/config-empresa/dominios`).
+los dominios de `config_empresa.dominios_correo`, o que figura en esa lista
+como **correo exacto**. Los edita el superadministrador
+(`GET`/`PUT /api/config-empresa/dominios`).
+
+### Correos exactos
+
+Una entrada con `@` en medio (`persona@gmail.com`) admite **solo ese correo**,
+no su dominio entero. Sirve para dejar entrar una cuenta concreta (por ejemplo
+el Gmail de quien hace la demostración) sin abrir `gmail.com` a cualquiera:
+el CSV, la sincronización y el alta de cuentas aplican la misma regla.
+
+Lo que se protege es la **lista de acceso**: los correos exactos no salen en
+`GET /api/config-empresa` (público: lo usa la pantalla de inicio), ni en los
+mensajes de error, ni en el detalle de la bitácora que lee RRHH (que muestra
+los dominios y cuántos correos exactos hay). Solo el endpoint de dominios del
+superadministrador devuelve la lista completa. **No** se oculta la identidad
+de quien actúa: la auditoría identifica a cada actor por el correo de su
+cuenta, así que si el superadministrador entra con un correo exacto, RRHH lo
+ve como autor de sus acciones. Es deliberado: RRHH audita las acciones de
+todos. Un correo exacto de un dominio de Workspace exige
+`hd` igual a su dominio, como cualquier cuenta corporativa.
 
 ### Cuentas corporativas: se exige el claim `hd`
 
@@ -40,15 +59,16 @@ La baja quedaría dependiendo solo de desactivar la cuenta local. Además, un
 correo de Gmail dado de alta por error (una errata) daría acceso a un
 desconocido.
 
-`gmail.com` solo se usa en entornos de **demostración y desarrollo**. Ahí lo
-añade el seed cuando `DEV_ADMIN_CORREO` es una cuenta de Gmail (ver
-`.env.example`). El seed no corre en producción.
+`gmail.com` entero no lo añade nadie automáticamente. En desarrollo, el seed
+de demo añade el **correo exacto** de `DEV_ADMIN_CORREO` (ver `.env.example`),
+no su dominio. El seed no corre en producción.
 
 **Comprobación antes de abrir la instalación al cliente:**
 
 ```sql
 SELECT dominios_correo FROM config_empresa;
 -- No debe contener 'gmail.com' (ni otro dominio de correo personal).
+-- Un correo exacto (con @) solo si es una decisión consciente del cliente.
 ```
 
 ### Vínculo con la cuenta de Google (`sub`)
@@ -264,8 +284,8 @@ SMTP_DESTINATARIOS_PERMITIDOS=dominio-pruebas.com,persona@gmail.com
   separados por coma, sin distinguir mayúsculas.
 - Fuera de producción, con un `SMTP_HOST` que no sea de captura (`mailpit`,
   `localhost`, `127.0.0.1`, `::1`), **el backend no arranca sin ella**: la
-  base de desarrollo tiene datos de muestra con el dominio real de la empresa,
-  y cualquier aviso les llegaría.
+  base de desarrollo podría tener correos reales (por ejemplo, tras una
+  sincronización con la fuente corporativa), y cualquier aviso les llegaría.
 - Un aviso a cualquier otro destinatario queda en la outbox como `cancelado`
   con motivo `destinatario_no_permitido`, con su evento `correo_cancelado` en
   la bitácora, y no se reintenta. `correo.service` lo rechaza además como

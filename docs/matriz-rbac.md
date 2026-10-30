@@ -63,6 +63,7 @@ alguien puede editar una evaluación que no tiene asignada).
 | GET | `/api/health/detalle` | `infra.diagnostico` | ✅ | — | — | — |
 | GET | `/api/config-empresa` | *público* — el login necesita la marca antes de autenticar | 🌐 | 🌐 | 🌐 | 🌐 |
 | PUT | `/api/config-empresa` | `marca.editar` | ✅ | — | — | — |
+| GET | `/api/config-empresa/dominios` | `dominios.editar` | ✅ | — | — | — |
 | PUT | `/api/config-empresa/dominios` | `dominios.editar` | ✅ | — | — | — |
 | PUT | `/api/config-empresa/frecuencia` | `ciclo.configurar` | — | ✅ | — | — |
 | GET | `/api/administradores` | `administradores.gestionar` | ✅ | — | — | — |
@@ -113,6 +114,7 @@ alguien puede editar una evaluación que no tiene asignada).
 | GET | `/api/analitica/tendencias` | `analitica.ver` | — | ✅ | — | ✅ |
 | GET | `/api/analitica/tendencias/:cedula` | `analitica.ver` | — | ✅ | — | ✅ |
 | GET | `/api/analitica/pdi/:cedula` | `analitica.ver` | — | ✅ | — | ✅ |
+| GET | `/api/analitica/modelo` | `analitica.ver` | — | ✅ | — | ✅ |
 | POST | `/api/analitica/entrenar` | `analitica.gestionar` | — | ✅ | — | — |
 | POST | `/api/analitica/clasificar` | `analitica.gestionar` | — | ✅ | — | — |
 | POST | `/api/analitica/correccion` | `analitica.gestionar` | — | ✅ | — | — |
