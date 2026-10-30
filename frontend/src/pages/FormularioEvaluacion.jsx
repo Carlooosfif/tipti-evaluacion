@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { api, sesion } from '../api.js';
 import { etiquetaDesdeSnapshot } from '../periodos.js';
+// La API trae "4.0" (NUMERIC); las opciones son "1".."5" (bug 2026-10-30).
+import { valorSelector, opcionesPuntaje } from '../puntajes.js';
 
 // ============================================================================
 // Formulario de evaluación (RF-02)
@@ -311,12 +313,12 @@ export default function FormularioEvaluacion() {
                   padding: '6px 0', borderBottom: '1px solid var(--linea)' }}>
                   <span style={{ flex: 1, fontSize: 14 }}>{it.descripcion}</span>
                   <select disabled={!editable} style={{ width: 90 }}
-                    value={it.puntaje ?? ''} aria-label={`Puntaje: ${it.descripcion}`}
+                    value={valorSelector(it.puntaje)} aria-label={`Puntaje: ${it.descripcion}`}
                     onChange={(e) => mutar('competencias', (arr) => arr.map((x) =>
                       x.competencia === comp && x.orden_item === it.orden_item
                         ? { ...x, puntaje: e.target.value === '' ? null : Number(e.target.value) } : x))}>
                     <option value="">—</option>
-                    {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
+                    {opcionesPuntaje(it.puntaje).map((n) => <option key={n} value={n}>{n}</option>)}
                   </select>
                 </div>
               ))}

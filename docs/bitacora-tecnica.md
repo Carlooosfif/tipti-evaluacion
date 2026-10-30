@@ -2140,3 +2140,35 @@ El alta es local hasta Añadir; Cancelar no guarda cambios. Las validaciones del
 
 ### Hallazgos no buscados
 Main avanzó durante la entrega con el generador determinista; se integró y pasó su suite. La regeneración de demo es idéntica a main: los pesos enteros y la política de subtotales redondeados ya coinciden. Las resoluciones por archivo y límites de la verificación constan en «Tercera entrega» de `docs/revisiones/2026-10-29-lote1-resultado.md`. Revisión independiente de las correcciones pendiente; sin commit.
+
+## 2026-10-30 — Los selectores de competencias muestran el puntaje guardado
+
+### Problema
+En las evaluaciones con competencias calificadas, la pestaña Competencias mostraba «—» en todos los selectores. Ocurría en las cerradas (por ejemplo, la evaluación 22, con un puntaje de competencias de 3,79) y en las que están en curso al recargar. La API devuelve los `NUMERIC(3,1)` como texto (`"4.0"`), y el selector comparaba ese texto con las opciones `"1"`…`"5"`, así que ninguna coincidía. Diagnóstico: `docs/revisiones/2026-10-30-bug-competencias.md`. Venía del primer commit; no lo introdujeron el lote 1 ni el seed.
+
+### Decisiones tomadas
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Dónde corregir | En el selector (opción A): función pura `valorSelector` en `frontend/src/puntajes.js` | Mínima y local; no cambia el contrato de la API |
+| Decimales válidos (BC-01) | `opcionesPuntaje`: si el puntaje guardado no es un entero de 1 a 5 (el contrato admite un decimal, como 3,5), el selector añade esa opción en su lugar, sin redondear | Si no, se vería vacío y el evaluador podría «completarlo» con un entero |
+
+### Alternativas descartadas
+- **Que el repositorio devuelva números:** cambia el contrato de la API para todos sus consumidores.
+- **`setTypeParser` global:** convertiría todos los `NUMERIC` de toda la aplicación, demasiado alcance para este bug.
+
+### Verificación
+- **`npm test`: 1421/1421 en 45 suites.** Nuevo `valorSelector.test.js`, que carga el módulo REAL del frontend. Cubre `"4.0"`, `4`, `"4"`, `null` y los casos límite; la opción de 3,5 en su lugar; y que el formulario usa las dos funciones.
+- **`npm run build`:** correcto; frontend de desarrollo reconstruido.
+- **API real de desarrollo** (dentro del contenedor del backend):
+  - **Evaluación 22:** 24 ítems llegan como `"5.0"`, `"4.0"`…; antes quedaban 24 selectores vacíos y ahora ninguno.
+  - **Evaluación 36 (2026-Q4, en curso):** se calificaron sus 24 ítems y se volvió a leer (como al recargar). Ningún selector vacío y todos muestran exactamente lo calificado.
+
+### Revisión independiente (Codex, `2026-10-30-bug-competencias-2.md` y `-3.md`)
+| Hallazgo | Veredicto | Corrección | Test |
+|---|---|---|---|
+| BC-01 (media): un puntaje decimal válido (3,5) seguía sin opción | Confirmado | `opcionesPuntaje` añade su opción, sin redondear | `valorSelector.test.js` (BC-01) |
+
+Segunda pasada: sin hallazgos.
+
+### Hallazgos no buscados
+- La evaluación 36 de desarrollo (Andrés Cevallos Vega, 2026-Q4) quedó con sus competencias calificadas por la verificación.
