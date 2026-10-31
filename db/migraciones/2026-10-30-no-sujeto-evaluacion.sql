@@ -1,0 +1,3 @@
+BEGIN;
+ALTER TABLE public.colaboradores ADD COLUMN IF NOT EXISTS no_sujeto_evaluacion BOOLEAN NOT NULL DEFAULT FALSE;
+COMMIT;

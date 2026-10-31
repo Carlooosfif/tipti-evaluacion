@@ -90,6 +90,19 @@ async function bloquearPeriodoActivo(client) {
   await client.query("SELECT id FROM public.config_periodo WHERE estado='activo' FOR SHARE");
 }
 
+// Misma traducción que activación/réplica: un bloqueo temporal se puede reintentar.
+async function editarEnTx(fn) {
+  try {
+    return await db.tx(async client => {
+      await client.query("SET LOCAL lock_timeout = '5s'");
+      return fn(client);
+    });
+  } catch (e) {
+    if (['40P01', '55P03'].includes(e.code)) throw new AppError(409, 'Hay otra operación en curso; intenta de nuevo');
+    throw e;
+  }
+}
+
 async function aplicarEvaluador(client, { cedula, correoEvaluadorNuevo, usuario, motivo }) {
   await bloquearPeriodoActivo(client);
   const { rows } = await client.query(
@@ -289,6 +302,56 @@ async function evaluacionesEnCurso(client, cedula) {
 }
 
 module.exports = {
+  guardar: async (cedula, datos, usuario) => {
+    if (!Object.hasOwn(datos, 'formato_codigo') || !Object.hasOwn(datos, 'correo_evaluador')
+        || Object.keys(datos).some(k => !['formato_codigo', 'correo_evaluador'].includes(k))
+        || ![datos.formato_codigo, datos.correo_evaluador].every(v => v === null || (typeof v === 'string' && v.trim()))) {
+      throw new AppError(400, 'Indique formato y evaluador (texto o null)');
+    }
+    return editarEnTx(async client => {
+      await bloquearPeriodoActivo(client);
+      await client.query('SELECT id FROM public.config_periodo ORDER BY id FOR SHARE');
+      await client.query('LOCK TABLE public.colaboradores IN EXCLUSIVE MODE');
+      const { rows: [actual] } = await client.query('SELECT * FROM colaboradores WHERE cedula=$1 FOR UPDATE', [cedula]);
+      if (!actual) throw new AppError(404, 'Colaborador no encontrado');
+      if (ROLES_SISTEMA.includes(actual.rol)) throw new AppError(400, 'Cuenta de sistema');
+      // Comparación normalizada como la de los núcleos (trim; el correo sin
+      // distinguir mayúsculas): un valor igual no debe dejar en bitácora un
+      // cambio que no ocurrió.
+      const formatoNuevo = datos.formato_codigo?.trim() || null;
+      const correoNuevo = datos.correo_evaluador?.trim() || null;
+      let formato = {};
+      if ((actual.formato_codigo || null) !== formatoNuevo) formato = await aplicarFormato(client, { cedula, formatoCodigo: formatoNuevo, usuario });
+      if ((actual.correo_evaluador || '').toLowerCase() !== (correoNuevo || '').toLowerCase()) {
+        await aplicarEvaluador(client, { cedula, correoEvaluadorNuevo: correoNuevo, usuario });
+      }
+      return { cedula, advertencia: formato.advertencia || null };
+    });
+  },
+  marcarNoSujeto: async (cedula, datos, usuario) => {
+    if (typeof datos.no_sujeto_evaluacion !== 'boolean' || typeof datos.motivo !== 'string'
+        || datos.motivo.trim().length < 10 || datos.motivo.length > 1000
+        || Object.keys(datos).some(k => !['no_sujeto_evaluacion', 'motivo'].includes(k))) {
+      throw new AppError(400, 'Indique una marca booleana y un motivo de 10 a 1000 caracteres');
+    }
+    return editarEnTx(async client => {
+      // Compartido con activar(): también cubre el caso sin período activo aún.
+      await repo.bloquearSujetos(client);
+      await bloquearPeriodoActivo(client);
+      await client.query('SELECT id FROM public.config_periodo ORDER BY id FOR SHARE');
+      await client.query('LOCK TABLE public.colaboradores IN EXCLUSIVE MODE');
+      const { rows: [actual] } = await client.query('SELECT * FROM colaboradores WHERE cedula=$1 FOR UPDATE', [cedula]);
+      if (!actual) throw new AppError(404, 'Colaborador no encontrado');
+      if (ROLES_SISTEMA.includes(actual.rol)) throw new AppError(400, 'Cuenta de sistema');
+      if (actual.no_sujeto_evaluacion === datos.no_sujeto_evaluacion) return { cedula, no_sujeto_evaluacion: actual.no_sujeto_evaluacion };
+      if (datos.no_sujeto_evaluacion && (await evaluacionesEnCurso(client, cedula)).length) {
+        throw new AppError(409, 'Tiene una evaluación en el período activo; resuelva ese período antes de marcarlo');
+      }
+      await client.query('UPDATE colaboradores SET no_sujeto_evaluacion=$2 WHERE cedula=$1', [cedula, datos.no_sujeto_evaluacion]);
+      await bitacora(client, usuario, 'cambiar_no_sujeto_evaluacion', { cedula, anterior: actual.no_sujeto_evaluacion, nuevo: datos.no_sujeto_evaluacion, motivo: datos.motivo.trim() });
+      return { cedula, no_sujeto_evaluacion: datos.no_sujeto_evaluacion };
+    });
+  },
   listar: (filtros) => repo.listarAsignables({ ...filtros, rolesEvaluador: ROLES_QUE_PUEDEN_EVALUAR }),
   evaluadoresValidos: () => repo.listarEvaluadoresValidos(ROLES_QUE_PUEDEN_EVALUAR),
   sinEvaluador: () => repo.listarAsignables({ estado: 'sin_evaluador', limit: 5000, rolesEvaluador: ROLES_QUE_PUEDEN_EVALUAR }),

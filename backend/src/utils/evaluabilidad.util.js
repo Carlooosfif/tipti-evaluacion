@@ -25,12 +25,13 @@
 
 // Motivos posibles, en orden de precedencia. El orden de este array ES la
 // precedencia — motivoNoEvaluable lo recorre tal cual.
-const MOTIVOS_NO_EVALUABLE = ['sin_formato', 'formato_inactivo', 'sin_evaluador', 'evaluador_no_valido'];
+const MOTIVOS_NO_EVALUABLE = ['no_sujeto_evaluacion', 'sin_formato', 'formato_inactivo', 'sin_evaluador', 'evaluador_no_valido'];
 
 // Etiqueta en español de cada motivo, para avisos de UI y mensajes de API.
 // Se define junto al motivo (y no en el frontend) para que backend, bitácora
 // y pantalla digan exactamente lo mismo.
 const ETIQUETA_MOTIVO = {
+  no_sujeto_evaluacion: 'No sujeto a evaluación',
   sin_formato: 'sin formato asignado',
   formato_inactivo: 'con formato desactivado',
   sin_evaluador: 'sin evaluador asignado',
@@ -44,7 +45,8 @@ const ETIQUETA_MOTIVO = {
 // permiso de evaluar que no sea la propia persona; en SQL es
 // colaboradores.repo.js::condicionEvaluadorValido. Falla cerrado: si no se
 // informa (undefined), el evaluador NO cuenta como válido.
-function motivoNoEvaluable({ formato_codigo, formato_activo, correo_evaluador, evaluador_valido } = {}) {
+function motivoNoEvaluable({ no_sujeto_evaluacion, formato_codigo, formato_activo, correo_evaluador, evaluador_valido } = {}) {
+  if (no_sujeto_evaluacion === true) return 'no_sujeto_evaluacion';
   if (!formato_codigo) return 'sin_formato';
   if (!formato_activo) return 'formato_inactivo';
   if (!correo_evaluador) return 'sin_evaluador';

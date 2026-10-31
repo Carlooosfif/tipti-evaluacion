@@ -742,8 +742,8 @@
       "ciudad": "Guayaquil",
       "fecha_ingreso": "2021-02-01",
       "formato_codigo": "ED-5A6",
-      "correo_evaluador": "admin@tipti-evaluacion.com",
-      "jefe_reporte": "Administración de Talento Humano",
+      "correo_evaluador": "gerente@tipti-evaluacion.com",
+      "jefe_reporte": "Gerente General",
       "rol": "evaluador"
     },
     {
@@ -850,6 +850,22 @@
       "correo_evaluador": "evaluador@tipti-evaluacion.com",
       "jefe_reporte": "Daniela Paredes Salazar",
       "rol": null
+    },
+    {
+      "cedula": "0912345618",
+      "nombre_completo": "Gerente General",
+      "correo": "gerente@tipti-evaluacion.com",
+      "cargo": "Gerente General",
+      "area": "Dirección General",
+      "nivel": "Gerencia",
+      "region": "Costa",
+      "ciudad": "Guayaquil",
+      "fecha_ingreso": "2020-01-01",
+      "formato_codigo": null,
+      "correo_evaluador": null,
+      "jefe_reporte": null,
+      "rol": "evaluador",
+      "no_sujeto_evaluacion": true
     }
   ],
   "periodos": [

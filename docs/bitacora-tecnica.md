@@ -2140,3 +2140,61 @@ El alta es local hasta Añadir; Cancelar no guarda cambios. Las validaciones del
 
 ### Hallazgos no buscados
 Main avanzó durante la entrega con el generador determinista; se integró y pasó su suite. La regeneración de demo es idéntica a main: los pesos enteros y la política de subtotales redondeados ya coinciden. Las resoluciones por archivo y límites de la verificación constan en «Tercera entrega» de `docs/revisiones/2026-10-29-lote1-resultado.md`. Revisión independiente de las correcciones pendiente; sin commit.
+
+
+## 2026-10-30 — Paquete de interfaz simple
+
+Commit '(este)'. Rama feat/interfaz-simple; implementada por Codex, revisión independiente de Claude (ver al final de esta entrada).
+
+### Problema
+La configuración de frecuencia/días y la asignación masiva recargaban la interfaz. Faltaba una excepción explícita para quien encabeza la organización: no debía aparecer como pendiente de formato ni recibir evaluaciones, aunque sí evalúe a otros.
+
+### Decisiones tomadas
+
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Frecuencia/días | Retirar controles de interfaz; conservar backend, plazos y snapshots | Simplificar la operación sin eliminar cadencias ni analítica adaptativa |
+| Asignaciones | Tabla, búsqueda, filtro y editor individual con guardado conjunto transaccional | Evitar guardados parciales y mantener la carga CSV como flujo masivo |
+| Cima | Booleano persistido, permiso exclusivo de admin y motivo auditado en la misma transacción | Distinguir una exclusión deliberada de una asignación incompleta |
+| Concurrencia | Marcado y activación comparten bloqueo consultivo; edición respeta período → colaboradores → evaluaciones | Impedir generar una evaluación mientras se confirma la exclusión |
+| Históricos | 409 al marcar con evaluación activa; conservar evaluaciones anteriores | Evitar borrar u ocultar resultados al cambiar la condición de una persona |
+| Demo | Gerente General evaluador y no sujeto; evalúa al evaluador existente | Mostrar la jerarquía solicitada sin usar al admin como jefe demo |
+
+### Alternativas descartadas
+Inferir la excepción por cargo/correo, permitir escribirla desde CSV/sincronización, borrar evaluaciones existentes o encadenar dos PATCH independientes para guardar formato/evaluador.
+
+### Contrapartidas
+Las APIs de frecuencia y asignación masiva conservan su RBAC aunque ya no tengan controles de interfaz. La marca se guarda separadamente de las asignaciones, con motivo propio. La migración no marca personas ni instala datos de demo en una base existente.
+
+### Verificación
+- Backend: **1431/1431 pruebas, 45/45 suites**, con cobertura.
+- Frontend: build aprobado, **852 módulos**.
+- PostgreSQL desechable propio en **127.0.0.1:55447**: **18/18 comprobaciones**, con migración, rollback, RBAC real, conservación de marca por CSV y ambas carreras marcado/activación. Contenedor eliminado al terminar.
+- Edge headless sobre bundle compilado y API simulada: **9/9 comprobaciones**.
+- Seed y matriz RBAC regenerados; git diff --check aprobado.
+- No test:rbac, no scripts/revisar-con-codex.ps1, no revisión independiente propia, no commit. FormularioEvaluacion.jsx, motor y analítica intactos.
+- **schema.sql y seed.py modificados**; migración idempotente para conservar bases existentes. No se aplicó a la base compartida.
+
+### Hallazgos no buscados y pendientes
+Los primeros fallos del arnés PostgreSQL eran del fixture (config incompleta, orden esperado, método HTTP); se corrigieron y el escenario completo pasó desde una base vacía. No se ejecutó el seed/entrenamiento Python completo ni una e2e con autenticación real en navegador. Pendientes revisión independiente del otro agente y aceptación visual tras integrar. Cambios por archivo, comandos, cifras y límites en docs/revisiones/2026-10-30-interfaz-simple-resultado.md.
+
+### Revisión independiente (2026-10-31)
+
+Revisor: Claude, que no implementó la rama. Informe completo: `docs/revisiones/2026-10-30-interfaz-simple-revision.md`.
+
+| Hallazgo | Veredicto | Corrección | Test |
+|---|---|---|---|
+| IS-R04: rutas `PATCH /asignaciones/:cedula/datos` y `/no-sujeto-evaluacion` sin clasificar en la e2e de RBAC (que aborta ante un endpoint de escritura sin estrategia) | Confirmado, alto | Ambas en `CUERPO_VACIO_INOCUO` (400 por contrato con `{}`) | `permisos.test.js`: espejo de la clasificación en `npm test` (falla sin la corrección) |
+| IS-R03: un único aviso, debajo del botón de la marca, y editor debajo de una tabla de cientos de filas | Confirmado, medio | Aviso por operación junto a su botón (`role="alert"`, `ok`/`error`); editor antes de la tabla con `scrollIntoView` | Navegador: editor antes de la tabla; error dentro de su formulario |
+| IS-R01: `guardar` auditaba un cambio inexistente si el formato traía espacios o el correo otras mayúsculas | Confirmado, bajo | Comparación normalizada como en los núcleos | `interfazSimple.test.js`, 3 casos |
+| IS-R02: clave del bloqueo consultivo duplicada en dos servicios | Confirmado, bajo | `colaboradores.repo.js::bloquearSujetos` | `interfazSimple.test.js`: definición única en `src/` |
+
+Sin hallazgos en: la marca en todos los caminos que cuentan sujetos (los demás parten de evaluaciones existentes), DRY de `aplicarFormato`/`aplicarEvaluador`, orden de bloqueos período → colaboradores → evaluaciones con `lock_timeout` antes del consultivo, 409 y VA-01, migración idempotente igual a `schema.sql` (sin funciones: S1 no aplica) y seed (gerente → evaluador, nadie se autoevalúa, solo cambian dos filas de `demo.json`).
+
+Cambios de comportamiento aceptados: el INSERT de `activar()` usa `SUJETO_EVALUACION` (también excluye cuentas de administración, como ya hacía el aviso) y `activar()` espera como máximo 5 s por un bloqueo (409 reintentable).
+
+Verificación tras las correcciones: **1436/1436 tests, 45 suites**; build **852 módulos**; Edge headless **10/10**; **`npm run test:rbac`: 553/553** (300 de matriz sobre 65 rutas, 253 de reglas), con las rutas nuevas en 200 para admin, 403 para superadmin, evaluador y lectura, y 401 sin sesión. Arnés `interfazSimple.pg.cjs` repetido ya con `bloquearSujetos`, en un contenedor desechable propio (`postgres:16-alpine`, base `tipti_ui_simple`, solo en `127.0.0.1:55447`, sin volumen, operaciones con `app_rw`): **18/18 comprobaciones**, incluidas las dos carreras marcado/activación, la reversión conjunta de formato y evaluador, y la de marca y bitácora. Contenedor eliminado al terminar.
+
+`CLAUDE.md` actualizado: la marca entra en la regla de evaluabilidad (precedencia sobre las carencias) y en el párrafo de cuentas de sistema (solo admin, motivo y bitácora, 409 con evaluación activa, caminos que no pueden escribirla, `bloquearSujetos`).
+
+Quedó pendiente: la verificación manual en la app de Codex de los hallazgos de base de datos (la prevé `CLAUDE.md`; el arnés la cubre en parte), el caso límite «reabrir un período cerrado con evaluación de una persona marcada» (documentado, no corregido) y `asignarFormatoMasivo` sin pasar por `aplicarFormato` (anterior a la rama).

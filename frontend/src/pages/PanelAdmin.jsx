@@ -1,20 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { configEmpresa, cargarConfigEmpresa } from '../empresa.js';
-import { FRECUENCIAS, etiquetaPeriodo, periodosPorAnio } from '../periodos.js';
+import { etiquetaPeriodo, periodosPorAnio } from '../periodos.js';
 import { problemasCatalogo, describirProblema, MENSAJES, LARGO_MAXIMO_NOMBRE } from '../competencias.js';
 
 // ============================================================================
-// Panel del administrador: la FRECUENCIA del ciclo (Fase 3 — movida aquí
-// desde Configuración de marca, junto con lo que ya era suyo), la creación
-// de períodos (con número de período dentro de esa frecuencia), "Generar
-// datos de muestra" (Fase 3 — demo/analítica), sincronización (RF-03), el
+// Panel del administrador: creación y operación de períodos,
+// sincronización (RF-03), el
 // editor de SECCIONES POR PERÍODO por formato (edición versionada; la
 // validación suma=100 por período vive en la base de datos y aquí solo se
 // previsualiza) y el catálogo de competencias. El modelo usa solo objetivos
 // y competencias — no existe una sección de comportamientos. Pantalla del
 // administrador: el superadministrador no opera el proceso (separación de
 // funciones); configura marca y dominios en "Configuración del negocio".
+// La configuración de frecuencia/días permanece en el backend, sin controles
+// de edición en esta interfaz. Las etiquetas conservan su cadencia original.
 // ============================================================================
 // Resumen de quién quedó FUERA de la generación al activar un período, por
 // motivo. Los cuatro van separados porque se arreglan en pantallas distintas:
@@ -59,9 +59,6 @@ export default function PanelAdmin() {
   const [periodos, setPeriodos] = useState([]);
   const [formatos, setFormatos] = useState([]);
   const [empresa, setEmpresa] = useState(configEmpresa());
-  const [frecuenciaSel, setFrecuenciaSel] = useState(empresa?.frecuencia_evaluacion || 'trimestral');
-  const [diasSel, setDiasSel] = useState(String(empresa?.dias_activacion_periodo ?? 30));
-  const [guardandoFrecuencia, setGuardandoFrecuencia] = useState(false);
   // Sin fechas: el backend las deriva del año y el número de período
   // (periodos.service.js::crear) e ignora las que se le manden.
   const [nuevo, setNuevo] = useState({ anio: 2026, numero_periodo: 4 });
@@ -74,18 +71,8 @@ export default function PanelAdmin() {
     api('/formatos?incluirInactivos=1').then(setFormatos),
   ]);
   useEffect(() => { cargar(); cargarConfigEmpresa().then((cfg) => cfg && setEmpresa(cfg)); }, []);
-  useEffect(() => {
-    setFrecuenciaSel(empresa?.frecuencia_evaluacion || 'trimestral');
-    setDiasSel(String(empresa?.dias_activacion_periodo ?? 30));
-  }, [empresa]);
-
   const totalPeriodos = empresa?.periodos_por_anio || periodosPorAnio(empresa?.frecuencia_evaluacion) || 4;
   const frecuencia = empresa?.frecuencia_evaluacion || 'trimestral';
-  const dias = empresa?.dias_activacion_periodo ?? 30;
-  const cambioFrecuencia = frecuenciaSel !== frecuencia;
-  const cambioDias = diasSel.trim() !== String(dias);
-  const hayPeriodosEsteAnio = periodos.some((p) => p.anio === new Date().getFullYear());
-
   const accion = async (fn, exito) => {
     setMsj(null);
     try { const r = await fn(); setMsj({ tipo: 'ok', texto: exito(r) }); await cargar(); }
@@ -126,87 +113,13 @@ export default function PanelAdmin() {
       (r) => `Período ${r.etiqueta} reabierto y activo de nuevo`);
   };
 
-  // Solo se envía lo que cambió: guardar los días no debe chocar con el
-  // bloqueo de frecuencia a mitad de año, ni al revés.
-  const guardarCiclo = async () => {
-    setGuardandoFrecuencia(true);
-    setMsj(null);
-    try {
-      const body = {};
-      if (cambioFrecuencia) body.frecuencia_evaluacion = frecuenciaSel;
-      if (cambioDias) body.dias_activacion_periodo = diasSel.trim();
-      const actualizado = await api('/config-empresa/frecuencia', { method: 'PUT', body });
-      setEmpresa(actualizado);
-      localStorage.setItem('config_empresa', JSON.stringify(actualizado));
-      const partes = [];
-      if (cambioFrecuencia) {
-        partes.push(`frecuencia ${frecuenciaSel} (${periodosPorAnio(frecuenciaSel)} períodos/año)`);
-      }
-      if (cambioDias) {
-        partes.push(`${actualizado.dias_activacion_periodo} días para activar un período`);
-      }
-      setMsj({ tipo: 'ok', texto: `Ciclo actualizado: ${partes.join(' y ')}` });
-      // Los días cambian hasta cuándo se puede activar cada período.
-      await cargar();
-    } catch (e) {
-      setMsj({ tipo: 'error', texto: e.data?.detalle || e.message });
-    } finally { setGuardandoFrecuencia(false); }
-  };
-
   return (
     <>
       <h1>Administración</h1>
       {msj && <div className={`aviso ${msj.tipo}`} role="status">{msj.texto}</div>}
 
       <div className="tarjeta">
-        <h2>Frecuencia del ciclo de evaluación</h2>
-        <p style={{ color: 'var(--gris)', marginTop: 0 }}>
-          Cuántos períodos de evaluación tiene un año. Cada frecuencia define su propio número
-          de períodos: <strong>anual</strong> (1), <strong>semestral</strong> (2),{' '}
-          <strong>cuatrimestral</strong> (3), <strong>trimestral</strong> (4, el uso de Tipti),{' '}
-          <strong>bimensual</strong> (6) o <strong>mensual</strong> (12).
-        </p>
-        <p style={{ color: 'var(--gris)', fontSize: 13 }}>
-          Se puede cambiar de un año a otro, pero <strong>no a mitad de año</strong>: una vez que
-          este año ya tiene períodos creados, la frecuencia queda fija hasta el año siguiente
-          (evita mezclar dos cadencias distintas en el mismo año).
-        </p>
-        {hayPeriodosEsteAnio && (
-          <div className="aviso error" style={{ marginBottom: 10 }}>
-            Ya hay períodos creados para {new Date().getFullYear()}: no podrás cambiar la
-            frecuencia hasta {new Date().getFullYear() + 1}.
-          </div>
-        )}
-        <p style={{ color: 'var(--gris)', fontSize: 13 }}>
-          Un período solo se puede <strong>activar</strong> (generar sus evaluaciones) hasta
-          estos días después de su fecha de inicio, según la hora de Ecuador. Quien se incorpore
-          después del plazo entra en el período siguiente. Reabrir un período cerrado no está
-          sujeto a este plazo.
-        </p>
-        <div className="fila-form" style={{ alignItems: 'end' }}>
-          <div>
-            <label className="etiqueta" htmlFor="frecuencia-ciclo">Frecuencia vigente</label>
-            <select id="frecuencia-ciclo" value={frecuenciaSel} onChange={(e) => setFrecuenciaSel(e.target.value)}>
-              {FRECUENCIAS.map((f) => <option key={f.valor} value={f.valor}>{f.etiqueta}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="etiqueta" htmlFor="dias-activacion">Días para activar un período</label>
-            <input id="dias-activacion" type="number" min="0" max="366" step="1" value={diasSel}
-              onChange={(e) => setDiasSel(e.target.value)} />
-          </div>
-          <button className="boton" disabled={guardandoFrecuencia || (!cambioFrecuencia && !cambioDias)}
-            onClick={guardarCiclo}>Guardar ciclo</button>
-        </div>
-      </div>
-
-      <div className="tarjeta">
         <h2>Períodos de evaluación</h2>
-        <p style={{ color: 'var(--gris)', marginTop: 0, fontSize: 13 }}>
-          Frecuencia vigente: <strong>{frecuencia}</strong> ({totalPeriodos} períodos/año).
-          Las fechas de inicio y fin se calculan a partir del año y el número de período,
-          y cada período se puede activar hasta <strong>{dias} días</strong> después de su inicio.
-        </p>
         <div className="fila-form" style={{ alignItems: 'end' }}>
           <div><label className="etiqueta">Año</label>
             <input type="number" value={nuevo.anio}

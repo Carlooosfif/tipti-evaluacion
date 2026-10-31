@@ -81,6 +81,10 @@ const PERMISOS = {
     roles: [ADMIN],
     descripcion: 'Cargar la base de colaboradores desde un CSV (vista previa y confirmación)',
   },
+  'asignaciones.excluir': {
+    roles: [ADMIN],
+    descripcion: 'Marcar personas no sujetas a evaluación con bitácora',
+  },
   'asignaciones.gestionar': {
     roles: [ADMIN],
     descripcion: 'Asignar formato y evaluador a cada colaborador',

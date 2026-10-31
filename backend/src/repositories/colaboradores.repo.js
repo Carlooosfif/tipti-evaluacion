@@ -16,9 +16,20 @@ const { cuentaPublica } = require('../utils/identidadGoogle.util');
 // el superadmin sumarían para siempre al contador de "sin formato": un aviso
 // imposible de apagar.
 // Requiere que `colaboradores` esté aliasada como `c` en la consulta.
-const SUJETO_EVALUACION = `c.activo_app
+const COLABORADOR_ASIGNABLE = `c.activo_app
   AND c.rol IS DISTINCT FROM 'administrador'::rol_acceso
   AND c.rol IS DISTINCT FROM 'superadministrador'::rol_acceso`;
+
+// La cima permanece visible/editable en Asignaciones, pero no suma pendientes
+// ni recibe evaluaciones; su rol puede seguir permitiéndole evaluar a otros.
+const SUJETO_EVALUACION = `${COLABORADOR_ASIGNABLE} AND NOT c.no_sujeto_evaluacion`;
+
+// Serializa los cambios del conjunto de sujetos (marca no_sujeto_evaluacion)
+// con la generación de periodos.service.js::activar. Una sola definición: si
+// las dos claves se separasen, la carrera marcado/activación volvería sin que
+// ningún test de un solo camino lo notara. Primer bloqueo de la transacción,
+// antes que períodos y colaboradores.
+const bloquearSujetos = (client) => client.query('SELECT pg_advisory_xact_lock(173026, 1)');
 
 // EVALUADOR VÁLIDO (2026-10-29): el correo_evaluador de `c` pertenece a una
 // cuenta ACTIVA con un rol que puede evaluar, y no es la propia persona. Es la
@@ -40,6 +51,7 @@ const condicionEvaluadorValido = (ev, c, rolesParam) =>
 // lo usa el login, que necesita el sub para exigirlo, y selecciona columnas.
 module.exports = {
   SUJETO_EVALUACION,
+  bloquearSujetos,
   condicionEvaluadorValido,
 
   // `cliente` opcional: el alta manual lo lee dentro de su transacción (HC-01).
@@ -215,7 +227,7 @@ module.exports = {
   // período) necesitan distinguir "no tiene formato" de "tiene uno que está
   // desactivado" — se arreglan en pantallas distintas.
   listarAsignables: async ({ area, formato, estado, rolesEvaluador = [], limit = 1000, offset = 0 } = {}) => {
-    const cond = [SUJETO_EVALUACION];
+    const cond = [estado ? SUJETO_EVALUACION : COLABORADOR_ASIGNABLE];
     const params = [rolesEvaluador];
     // `evaluador_valido` es la misma condición que usa activar(): la pantalla
     // muestra 'evaluador no válido' con el mismo criterio con que se excluye.
@@ -237,7 +249,7 @@ module.exports = {
     params.push(limit, offset);
     const { rows } = await db.query(
       `SELECT c.cedula, c.nombre_completo, c.correo, c.cargo, c.area, c.nivel,
-              c.formato_codigo, c.rol, c.jefe_reporte, c.correo_evaluador,
+              c.formato_codigo, c.rol, c.jefe_reporte, c.correo_evaluador, c.no_sujeto_evaluacion,
               (c.correo_evaluador IS NOT NULL AND ${valido}) AS evaluador_valido,
               f.nombre AS formato_nombre, f.activo AS formato_activo
          FROM colaboradores c

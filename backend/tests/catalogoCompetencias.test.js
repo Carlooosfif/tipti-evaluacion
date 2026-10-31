@@ -23,7 +23,8 @@
 jest.mock('../src/config/db');
 jest.mock('../src/repositories/config.repo');
 jest.mock('../src/repositories/empresa.repo');
-jest.mock('../src/repositories/colaboradores.repo', () => ({ SUJETO_EVALUACION: 'TRUE', condicionEvaluadorValido: () => 'TRUE' }));
+jest.mock('../src/repositories/colaboradores.repo', () => ({ SUJETO_EVALUACION: 'TRUE', condicionEvaluadorValido: () => 'TRUE',
+  bloquearSujetos: (c) => c.query('SELECT pg_advisory_xact_lock(173026, 1)') }));
 // «Hoy» dentro de la ventana de activación de 2026-Q2 (hasta el 01/05/2026).
 jest.mock('../src/config/zona', () => ({ ZONA_HORARIA: 'America/Guayaquil', hoy: () => '2026-04-15' }));
 

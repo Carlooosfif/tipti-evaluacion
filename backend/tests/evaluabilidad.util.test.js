@@ -67,7 +67,7 @@ describe('motivoNoEvaluable — precedencia entre carencias', () => {
   });
 
   test('MOTIVOS_NO_EVALUABLE declara los motivos EN orden de precedencia', () => {
-    expect(MOTIVOS_NO_EVALUABLE).toEqual(['sin_formato', 'formato_inactivo', 'sin_evaluador', 'evaluador_no_valido']);
+    expect(MOTIVOS_NO_EVALUABLE).toEqual(['no_sujeto_evaluacion', 'sin_formato', 'formato_inactivo', 'sin_evaluador', 'evaluador_no_valido']);
   });
 
   test('sin evaluador gana a evaluador no valido (sin correo no hay a quien validar)', () => {

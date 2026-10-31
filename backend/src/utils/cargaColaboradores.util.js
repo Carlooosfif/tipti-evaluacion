@@ -162,6 +162,9 @@ function interpretarFila(crudo, { dominios = [], avisosCedula = false } = {}) {
   const errores = [];
   const avisos = [];
   const error = (columna, valor, motivo) => errores.push({ columna, valor: valor ?? '', motivo });
+  if (Object.hasOwn(crudo, 'no_sujeto_evaluacion')) {
+    error('no_sujeto_evaluacion', crudo.no_sujeto_evaluacion, 'La marca solo puede cambiarla el administrador desde Asignaciones, con motivo');
+  }
 
   for (const c of COLUMNAS) {
     if (!(c.clave in crudo)) continue;

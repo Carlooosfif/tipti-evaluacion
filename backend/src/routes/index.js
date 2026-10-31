@@ -126,6 +126,8 @@ router.get('/asignaciones/evaluadores', ...permitir('asignaciones.gestionar'), a
 router.get('/asignaciones/sin-evaluador', ...permitir('asignaciones.gestionar'), asignaciones.sinEvaluador);
 router.get('/asignaciones/sin-formato', ...permitir('asignaciones.gestionar'), asignaciones.sinFormato);
 router.get('/asignaciones/formato-inactivo', ...permitir('asignaciones.gestionar'), asignaciones.formatoInactivo);
+router.patch('/asignaciones/:cedula/datos', ...permitir('asignaciones.gestionar'), asignaciones.guardar);
+router.patch('/asignaciones/:cedula/no-sujeto-evaluacion', ...permitir('asignaciones.excluir'), asignaciones.marcarNoSujeto);
 router.patch('/asignaciones/:cedula', ...permitir('asignaciones.gestionar'), asignaciones.asignarIndividual);
 router.patch('/asignaciones/:cedula/formato', ...permitir('asignaciones.gestionar'), asignaciones.asignarFormatoIndividual);
 router.post('/asignaciones/masiva', ...permitir('asignaciones.gestionar'), asignaciones.asignarMasivo);

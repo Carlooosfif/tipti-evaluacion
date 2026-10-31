@@ -1,5 +1,5 @@
 ﻿cedula;nombre_completo;correo;cargo;area;nivel;region;ciudad;fecha_ingreso;formato;correo_evaluador;rol;activo
-0912345600;Daniela Paredes Salazar;evaluador@tipti-evaluacion.com;Manager de Área;Operaciones;Manager;Costa;Guayaquil;01/02/2021;ED-5A6;admin@tipti-evaluacion.com;evaluador;si
+0912345600;Daniela Paredes Salazar;evaluador@tipti-evaluacion.com;Manager de Área;Operaciones;Manager;Costa;Guayaquil;01/02/2021;ED-5A6;gerente@tipti-evaluacion.com;evaluador;si
 0912355732;Andrés Cevallos Vega;empleado1@tipti-evaluacion.com;Operador Logístico;Operaciones;Operativo;Costa;Guayaquil;14/03/2022;ED-1A2;evaluador@tipti-evaluacion.com;;si
 0912365863;Gabriela Torres Andrade;empleado2@tipti-evaluacion.com;Supervisor de Zona;Operaciones;Supervisor;Sierra;Quito;01/09/2021;ED-3A4;evaluador@tipti-evaluacion.com;;si
 0912375995;Javier Morales Ríos;empleado3@tipti-evaluacion.com;Shopper Coordinador;Operaciones;Operativo;Sierra;Quito;15/06/2020;ED-1A2;evaluador@tipti-evaluacion.com;;si
@@ -7,3 +7,4 @@
 0912396256;Luis Herrera Castro;empleado5@tipti-evaluacion.com;Auxiliar de Bodega;Operaciones;Operativo;Sierra;Cuenca;18/01/2021;ED-1A2;evaluador@tipti-evaluacion.com;;si
 0912406386;Paola Jiménez Guerrero;empleado6@tipti-evaluacion.com;Supervisor de Turno;Care Team;Supervisor;Sierra;Quito;24/08/2020;ED-3A4;evaluador@tipti-evaluacion.com;;si
 0912416518;Esteban Vallejo Naranjo;empleado7@tipti-evaluacion.com;Director de Área;Marketing;Director;Sierra;Quito;02/04/2018;ED-7A8;evaluador@tipti-evaluacion.com;;si
+0912345618;Gerente General;gerente@tipti-evaluacion.com;Gerente General;Dirección General;Gerencia;Costa;Guayaquil;01/01/2020;;;evaluador;si

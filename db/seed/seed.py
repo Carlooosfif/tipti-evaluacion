@@ -158,11 +158,11 @@ def sembrar_demo(cur, demo):
     for c in demo["colaboradores"]:
         cur.execute("""INSERT INTO colaboradores
             (cedula, nombre_completo, correo, cargo, area, nivel, region, ciudad, fecha_ingreso,
-             formato_codigo, correo_evaluador, jefe_reporte, rol, activo_app, origen, sincronizado_en)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::rol_acceso,TRUE,'csv',now())""",
+             formato_codigo, correo_evaluador, jefe_reporte, rol, no_sujeto_evaluacion, activo_app, origen, sincronizado_en)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::rol_acceso,%s,TRUE,'csv',now())""",
             (c["cedula"], c["nombre_completo"], c["correo"], c["cargo"], c["area"], c["nivel"],
              c["region"], c["ciudad"], c["fecha_ingreso"], c["formato_codigo"],
-             c["correo_evaluador"], c["jefe_reporte"], c["rol"]))
+             c["correo_evaluador"], c["jefe_reporte"], c["rol"], c.get("no_sujeto_evaluacion", False)))
 
     evaluaciones = 0
     for p in demo["periodos"]:
