@@ -2229,3 +2229,82 @@ Verificación tras las correcciones: **1436/1436 tests, 45 suites**; build **852
 `CLAUDE.md` actualizado: la marca entra en la regla de evaluabilidad (precedencia sobre las carencias) y en el párrafo de cuentas de sistema (solo admin, motivo y bitácora, 409 con evaluación activa, caminos que no pueden escribirla, `bloquearSujetos`).
 
 Quedó pendiente: la verificación manual en la app de Codex de los hallazgos de base de datos (la prevé `CLAUDE.md`; el arnés la cubre en parte), el caso límite «reabrir un período cerrado con evaluación de una persona marcada» (documentado, no corregido) y `asignarFormatoMasivo` sin pasar por `aplicarFormato` (anterior a la rama).
+
+## 2026-10-31 — Objetivos simplificados con precarga
+
+### Problema
+El evaluador llenaba nueve campos por objetivo, entre ellos el mínimo y el supera, que casi siempre son un porcentaje fijo de la meta. Cada período empezaba además con los objetivos vacíos, aunque suelen repetirse.
+
+### Decisiones tomadas (plan `docs/revisiones/2026-10-30-objetivos-simples-plan.md`, O1–O6)
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Campos visibles | Cinco: nombre, «¿más o menos es mejor?», meta, peso y resultado. Palanca, unidad y umbrales van en «Más detalles» | Lo esencial a la vista |
+| Fórmula (O1) | Más es mejor: meta × %. Menos es mejor: **recíproco**, meta × 100 / % | El mismo % significa el mismo cumplimiento en los dos sentidos (meta/resultado frente a resultado/meta) |
+| Sin cálculo (O2) | Meta ≤ 0, colapso por redondeo o fuera de `NUMERIC(12,2)`: **manual obligatorio**, nunca un valor inventado | Lo calculado cumple siempre `lote1_metas` |
+| Una sola regla | `utils/umbrales.util.js`, aritmética entera exacta y un único redondeo, con espejo en `frontend/src/umbrales.js` y test de paridad. El backend recalcula siempre | El cliente no decide los umbrales automáticos |
+| Porcentajes (O3) | `config_empresa.pct_minimo_meta`/`pct_supera_meta` (80/120), copiados en cada evaluación al crearla | Patrón snapshot: un cambio a mitad de período no mueve umbrales |
+| Existentes (O5) | `umbrales_modo` con DEFAULT `'manual'`: conservan sus umbrales | Ningún histórico se recalcula |
+| Precarga (O4) | `activar()` copia a cada evaluación **nueva** los objetivos de la anterior de la persona (la más reciente de un período anterior, en cualquier estado, por orden cronológico con la frecuencia de cada período). Nombre, sentido, meta, peso, palanca, unidad y modo; nunca resultado, puntaje ni comentario. En automático se recalculan con los % nuevos | Los objetivos suelen repetirse; el resultado es de cada período |
+| Aviso | `evaluaciones.objetivos_precargados` y «Precargado desde tu evaluación anterior: revisa metas y pesos» | Que nadie acepte metas antiguas sin verlas |
+| Configuración (O6) | `PUT /config-empresa/frecuencia` acepta los %, con bitácora `editar_porcentajes_umbrales`; también en `GET /config-empresa`, como los días de activación. La interfaz del admin la hace otra rama | La API queda lista |
+
+### Alternativas descartadas
+- **Fórmula espejo** (meta × (2 − %)): más simple de explicar, pero el 80% deja de significar lo mismo en «menos es mejor».
+- **Precarga en SQL:** duplicaba la fórmula. Se calcula con `umbrales.util` dentro de la transacción.
+
+### Contrapartidas
+- **Meta cero o negativa:** el objetivo pasa a manual, que es el caso habitual de «cero incidentes».
+- **Exposición de los porcentajes:** salen en el `GET` público de configuración. Es una política del ciclo, como los días de activación.
+
+### Verificación
+- **`npm test`: 1535/1535 en 49 suites.** Nuevos:
+  - `umbrales.util.test.js` (43): fórmulas, meta ≤ 0, colapso, desbordamiento, redondeo, una propiedad con 2 000 combinaciones validadas por el lote 1, y paridad con el frontend;
+  - `formularioObjetivos.test.js` (10), con las funciones reales del formulario;
+  - `objetivosSimples.test.js` (34): `guardarParcial`, la precarga, el orden de bloqueos y `actualizarCiclo`.
+- **`npm run test:rbac`: 553/553.**
+- **`npm run build`:** correcto.
+- **Precarga sobre PostgreSQL real** (base de demo, servicio real como `app_rw`):
+  - 8 evaluaciones y 21 objetivos precargados, 7 evaluaciones con precarga;
+  - el evaluador, sin historia, nace vacío;
+  - lo copiado coincide campo a campo con 2026-Q3 y ningún objetivo lleva resultado;
+  - los automáticos se recalcularon con 90/110 (95 da 85,50 y 104,50; con «menos es mejor», 40 da 44,44 y 36,36);
+  - reactivar no duplica.
+- **Migración sobre datos reales:** aplicada dos veces sobre una base sembrada con el esquema de `HEAD`; el MD5 de umbrales y puntajes es idéntico antes y después, los 105 objetivos quedan en `manual` y las 35 evaluaciones en 80/120.
+
+### Revisión independiente (Codex, `2026-10-31-objetivos-simples.md` y `-2.md`)
+| Hallazgo | Veredicto | Corrección | Test |
+|---|---|---|---|
+| OS-01 (alta): la validación ponía a NULL los umbrales automáticos también en las filas guardadas; no había puntaje y una evaluación completa no podía marcarse lista | Confirmado | Solo se ignoran en la **entrada**; las filas almacenadas conservan y validan sus umbrales | Guardar → leer → recalcular → marcar lista, con una base que devuelve lo insertado; editar solo las observaciones |
+| OS-02 (media): en automático se validaban el mínimo y el supera del cliente antes de descartarlos | Confirmado | Se ignoran sin validarse en la entrada automática | Valores basura, 1e20, booleanos y NaN |
+| OS-03 (baja): en la precarga, `Number(null)` daba 0 y un borrador automático sin meta pasaba a manual | Confirmado | NULL se conserva | Precarga con meta NULL |
+| OS-04 (baja): faltaba el aviso de precarga del plan | Confirmado | Columna `objetivos_precargados` y aviso | Marca y texto |
+
+Segunda pasada: sin hallazgos.
+
+### Hallazgos no buscados
+- Los tests de la primera versión no detectaron OS-01 porque su base simulada nunca devolvía lo insertado. Los de servicio que tocan el recálculo deben leer lo que acaban de escribir.
+- `npm run test:rbac` lanzado en segundo plano con `cd … &&` a veces corre en otra carpeta y dice «Missing script». `npm --prefix backend run test:rbac` lo evita.
+
+### Verificación manual en PostgreSQL (Codex, `docs/revisiones/2026-10-31-objetivos-simples-pg.md`)
+**33 escenarios conformes, sin hallazgos.** Se usó PostgreSQL 16.15 desechable (tmpfs), el código sin commit, servicios, repositorios y pool reales como `app_rw`, y el `PUT` de porcentajes por HTTP real con RBAC.
+
+| Grupo | Cifras |
+|---|---|
+| Migración sobre `HEAD` + demo, aplicada dos veces | 105/105 objetivos `manual`, 35/35 evaluaciones con 80/120 y marca FALSE. El MD5 de umbrales, resultados y puntajes es idéntico tras las dos aplicaciones. Reaplicar no reinicia una marca TRUE (1 TRUE / 34 FALSE) |
+| Esquema migrado frente al nuevo | 72/72 columnas y 30/30 CHECK iguales en tipo, nulabilidad, valor por defecto y definición. Solo difiere el orden físico de las columnas añadidas con `ADD COLUMN` |
+| Activación real de 2026-Q4 con porcentajes 90/110 | 13 evaluaciones, 26 objetivos precargados y 10 marcas TRUE. La bitácora coincide (13/26/10) y reactivar da 0/0/0 sin duplicar |
+| Elección de la anterior | Con frecuencias mixtas toma 2026-Q3 (reabierta) antes que 2026-M05. Si la más reciente está vacía, no salta a una más vieja. Sin historia, la evaluación nace vacía |
+| Valores copiados | 26/26 con nombre, palanca, unidad, sentido, meta y peso iguales; 22/22 manuales intactos. Ninguna de las 26 copias trae resultado, puntaje, ponderado ni comentario |
+| Recálculo automático | 90/100/110 y, en «menos es mejor», 44,44/40/36,36. Un borrador sin meta sigue en automático (OS-03). Uno que colapsa por redondeo conserva 0,01/0,02/0,04 y pasa a manual |
+| No sujeto de evaluación | 0 evaluaciones |
+| OS-01 con filas reales (evaluación 45) | Umbrales persistidos con el porcentaje guardado en la evaluación, aunque la empresa cambiara a 95/105. Marcar lista da 3,00/3,00/3,00. Editar solo observaciones conserva todo, también tras una reapertura real; estando `lista` da 409 |
+| CHECK como `app_rw` | 9 rechazos `23514` (porcentajes 0/100 y 100/501 en ambas tablas, y modo inválido) y 8 límites válidos aceptados |
+| Concurrencia | Con el `PUT` antes o después de activar, los 13 snapshots son siempre de un solo par (70/130); nunca mezclados. Dos activaciones del mismo período dan 13/26/10 y 0/0/0, sin duplicados. Con períodos distintos, la segunda da 409 sin escrituras. Un bloqueo retenido da 409 a los 5 003 ms, sin ningún 40P01 |
+| Rollback | Un fallo a mitad de la precarga (13 evaluaciones y 1 objetivo escritos) o después de marca, outbox y bitácora (13/26/10/1/2) deja todo en 0/0/0/0/0. El reintento confirma 13/26/10/1/2 |
+
+**Límites que declara el informe:**
+- No se probó el render ni el autoguardado en un navegador.
+- Las intercalaciones ensayadas no demuestran que no pueda haber interbloqueos con cualquier carga.
+
+### Esquema
+**Cambia `db/schema.sql`**. Hay una migración nueva, `2026-10-30-objetivos-simples.sql`: las bases existentes la necesitan, y la de desarrollo puede aplicarla o reconstruirse con `-v`.

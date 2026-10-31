@@ -115,6 +115,17 @@ CREATE TABLE config_empresa (
     -- presente, no describir el pasado.
     dias_activacion_periodo SMALLINT NOT NULL DEFAULT 30
                           CHECK (dias_activacion_periodo BETWEEN 0 AND 366),
+    -- Objetivos simplificados (2026-10-30): el mínimo y el supera de un
+    -- objetivo se CALCULAN desde su meta con estos porcentajes (más es mejor:
+    -- meta × %; menos es mejor: el recíproco, meta × 100 / %). Los edita el
+    -- administrador. Cada evaluación copia los vigentes al crearse (snapshot,
+    -- columnas homónimas de evaluaciones). Ver backend/src/utils/umbrales.util.js.
+    pct_minimo_meta       NUMERIC(5,2) NOT NULL DEFAULT 80
+                          CONSTRAINT config_empresa_pct_minimo_meta_check
+                          CHECK (pct_minimo_meta > 0 AND pct_minimo_meta < 100),
+    pct_supera_meta       NUMERIC(5,2) NOT NULL DEFAULT 120
+                          CONSTRAINT config_empresa_pct_supera_meta_check
+                          CHECK (pct_supera_meta > 100 AND pct_supera_meta <= 500),
     actualizado_en        TIMESTAMPTZ NOT NULL DEFAULT now(),
     actualizado_por       VARCHAR(160)
 );
@@ -521,6 +532,18 @@ CREATE TABLE evaluaciones (
     usa_competencias          BOOLEAN NOT NULL,
     peso_objetivos            NUMERIC(5,2) NOT NULL,
     peso_competencias         NUMERIC(5,2) NOT NULL,
+    -- Porcentajes de los umbrales automáticos, copiados de config_empresa al
+    -- crear la evaluación (2026-10-30): un cambio del admin a mitad de período
+    -- no mueve los umbrales de las evaluaciones ya creadas.
+    pct_minimo_meta           NUMERIC(5,2) NOT NULL DEFAULT 80
+                              CONSTRAINT evaluaciones_pct_minimo_meta_check
+                              CHECK (pct_minimo_meta > 0 AND pct_minimo_meta < 100),
+    pct_supera_meta           NUMERIC(5,2) NOT NULL DEFAULT 120
+                              CONSTRAINT evaluaciones_pct_supera_meta_check
+                              CHECK (pct_supera_meta > 100 AND pct_supera_meta <= 500),
+    -- TRUE si activar() la creó con los objetivos de la evaluación anterior de
+    -- la persona: el formulario avisa de revisar metas y pesos.
+    objetivos_precargados     BOOLEAN NOT NULL DEFAULT FALSE,
     -- ciclo de vida
     estado                    estado_evaluacion NOT NULL DEFAULT 'en_progreso',
     fecha_creacion            TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -644,6 +667,13 @@ CREATE TABLE detalle_objetivos (
     puntaje               NUMERIC(3,1) CHECK (puntaje BETWEEN 0 AND 5),  -- calculado por sentido
     puntaje_ponderado     NUMERIC(8,4),                    -- calculado: puntaje * peso_objetivo / 100
     comentario            TEXT,
+    -- 'auto': mínimo y supera calculados desde la meta con los porcentajes de
+    -- la evaluación (el backend los recalcula siempre); 'manual': los fijó el
+    -- evaluador. Los objetivos anteriores a 2026-10-30 son 'manual' y conservan
+    -- sus umbrales (el DEFAULT).
+    umbrales_modo         TEXT NOT NULL DEFAULT 'manual'
+                          CONSTRAINT detalle_objetivos_umbrales_modo_check
+                          CHECK (umbrales_modo IN ('auto', 'manual')),
     UNIQUE (evaluacion_id, orden)
 );
 -- Cada objetivo aporta un peso positivo de hasta 100; el backend valida la suma exacta.

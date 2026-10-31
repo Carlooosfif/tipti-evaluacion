@@ -77,8 +77,10 @@ function validar(datos) {
 // correo de quien guardó por última vez, que puede ser uno autorizado
 // individualmente (SD-01 y SD2-01, revisión 2026-10-29-seed-demo). Los correos
 // exactos de dominios_correo (D1) solo salen por los endpoints de dominios.
+// pct_minimo_meta / pct_supera_meta: política del ciclo, como los días de
+// activación; los necesita la configuración del ciclo del panel del admin.
 const CAMPOS_PUBLICOS = ['nombre_empresa', 'nombre_sistema', 'color_primario', 'logo_texto',
-  'logo_imagen', 'frecuencia_evaluacion', 'dias_activacion_periodo'];
+  'logo_imagen', 'frecuencia_evaluacion', 'dias_activacion_periodo', 'pct_minimo_meta', 'pct_supera_meta'];
 function publica(cfg) {
   const out = Object.fromEntries(CAMPOS_PUBLICOS.map((c) => [c, cfg[c] ?? null]));
   // metodo_acceso: con qué se entra ('google' o 'correo'). La interfaz lo lee
@@ -191,8 +193,29 @@ module.exports = {
   //     curso» es el de la zona de la empresa (config/zona.js), no el del
   //     servidor.
   //   * dias_activacion_periodo: entero de 0 a 366 (también lo impone la base).
-  actualizarCiclo: async ({ frecuencia_evaluacion, dias_activacion_periodo } = {}, usuario) => {
+  actualizarCiclo: async ({ frecuencia_evaluacion, dias_activacion_periodo,
+                            pct_minimo_meta, pct_supera_meta } = {}, usuario) => {
     const cambios = {};
+    // Porcentajes de los umbrales automáticos (objetivos simplificados,
+    // 2026-10-30): número con hasta 2 decimales, 0 < mínimo < 100 < supera ≤ 500
+    // (los mismos CHECK de la base). Solo afectan a evaluaciones que se creen
+    // después: cada una guarda los suyos al crearse.
+    const porcentaje = (valor, nombre, valido, regla) => {
+      const n = typeof valor === 'number' ? valor
+        : (typeof valor === 'string' && /^\s*\d+(\.\d{1,2})?\s*$/.test(valor) ? Number(valor) : NaN);
+      if (!Number.isFinite(n) || Math.round(n * 100) / 100 !== n || !valido(n)) {
+        throw new AppError(400, `${nombre}: ${regla}`);
+      }
+      return n;
+    };
+    if (pct_minimo_meta !== undefined) {
+      cambios.pct_minimo_meta = porcentaje(pct_minimo_meta, 'El mínimo (% de la meta)', (n) => n > 0 && n < 100,
+        'debe ser mayor que 0 y menor que 100, con hasta 2 decimales');
+    }
+    if (pct_supera_meta !== undefined) {
+      cambios.pct_supera_meta = porcentaje(pct_supera_meta, 'El supera (% de la meta)', (n) => n > 100 && n <= 500,
+        'debe ser mayor que 100 y como máximo 500, con hasta 2 decimales');
+    }
     if (frecuencia_evaluacion !== undefined) {
       if (!FRECUENCIAS.includes(frecuencia_evaluacion)) {
         throw new AppError(400, `Frecuencia inválida: debe ser una de ${FRECUENCIAS.join(', ')}`);
@@ -211,7 +234,7 @@ module.exports = {
       cambios.dias_activacion_periodo = dias;
     }
     if (!Object.keys(cambios).length) {
-      throw new AppError(400, 'Indica la frecuencia de evaluación o los días para activar un período');
+      throw new AppError(400, 'Indica la frecuencia de evaluación, los días para activar un período o los porcentajes de los umbrales');
     }
     // Todo en UNA transacción, con la fila bloqueada (VA-02, revisión
     // 2026-10-28-ventana-activacion): si la bitácora falla, el cambio se
@@ -244,6 +267,13 @@ module.exports = {
           `INSERT INTO bitacora (usuario, accion, detalle) VALUES ($1,'editar_dias_activacion_periodo',$2)`,
           [usuario, JSON.stringify({ anterior: actual.dias_activacion_periodo,
                                      nuevo: cambios.dias_activacion_periodo })]);
+      }
+      if (cambios.pct_minimo_meta !== undefined || cambios.pct_supera_meta !== undefined) {
+        await client.query(
+          `INSERT INTO bitacora (usuario, accion, detalle) VALUES ($1,'editar_porcentajes_umbrales',$2)`,
+          [usuario, JSON.stringify({
+            anterior: { pct_minimo_meta: Number(actual.pct_minimo_meta), pct_supera_meta: Number(actual.pct_supera_meta) },
+            nuevo: { pct_minimo_meta: Number(actualizado.pct_minimo_meta), pct_supera_meta: Number(actualizado.pct_supera_meta) } })]);
       }
       return publica(actualizado);
     });

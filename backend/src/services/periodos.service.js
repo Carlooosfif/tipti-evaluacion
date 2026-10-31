@@ -25,6 +25,7 @@ const configRepo = require('../repositories/config.repo');
 const empresaRepo = require('../repositories/empresa.repo');
 const outboxRepo = require('../repositories/outbox.repo');
 const { SUJETO_EVALUACION, bloquearSujetos, condicionEvaluadorValido } = require('../repositories/colaboradores.repo');
+const { calcularUmbrales } = require('../utils/umbrales.util');
 const { ROLES_QUE_PUEDEN_EVALUAR } = require('./asignaciones.service');
 const { periodosPorAnio, etiquetaPeriodo, configDesdeSecciones, fechaInicioPeriodo,
         fechaFinPeriodo, ventanaActivacion, fechaLegible } = require('../utils/periodo.util');
@@ -52,6 +53,62 @@ const zona = require('../config/zona');
 async function diasActivacion(ejecutor, opciones) {
   const empresa = await empresaRepo.obtener(ejecutor, opciones);
   return empresa?.dias_activacion_periodo;
+}
+
+// Precarga de objetivos desde la evaluación anterior de cada persona (ver
+// activar). Umbrales: en 'auto' se RECALCULAN con los porcentajes de la
+// evaluación nueva (utils/umbrales.util.js, la misma regla que el formulario y
+// guardarParcial; no se duplica en SQL); si con ellos ya no se pueden calcular,
+// se conservan los anteriores y el objetivo pasa a 'manual'. En 'manual' se
+// copian tal cual. Con el client de la transacción de activar (VA-01).
+async function precargarObjetivos(client, nuevas) {
+  if (!nuevas.length) return { evaluaciones: 0, objetivos: 0 };
+  const { rows } = await client.query(
+    `SELECT n.id AS evaluacion_id, n.pct_minimo_meta, n.pct_supera_meta,
+            d.orden, d.objetivo, d.palanca, d.unidad, d.sentido::text AS sentido,
+            d.cumplimiento_minimo, d.cumplimiento_meta, d.cumplimiento_supera,
+            d.peso_objetivo, d.umbrales_modo
+       FROM evaluaciones n
+       JOIN config_periodo pn ON pn.id = n.periodo_id
+       JOIN LATERAL (
+         SELECT e.id
+           FROM evaluaciones e JOIN config_periodo p ON p.id = e.periodo_id
+          WHERE e.cedula = n.cedula AND e.id <> n.id
+            AND p.anio + (p.numero_periodo - 1)::numeric / p.periodos_por_anio
+              < pn.anio + (pn.numero_periodo - 1)::numeric / pn.periodos_por_anio
+          ORDER BY p.anio + (p.numero_periodo - 1)::numeric / p.periodos_por_anio DESC, e.id DESC
+          LIMIT 1) anterior ON TRUE
+       JOIN detalle_objetivos d ON d.evaluacion_id = anterior.id
+      WHERE n.id = ANY($1::bigint[]) AND n.usa_objetivos
+      ORDER BY n.id, d.orden`, [nuevas]);
+  const evaluaciones = new Set();
+  for (const o of rows) {
+    let modo = o.umbrales_modo;
+    let minimo = o.cumplimiento_minimo;
+    let supera = o.cumplimiento_supera;
+    if (modo === 'auto') {
+      // NULL no es 0 (OS-03): un borrador automático sin meta sigue automático.
+      const meta = o.cumplimiento_meta === null ? null : Number(o.cumplimiento_meta);
+      const r = calcularUmbrales(meta, o.sentido,
+        { pctMinimo: Number(o.pct_minimo_meta), pctSupera: Number(o.pct_supera_meta) });
+      if (r.manual) modo = 'manual';
+      else { minimo = r.minimo; supera = r.supera; }
+    }
+    await client.query(
+      `INSERT INTO detalle_objetivos
+         (evaluacion_id, orden, objetivo, palanca, unidad, sentido,
+          cumplimiento_minimo, cumplimiento_meta, cumplimiento_supera, peso_objetivo, umbrales_modo)
+       VALUES ($1,$2,$3,$4,$5,$6::sentido_objetivo,$7,$8,$9,$10,$11)`,
+      [o.evaluacion_id, o.orden, o.objetivo, o.palanca, o.unidad, o.sentido,
+       minimo, o.cumplimiento_meta, supera, o.peso_objetivo, modo]);
+    evaluaciones.add(o.evaluacion_id);
+  }
+  // La marca para el aviso del formulario (OS-04, revisión 2026-10-31).
+  if (evaluaciones.size) {
+    await client.query('UPDATE evaluaciones SET objetivos_precargados = TRUE WHERE id = ANY($1::bigint[])',
+      [[...evaluaciones]]);
+  }
+  return { evaluaciones: evaluaciones.size, objetivos: rows.length };
 }
 
 function rechazarSiVencida(periodo, ventana) {
@@ -141,8 +198,14 @@ module.exports = {
       // Vale también para un período YA activo (decisión 2026-10-29): volver
       // a activarlo genera evaluaciones para quien se incorporó después, y
       // pasado el plazo esa persona entra en el período siguiente.
-      const dias = await diasActivacion(client, { bloqueo: 'FOR SHARE' });
+      // La configuración, UNA lectura con FOR SHARE (orden: sujetos →
+      // config_periodo → config_empresa): los días de activación y los
+      // porcentajes de los umbrales, que cada evaluación nueva copia.
+      const empresa = await empresaRepo.obtener(client, { bloqueo: 'FOR SHARE' });
+      const dias = empresa?.dias_activacion_periodo;
       rechazarSiVencida(periodo, ventanaActivacion(periodo, dias, zona.hoy()));
+      const pctMinimo = Number(empresa?.pct_minimo_meta ?? 80);
+      const pctSupera = Number(empresa?.pct_supera_meta ?? 120);
 
       try {
         await client.query(
@@ -176,12 +239,12 @@ module.exports = {
               jefe_original, correo_evaluador_original, cedula_evaluador_original,
               jefe_actual, correo_evaluador_actual, cedula_evaluador_actual,
               usa_objetivos, usa_competencias,
-              peso_objetivos, peso_competencias)
+              peso_objetivos, peso_competencias, pct_minimo_meta, pct_supera_meta)
            SELECT $1, $2, $3, c.cedula, c.nombre_completo, c.correo,
                   c.cargo, c.area, c.nivel, c.formato_codigo,
                   c.jefe_reporte, c.correo_evaluador, ev.cedula,
                   c.jefe_reporte, c.correo_evaluador, ev.cedula,
-                  $4::numeric > 0, $5::numeric > 0, $4, $5
+                  $4::numeric > 0, $5::numeric > 0, $4, $5, $8, $9
              FROM colaboradores c
              -- El evaluador se resuelve a su CÉDULA aquí: es lo que queda
              -- grabado como identidad. El JOIN exige además que sea un
@@ -196,7 +259,7 @@ module.exports = {
            ON CONFLICT (anio, numero_periodo, cedula) DO NOTHING
            RETURNING id`,
           [id, periodo.anio, periodo.numero_periodo,
-           cfg.objetivos, cfg.competencias, codigo, ROLES_QUE_PUEDEN_EVALUAR]);
+           cfg.objetivos, cfg.competencias, codigo, ROLES_QUE_PUEDEN_EVALUAR, pctMinimo, pctSupera]);
         insertadas += rowCount;
         nuevas.push(...(creadas || []).map((r) => r.id));
       }
@@ -268,6 +331,17 @@ module.exports = {
             WHERE e.id = ANY($1::bigint[]) AND e.usa_competencias`, [nuevas]);
       }
 
+      // Precarga de objetivos (objetivos simplificados, 2026-10-30). Cada
+      // evaluación creada AHORA (`nuevas`, como el catálogo: reactivar no toca
+      // las que ya están en curso) que usa objetivos nace con los de la
+      // evaluación ANTERIOR de esa misma persona: la más reciente de un período
+      // anterior, en cualquier estado, por orden cronológico con la frecuencia
+      // de CADA período (anio + (n − 1) / periodos_por_anio). Se copian nombre,
+      // sentido, meta, peso, palanca, unidad y modo; NUNCA el resultado, el
+      // puntaje ni el comentario. Si la anterior no tiene objetivos, o no hay
+      // anterior, nace vacía, como antes.
+      const precarga = await precargarObjetivos(client, nuevas);
+
       const etiqueta = etiquetaPeriodo(periodo.anio, periodo.numero_periodo, periodo.frecuencia);
 
       // M-15 — notificación de lanzamiento, ENCOLADA en esta misma
@@ -306,10 +380,13 @@ module.exports = {
                                     formato_inactivo: formatoInactivo.total,
                                     sin_evaluador: sinEvaluador.total,
                                     evaluador_no_valido: evaluadorNoValido.total,
-                                    notificaciones_encoladas: encoladas })]);
+                                    notificaciones_encoladas: encoladas,
+                                    evaluaciones_precargadas: precarga.evaluaciones,
+                                    objetivos_precargados: precarga.objetivos })]);
 
       return {
         periodo: etiqueta, generadas: insertadas, notificaciones_encoladas: encoladas,
+        objetivos_precargados: precarga.objetivos, evaluaciones_precargadas: precarga.evaluaciones,
         no_evaluables: {
           total: noEvaluables.length,
           sin_formato: sinFormato,

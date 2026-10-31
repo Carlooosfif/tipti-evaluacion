@@ -356,6 +356,25 @@ y contradecía al enrutador, y la anterior a esta incluía al superadmin.
 - **En pantallas largas, el resultado de guardar se avisa junto al botón**
   (`role="alert"`), no en el aviso general de arriba de la página: el usuario no
   lo veía (bug del catálogo de competencias, 2026-10-29).
+- **Umbrales de un objetivo calculados desde la meta** (2026-10-31). Con
+  `umbrales_modo = 'auto'`, el mínimo y el supera los calcula SIEMPRE el
+  backend (`utils/umbrales.util.js`, espejo `frontend/src/umbrales.js`) con los
+  porcentajes GUARDADOS en la evaluación (`evaluaciones.pct_minimo_meta`/
+  `pct_supera_meta`, copiados de `config_empresa` al crearla): más es mejor,
+  meta × %; menos es mejor, el recíproco (meta × 100 / %). Con meta ≤ 0, colapso
+  por redondeo o desbordamiento no hay cálculo: manual obligatorio. En la
+  ENTRADA automática se ignoran los umbrales del cliente; las filas guardadas
+  conservan los suyos (OS-01: si no, sin puntaje y sin poder marcar lista).
+  Los objetivos anteriores son `'manual'` y nunca se recalculan solos.
+- **Precarga de objetivos al activar** (2026-10-31): cada evaluación NUEVA nace
+  con los objetivos de la evaluación MÁS RECIENTE de la persona en un período
+  anterior (orden cronológico con la frecuencia de cada período, cualquier
+  estado). Si esa no tiene objetivos, nace vacía: no se salta a una más vieja.
+  Copia nombre, sentido, meta, peso, palanca, unidad y modo, nunca resultado,
+  puntaje, ponderado ni comentario. En automático los umbrales se recalculan con
+  los porcentajes de la evaluación nueva (si colapsan, se conservan los
+  anteriores y pasa a manual). Marca `evaluaciones.objetivos_precargados` solo si
+  copió algo, y el formulario avisa. Reactivar no toca las evaluaciones en curso.
 - **Un período solo se activa hasta su inicio + `dias_activacion_periodo`**
   (`config_empresa`, 30 por defecto, 0 a 366), con «hoy» en America/Guayaquil
   (`config/zona.js`, nunca el día del servidor). El inicio se **deriva** de

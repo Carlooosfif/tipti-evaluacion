@@ -30,6 +30,7 @@ const { PERMISO_POR_TIPO, plantillas } = require('../utils/notificaciones.util')
 const { APP_URL_PUBLICA } = require('../config/env');
 
 const validacion = require('../utils/evaluacionValidacion.util');
+const { calcularUmbrales } = require('../utils/umbrales.util');
 async function transaccion(trabajo) {
   try { return await db.tx(trabajo); }
   catch (error) {
@@ -190,6 +191,20 @@ module.exports = {
       // puntaje y puntaje_ponderado los deriva SIEMPRE el motor (RB-08) — el
       // cliente nunca envía un puntaje.
       if (payload.objetivos) {
+        // Umbrales automáticos (2026-10-30): el mínimo y el supera salen de la
+        // meta con los porcentajes GUARDADOS en la evaluación, no con los
+        // vigentes. Con una meta que no admite cálculo (0 o negativa, colapso,
+        // fuera de rango), 400: el evaluador tiene que definirlos a mano.
+        const pcts = { pctMinimo: Number(ev.pct_minimo_meta), pctSupera: Number(ev.pct_supera_meta) };
+        payload.objetivos = payload.objetivos.map((o, i) => {
+          if (o.umbrales_modo !== 'auto') return o;
+          const r = calcularUmbrales(o.cumplimiento_meta, o.sentido, pcts);
+          if (r.manual) {
+            throw new AppError(400, `Objetivo ${i + 1}, campo cumplimiento_meta: ${r.mensaje}`,
+              { objetivo: i + 1, campo: 'cumplimiento_meta', motivo: r.manual });
+          }
+          return { ...o, cumplimiento_minimo: r.minimo, cumplimiento_supera: r.supera };
+        });
         await client.query(
           `DELETE FROM detalle_objetivos WHERE evaluacion_id=$1`, [id]);
         let orden = 0;
@@ -208,12 +223,13 @@ module.exports = {
             `INSERT INTO detalle_objetivos
                (evaluacion_id, orden, objetivo, palanca, cumplimiento_minimo,
                 cumplimiento_meta, cumplimiento_supera, unidad, sentido,
-                peso_objetivo, resultado_alcanzado, puntaje, puntaje_ponderado, comentario)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+                peso_objetivo, resultado_alcanzado, puntaje, puntaje_ponderado, comentario, umbrales_modo)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
             [id, orden, o.objetivo, o.palanca || null,
              o.cumplimiento_minimo ?? null, o.cumplimiento_meta ?? null, o.cumplimiento_supera ?? null,
              o.unidad || null, o.sentido || 'directa', peso,
-             o.resultado_alcanzado ?? null, puntaje, puntajePonderado, o.comentario || null]);
+             o.resultado_alcanzado ?? null, puntaje, puntajePonderado, o.comentario || null,
+             o.umbrales_modo || 'manual']);
         }
       }
 

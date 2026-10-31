@@ -140,3 +140,4 @@ LOTE 1. Volver a ejecutar el diagnóstico después de resolverlas. Aplicar luego
 con `ON_ERROR_STOP=1`, en una ventana sin escritores y siguiendo las instrucciones generales.
 Si falla, conservar la lista completa, hacer ROLLBACK si la sesión sigue abierta y resolver
 las causas antes de reintentar. No desactivar constraints ni usar NOT VALID para eludirlas.
+| `2026-10-30-objetivos-simples.sql` | Umbrales calculados desde la meta: `config_empresa.pct_minimo_meta`/`pct_supera_meta` (80/120), su copia en `evaluaciones` y `detalle_objetivos.umbrales_modo` (`auto`/`manual`) y `evaluaciones.objetivos_precargados`. Los objetivos existentes quedan `manual` con sus umbrales intactos; no toca puntajes. |

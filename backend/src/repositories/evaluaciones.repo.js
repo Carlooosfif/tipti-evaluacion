@@ -73,6 +73,7 @@ module.exports = {
   porId: async (id) => {
     const { rows } = await db.query(
       `SELECT ${CAMPOS}, e.correo_evaluador_original, e.cedula_evaluador_original, e.observaciones,
+              e.pct_minimo_meta, e.pct_supera_meta, e.objetivos_precargados,
               e.ultima_correccion_en, e.ultima_correccion_por, e.ultima_correccion_motivo,
               f.etiqueta_objetivos, f.etiqueta_competencias
          ${DESDE}
@@ -85,7 +86,7 @@ module.exports = {
     const [obj, comp] = await Promise.all([
       db.query(`SELECT orden, objetivo, palanca, cumplimiento_minimo, cumplimiento_meta,
                        cumplimiento_supera, unidad, sentido, peso_objetivo, resultado_alcanzado,
-                       puntaje, puntaje_ponderado, comentario
+                       puntaje, puntaje_ponderado, comentario, umbrales_modo
                   FROM detalle_objetivos WHERE evaluacion_id = $1 ORDER BY orden`, [id]),
       db.query(`SELECT competencia, orden_item, descripcion, puntaje, comentario
                   FROM detalle_competencias WHERE evaluacion_id = $1

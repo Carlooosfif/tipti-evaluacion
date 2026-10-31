@@ -6,6 +6,31 @@ import { api, sesion } from '../api.js';
 import { etiquetaDesdeSnapshot } from '../periodos.js';
 // La API trae "4.0" (NUMERIC); las opciones son "1".."5" (bug 2026-10-30).
 import { valorSelector, opcionesPuntaje } from '../puntajes.js';
+// Mínimo y supera calculados desde la meta (plan 2026-10-30-objetivos-simples).
+import { calcularUmbrales, modoUmbrales } from '../umbrales.js';
+
+// Porcentajes con los que se calculan los umbrales: los guardados en la
+// evaluación al crearla (fase B); hasta entonces, los de por defecto.
+const porcentajesDe = (ev) => ({ pctMinimo: Number(ev?.pct_minimo_meta ?? 80), pctSupera: Number(ev?.pct_supera_meta ?? 120) });
+// Cada objetivo lleva su modo EXPLÍCITO desde que se carga: así cambiar la
+// meta no hace que un objetivo automático parezca «ajustado a mano».
+const conModo = (objetivos, ev) => (objetivos || []).map((o) => ({ ...o, umbrales_modo: modoUmbrales(o, porcentajesDe(ev)) }));
+// Cálculo que nunca rompe la pantalla: una meta no numérica cuenta como manual.
+function umbralesDe(o, ev) {
+  const meta = o.cumplimiento_meta === null || o.cumplimiento_meta === undefined || o.cumplimiento_meta === ''
+    ? null : Number(o.cumplimiento_meta);
+  try { return calcularUmbrales(meta, o.sentido, porcentajesDe(ev)); }
+  catch { return { manual: 'meta_invalida', mensaje: 'Escribe una meta válida.' }; }
+}
+// En automático, mínimo y supera salen de la meta; si no se pueden calcular
+// (meta 0 o negativa, colapso, fuera de rango), el objetivo pasa a manual con
+// los campos vacíos para que el evaluador los defina.
+function aplicarUmbrales(o, ev) {
+  if (o.umbrales_modo !== 'auto') return o;
+  const r = umbralesDe(o, ev);
+  if (r.manual) return { ...o, umbrales_modo: 'manual', cumplimiento_minimo: null, cumplimiento_supera: null };
+  return { ...o, cumplimiento_minimo: r.minimo, cumplimiento_supera: r.supera };
+}
 
 // ============================================================================
 // Formulario de evaluación (RF-02)
@@ -34,7 +59,7 @@ export default function FormularioEvaluacion() {
   const timer = useRef(null);
 
   const cargar = () => api(`/evaluaciones/${id}`).then((d) => {
-    setEv(d);
+    setEv({ ...d, objetivos: conModo(d.objetivos, d) });
     if (!d.usa_objetivos) setTab('competencias');
   });
   useEffect(() => { cargar(); }, [id]);
@@ -58,7 +83,12 @@ export default function FormularioEvaluacion() {
       setEstadoGuardado('guardando');
       try {
         const r = await api(`/evaluaciones/${id}`, { method: 'PATCH', body: payload });
-        setEv((prev) => ({ ...prev, ...r }));
+        // El servidor devuelve los objetivos recalculados; el modo de cada uno
+        // es del formulario y se conserva.
+        setEv((prev) => ({ ...prev, ...r,
+          objetivos: r.objetivos ? r.objetivos.map((o, i) => ({ ...o,
+            umbrales_modo: o.umbrales_modo ?? prev.objetivos[i]?.umbrales_modo ?? modoUmbrales(o, porcentajesDe(prev)) }))
+            : prev.objetivos }));
         setEstadoGuardado('sincronizado');
       } catch { setEstadoGuardado('error'); }
     }, 1200);
@@ -72,6 +102,14 @@ export default function FormularioEvaluacion() {
     });
   };
 
+  // Cambia un objetivo. Con `recalcular` (meta, sentido, cambio de modo),
+  // los umbrales automáticos se vuelven a calcular.
+  const cambiarObjetivo = (i, cambios, recalcular = false) => mutar('objetivos', (arr) => arr.map((x, j) => {
+    if (j !== i) return x;
+    const n = { ...x, ...cambios, umbrales_modo: cambios.umbrales_modo ?? x.umbrales_modo ?? modoUmbrales(x, porcentajesDe(ev)) };
+    return recalcular ? aplicarUmbrales(n, ev) : n;
+  }));
+
   const abrirAltaObjetivo = () => {
     setErrorAlta(null);
     setNuevoObjetivo({ nombre: '', peso: String(Math.max(0, decimal(100 - sumaPeso, 2))) });
@@ -80,7 +118,7 @@ export default function FormularioEvaluacion() {
   const agregarObjetivo = (evento) => {
     evento.preventDefault();
     try {
-      const nuevo = objetivo({ objetivo: nuevoObjetivo.nombre, peso_objetivo: Number(nuevoObjetivo.peso), sentido: 'directa' }, false, ev.objetivos.length + 1);
+      const nuevo = objetivo({ objetivo: nuevoObjetivo.nombre, peso_objetivo: Number(nuevoObjetivo.peso), sentido: 'directa', umbrales_modo: 'auto' }, false, ev.objetivos.length + 1);
       pesos([...ev.objetivos.map((o, i) => objetivo(o, true, i + 1)), nuevo]);
       mutar('objetivos', arr => [...arr, nuevo]);
       setNuevoObjetivo(null);
@@ -188,13 +226,28 @@ export default function FormularioEvaluacion() {
               <div className="tip">
                 <strong>Cómo completar tus objetivos</strong>
                 <ol>
-                  <li>Define el objetivo y sus 3 niveles de meta: cumplimiento mínimo, meta y supera expectativas.</li>
+                  <li>Escribe el objetivo, si más o menos es mejor, y su meta: el mínimo y el supera se calculan solos (puedes ajustarlos en «Más detalles»).</li>
                   <li>Ajusta el peso de cada objetivo hasta que la suma sea 100%.</li>
-                  <li>Ingresa el resultado alcanzado — el sistema aplica el sentido (directa/indirecta) y calcula el puntaje automáticamente.</li>
+                  <li>Ingresa el resultado alcanzado: el sistema calcula el puntaje automáticamente.</li>
                 </ol>
               </div>
 
-              {ev.objetivos.map((o, i) => (
+              {/* Objetivos copiados de la evaluación anterior al activar el período
+                  (plan 2026-10-30, sección 6): se avisa mientras se puede editar. */}
+              {ev.objetivos_precargados && editable && ev.objetivos.length > 0 && (
+                <div className="aviso" role="status">
+                  Precargado desde tu evaluación anterior: revisa metas y pesos.
+                </div>
+              )}
+              {ev.objetivos.map((o, i) => {
+                // Umbrales: automáticos (desde la meta) o ajustados a mano.
+                const modo = o.umbrales_modo ?? modoUmbrales(o, porcentajesDe(ev));
+                const pcts = porcentajesDe(ev);
+                const calculo = umbralesDe(o, ev);
+                const tieneMeta = o.cumplimiento_meta !== null && o.cumplimiento_meta !== undefined && o.cumplimiento_meta !== '';
+                const avisoManual = modo === 'manual' && tieneMeta && calculo.manual ? calculo.mensaje : null;
+                const numeroDe = (e) => (e.target.value === '' ? null : Number(e.target.value));
+                return (
                 <div key={i} className="tarjeta objetivo-card">
                   <div className="objetivo-card-header">
                     <strong>Objetivo {i + 1}</strong>
@@ -208,68 +261,95 @@ export default function FormularioEvaluacion() {
                       )}
                     </div>
                   </div>
+                  {/* Lo que llena el evaluador: nombre, sentido, meta, peso y resultado. */}
                   <div className="fila-form">
                     <div style={{ gridColumn: 'span 2' }}>
-                      <label className="etiqueta">Objetivo</label>
-                      <input maxLength={200} disabled={!editable} value={o.objetivo || ''}
-                        onChange={(e) => mutar('objetivos', (arr) =>
-                          arr.map((x, j) => j === i ? { ...x, objetivo: e.target.value } : x))} />
+                      <label className="etiqueta" htmlFor={`objetivo-${i}`}>Objetivo</label>
+                      <input id={`objetivo-${i}`} maxLength={200} disabled={!editable} value={o.objetivo || ''}
+                        onChange={(e) => cambiarObjetivo(i, { objetivo: e.target.value })} />
                     </div>
                     <div style={{ gridColumn: 'span 2' }}>
-                      <label className="etiqueta">Palanca</label>
-                      <input maxLength={200} disabled={!editable} value={o.palanca || ''}
-                        onChange={(e) => mutar('objetivos', (arr) =>
-                          arr.map((x, j) => j === i ? { ...x, palanca: e.target.value } : x))} />
+                      <span className="etiqueta" id={`sentido-${i}`}>¿Más o menos es mejor?</span>
+                      <div role="group" aria-labelledby={`sentido-${i}`} style={{ display: 'flex', gap: 6 }}>
+                        {[['directa', 'Más es mejor'], ['indirecta', 'Menos es mejor']].map(([valor, texto]) => (
+                          <button key={valor} type="button" disabled={!editable}
+                            className={`boton ${(o.sentido || 'directa') === valor ? '' : 'secundario'}`}
+                            aria-pressed={(o.sentido || 'directa') === valor}
+                            onClick={() => cambiarObjetivo(i, { sentido: valor }, true)}>{texto}</button>
+                        ))}
+                      </div>
                     </div>
                     <div>
-                      <label className="etiqueta">Cumpl. mínimo</label>
-                      <input type="number" step="0.01" disabled={!editable} value={o.cumplimiento_minimo ?? ''}
-                        onChange={(e) => mutar('objetivos', (arr) => arr.map((x, j) => j === i
-                          ? { ...x, cumplimiento_minimo: e.target.value === '' ? null : Number(e.target.value) } : x))} />
+                      <label className="etiqueta" htmlFor={`meta-${i}`}>Meta</label>
+                      <input id={`meta-${i}`} type="number" step="0.01" disabled={!editable} value={o.cumplimiento_meta ?? ''}
+                        onChange={(e) => cambiarObjetivo(i, { cumplimiento_meta: numeroDe(e) }, true)} />
+                      {/* Sugerencia de meta por IA (preparado, no implementado; plan
+                          2026-10-30-objetivos-simples, sección 7): iría aquí, junto a
+                          la meta, como propuesta que el evaluador acepta o no. */}
                     </div>
                     <div>
-                      <label className="etiqueta">Cumpl. meta</label>
-                      <input type="number" step="0.01" disabled={!editable} value={o.cumplimiento_meta ?? ''}
-                        onChange={(e) => mutar('objetivos', (arr) => arr.map((x, j) => j === i
-                          ? { ...x, cumplimiento_meta: e.target.value === '' ? null : Number(e.target.value) } : x))} />
+                      <label className="etiqueta" htmlFor={`peso-${i}`}>Peso del objetivo (%)</label>
+                      <input id={`peso-${i}`} type="number" step="0.01" min="0.01" max="100" disabled={!editable} value={o.peso_objetivo ?? ''}
+                        onChange={(e) => cambiarObjetivo(i, { peso_objetivo: e.target.value === '' ? 0 : Number(e.target.value) })} />
                     </div>
                     <div>
-                      <label className="etiqueta">Supera expectativas</label>
-                      <input type="number" step="0.01" disabled={!editable} value={o.cumplimiento_supera ?? ''}
-                        onChange={(e) => mutar('objetivos', (arr) => arr.map((x, j) => j === i
-                          ? { ...x, cumplimiento_supera: e.target.value === '' ? null : Number(e.target.value) } : x))} />
-                    </div>
-                    <div>
-                      <label className="etiqueta">Unidad</label>
-                      <input maxLength={40} disabled={!editable} value={o.unidad || ''}
-                        onChange={(e) => mutar('objetivos', (arr) =>
-                          arr.map((x, j) => j === i ? { ...x, unidad: e.target.value } : x))} />
-                    </div>
-                    <div>
-                      <label className="etiqueta">Sentido</label>
-                      <select disabled={!editable} value={o.sentido || 'directa'}
-                        aria-label={`Sentido del objetivo ${i + 1}`}
-                        onChange={(e) => mutar('objetivos', (arr) =>
-                          arr.map((x, j) => j === i ? { ...x, sentido: e.target.value } : x))}>
-                        <option value="directa">Directa</option>
-                        <option value="indirecta">Indirecta</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="etiqueta">Peso del objetivo (%)</label>
-                      <input type="number" step="0.01" min="0.01" max="100" disabled={!editable} value={o.peso_objetivo ?? ''}
-                        onChange={(e) => mutar('objetivos', (arr) => arr.map((x, j) => j === i
-                          ? { ...x, peso_objetivo: e.target.value === '' ? 0 : Number(e.target.value) } : x))} />
-                    </div>
-                    <div>
-                      <label className="etiqueta">Resultado alcanzado</label>
-                      <input type="number" step="0.01" disabled={!editable} value={o.resultado_alcanzado ?? ''}
-                        onChange={(e) => mutar('objetivos', (arr) => arr.map((x, j) => j === i
-                          ? { ...x, resultado_alcanzado: e.target.value === '' ? null : Number(e.target.value) } : x))} />
+                      <label className="etiqueta" htmlFor={`resultado-${i}`}>Resultado alcanzado</label>
+                      <input id={`resultado-${i}`} type="number" step="0.01" disabled={!editable} value={o.resultado_alcanzado ?? ''}
+                        onChange={(e) => cambiarObjetivo(i, { resultado_alcanzado: numeroDe(e) })} />
                     </div>
                   </div>
+                  {avisoManual && <div className="aviso error" role="alert" style={{ marginTop: 8 }}>{avisoManual}</div>}
+
+                  {/* Más detalles: palanca, unidad y los umbrales (calculados o a mano).
+                      Se abre solo si el evaluador tiene que definirlos. */}
+                  <details open={avisoManual ? true : undefined} style={{ marginTop: 8 }}>
+                    <summary>Más detalles</summary>
+                    <div className="fila-form" style={{ marginTop: 8 }}>
+                      <div style={{ gridColumn: 'span 2' }}>
+                        <label className="etiqueta" htmlFor={`palanca-${i}`}>Palanca (opcional)</label>
+                        <input id={`palanca-${i}`} maxLength={200} disabled={!editable} value={o.palanca || ''}
+                          onChange={(e) => cambiarObjetivo(i, { palanca: e.target.value })} />
+                      </div>
+                      <div>
+                        <label className="etiqueta" htmlFor={`unidad-${i}`}>Unidad (opcional)</label>
+                        <input id={`unidad-${i}`} maxLength={40} disabled={!editable} value={o.unidad || ''}
+                          onChange={(e) => cambiarObjetivo(i, { unidad: e.target.value })} />
+                      </div>
+                    </div>
+                    {modo === 'auto' ? (
+                      <p style={{ margin: '8px 0' }}>
+                        Mínimo: <strong>{o.cumplimiento_minimo ?? '—'}</strong> · Supera: <strong>{o.cumplimiento_supera ?? '—'}</strong>
+                        {' '}<span style={{ color: 'var(--gris)', fontSize: 12.5 }}>
+                          (calculados a partir de la meta: {(o.sentido || 'directa') === 'indirecta'
+                            ? `meta ÷ ${pcts.pctMinimo}% y meta ÷ ${pcts.pctSupera}%`
+                            : `${pcts.pctMinimo}% y ${pcts.pctSupera}% de la meta`})</span>
+                        {editable && <>{' '}<button type="button" className="boton secundario" style={{ padding: '4px 10px', fontSize: 12 }}
+                          onClick={() => cambiarObjetivo(i, { umbrales_modo: 'manual' })}>Ajustar manualmente</button></>}
+                      </p>
+                    ) : (
+                      <div className="fila-form" style={{ marginTop: 8 }}>
+                        <div>
+                          <label className="etiqueta" htmlFor={`minimo-${i}`}>Cumpl. mínimo</label>
+                          <input id={`minimo-${i}`} type="number" step="0.01" disabled={!editable} value={o.cumplimiento_minimo ?? ''}
+                            onChange={(e) => cambiarObjetivo(i, { cumplimiento_minimo: numeroDe(e) })} />
+                        </div>
+                        <div>
+                          <label className="etiqueta" htmlFor={`supera-${i}`}>Supera expectativas</label>
+                          <input id={`supera-${i}`} type="number" step="0.01" disabled={!editable} value={o.cumplimiento_supera ?? ''}
+                            onChange={(e) => cambiarObjetivo(i, { cumplimiento_supera: numeroDe(e) })} />
+                        </div>
+                        {editable && (
+                          <div style={{ alignSelf: 'end' }}>
+                            <button type="button" className="boton secundario" style={{ padding: '4px 10px', fontSize: 12 }}
+                              onClick={() => cambiarObjetivo(i, { umbrales_modo: 'auto' }, true)}>Volver al cálculo automático</button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </details>
                 </div>
-              ))}
+                );
+              })}
               {editable && !nuevoObjetivo && (
                 <button type="button" className="boton secundario" style={{ marginTop: 10 }} onClick={abrirAltaObjetivo}>
                   Agregar objetivo

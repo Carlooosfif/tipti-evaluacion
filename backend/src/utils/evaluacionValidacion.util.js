@@ -40,7 +40,20 @@ function objetivo(o, almacenado = false, indice = 1) {
   for (const [nombre, maximo, obligatorio] of [['objetivo',200,true],['palanca',200,false],['unidad',40,false],['comentario',2000,false]]) n[nombre] = campo(nombre, () => texto(o[nombre], maximo, obligatorio));
   n.sentido = o.sentido ?? 'directa';
   campo('sentido', () => { if (!['directa','indirecta'].includes(n.sentido)) throw new Error('Sentido inválido'); });
-  for (const nombre of ['cumplimiento_minimo','cumplimiento_meta','cumplimiento_supera','resultado_alcanzado']) n[nombre] = campo(nombre, () => numero(o[nombre], { almacenado }));
+  // Umbrales automáticos (desde la meta) o manuales (2026-10-30). Sin modo, manual:
+  // un cliente que no lo conoce conserva los umbrales que envía.
+  n.umbrales_modo = o.umbrales_modo ?? 'manual';
+  campo('umbrales_modo', () => { if (!['auto','manual'].includes(n.umbrales_modo)) throw new Error('Modo de umbrales inválido'); });
+  // ENTRADA en automático (no las filas ya guardadas): el mínimo y el supera los
+  // calcula el servidor desde la meta con los porcentajes de la evaluación, así
+  // que lo que mande el cliente ni se valida ni cuenta (OS-02). Las filas
+  // guardadas (almacenado) conservan sus umbrales calculados: sin ellos no
+  // habría puntaje ni se podría marcar lista (OS-01, revisión 2026-10-31).
+  const ignorarUmbrales = n.umbrales_modo === 'auto' && !almacenado;
+  for (const nombre of ['cumplimiento_minimo','cumplimiento_meta','cumplimiento_supera','resultado_alcanzado']) {
+    n[nombre] = ignorarUmbrales && (nombre === 'cumplimiento_minimo' || nombre === 'cumplimiento_supera')
+      ? null : campo(nombre, () => numero(o[nombre], { almacenado }));
+  }
   n.peso_objetivo = campo('peso_objetivo', () => {
     const peso = numero(o.peso_objetivo, { almacenado, min: 0, max: 100 });
     if (!(peso > 0)) throw new Error('El peso debe ser mayor que cero');
