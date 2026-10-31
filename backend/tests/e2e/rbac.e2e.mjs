@@ -103,6 +103,9 @@ const CUERPO_VACIO_INOCUO = new Set([
   'POST /api/identidad/:cedula/desvincular-google',   // 400: falta el motivo
 
   'PATCH /api/asignaciones/:cedula', 'PATCH /api/asignaciones/:cedula/formato',
+  // Interfaz simple (2026-10-30): 400 por contrato antes de abrir la transacción
+  // (faltan formato_codigo/correo_evaluador; la marca no es booleana y falta el motivo).
+  'PATCH /api/asignaciones/:cedula/datos', 'PATCH /api/asignaciones/:cedula/no-sujeto-evaluacion',
   'PUT /api/formatos/:codigo', 'PATCH /api/formatos/:codigo/estado',
   'PUT /api/formatos/:codigo/ponderaciones', 'PUT /api/formatos/:codigo/competencias',
   'PATCH /api/evaluaciones/:id',

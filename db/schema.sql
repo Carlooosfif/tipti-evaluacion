@@ -331,6 +331,9 @@ CREATE TABLE colaboradores (
     ciudad           VARCHAR(60),
     jefe_reporte     VARCHAR(160),
     correo_evaluador VARCHAR(160),
+    -- Excepción administrativa explícita: puede evaluar a otros sin recibir
+    -- evaluaciones nuevas. Cambio exclusivo del admin, con bitácora.
+    no_sujeto_evaluacion BOOLEAN NOT NULL DEFAULT FALSE,
     -- FK real a formatos(codigo), NULLABLE a propósito: NULL = "todavía sin
     -- formato", un estado LEGÍTIMO y transitorio (colaborador recién
     -- sincronizado desde la fuente corporativa, o cuenta de sistema que no se

@@ -102,6 +102,7 @@ async function cargarGestionable(politica, cedula) {
 }
 
 function rechazarAsignacionesSiNoAplican(politica, datos) {
+  if (Object.hasOwn(datos, 'no_sujeto_evaluacion')) throw new AppError(400, 'La marca se cambia únicamente desde Asignaciones, con motivo');
   if (politica.admiteAsignaciones) return;
   if (datos.formato_codigo || datos.correo_evaluador) {
     throw new AppError(400,

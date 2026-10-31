@@ -249,6 +249,13 @@ y contradecía al enrutador, y la anterior a esta incluía al superadmin.
   de Asignaciones. Quien no cumpla queda excluido de la generación de período
   con aviso explícito, separado por motivo (sin formato / formato desactivado
   / sin evaluador / evaluador no válido) — nunca con un fallo silencioso.
+  **Excepción explícita (2026-10-30): `colaboradores.no_sujeto_evaluacion`.**
+  Una persona marcada (p. ej. la cima de la organización) no recibe
+  evaluaciones nuevas aunque tenga formato y evaluador válidos, y no cuenta
+  como pendiente: es una exclusión deliberada, no una carencia por corregir.
+  Tiene **precedencia** sobre las carencias (primer motivo de
+  `MOTIVOS_NO_EVALUABLE`, «No sujeto a evaluación») y puede seguir evaluando a
+  otros. Ver el párrafo de cuentas de sistema para quién la cambia y cómo.
 - **Un cambio de correo de una cuenta arrastra a sus evaluados** (2026-10-29):
   `asignaciones.service::seguirCambioDeCorreo`, en la misma transacción y
   después de escribir el correo, por `aplicarEvaluador`. Lo llaman la gestión
@@ -283,7 +290,22 @@ y contradecía al enrutador, y la anterior a esta incluía al superadmin.
   identifica al evaluador por correo, y el frontend).
 - Las **cuentas de sistema** (administrador, superadministrador) no son sujetos
   de evaluación: no llevan formato y no cuentan en esos avisos. El criterio
-  está centralizado en `colaboradores.repo.js::SUJETO_EVALUACION`.
+  está centralizado en `colaboradores.repo.js::SUJETO_EVALUACION`, que además
+  excluye a quien tiene `no_sujeto_evaluacion` (el INSERT y el aviso de
+  `activar()` lo usan; Asignaciones lista a las personas marcadas, con su
+  estado, a través de `COLABORADOR_ASIGNABLE`). La marca la cambia **solo el
+  administrador** (permiso `asignaciones.excluir`, sin superadmin), únicamente
+  por `PATCH /asignaciones/:cedula/no-sujeto-evaluacion`: booleano estricto,
+  **motivo** de 10 a 1000 caracteres y **bitácora**
+  (`cambiar_no_sujeto_evaluacion`, antes/después y motivo) en la misma
+  transacción; un envío sin cambio no audita. **409 si la persona tiene
+  evaluación en el período activo** (no se borra ni se oculta nada; los
+  históricos se conservan). Desmarcar no genera evaluaciones por sí solo.
+  Usuarios, CSV, sincronización y asignaciones convencionales no pueden
+  escribirla (400 o fila rechazada) y la conservan al cambiar otros campos.
+  Marcado y activación se serializan con `colaboradores.repo.js::
+  bloquearSujetos` (consultivo, primer bloqueo de la transacción). Las cuentas
+  de sistema no se marcan: ya están fuera.
 - **Un campo vacío en la fuente corporativa no borra el valor local.** Ausencia
   de información no es una orden de borrado: la sincronización (RF-03) conserva
   lo que ya había. Un valor presente sí manda, la fuente es la verdad hacia

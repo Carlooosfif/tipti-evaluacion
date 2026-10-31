@@ -30,6 +30,7 @@ Separación de funciones y mínimo privilegio: ningún rol hereda de otro.
 | `usuarios.gestionar` | Crear, editar y desactivar cuentas de evaluador y de lectura | — | ✅ | — | — |
 | `colaboradores.ver` | Consultar la base maestra de colaboradores | — | ✅ | — | — |
 | `colaboradores.cargar` | Cargar la base de colaboradores desde un CSV (vista previa y confirmación) | — | ✅ | — | — |
+| `asignaciones.excluir` | Marcar personas no sujetas a evaluación con bitácora | — | ✅ | — | — |
 | `asignaciones.gestionar` | Asignar formato y evaluador a cada colaborador | — | ✅ | — | — |
 | `periodos.gestionar` | Crear, activar, cerrar y reabrir períodos; enviar recordatorios | — | ✅ | — | — |
 | `periodos.ver` | Consultar los períodos | — | ✅ | ✅ | — |
@@ -86,6 +87,8 @@ alguien puede editar una evaluación que no tiene asignada).
 | GET | `/api/asignaciones/sin-evaluador` | `asignaciones.gestionar` | — | ✅ | — | — |
 | GET | `/api/asignaciones/sin-formato` | `asignaciones.gestionar` | — | ✅ | — | — |
 | GET | `/api/asignaciones/formato-inactivo` | `asignaciones.gestionar` | — | ✅ | — | — |
+| PATCH | `/api/asignaciones/:cedula/datos` | `asignaciones.gestionar` | — | ✅ | — | — |
+| PATCH | `/api/asignaciones/:cedula/no-sujeto-evaluacion` | `asignaciones.excluir` | — | ✅ | — | — |
 | PATCH | `/api/asignaciones/:cedula` | `asignaciones.gestionar` | — | ✅ | — | — |
 | PATCH | `/api/asignaciones/:cedula/formato` | `asignaciones.gestionar` | — | ✅ | — | — |
 | POST | `/api/asignaciones/masiva` | `asignaciones.gestionar` | — | ✅ | — | — |

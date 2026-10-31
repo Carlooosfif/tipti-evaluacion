@@ -46,12 +46,17 @@ const ADMIN = { cedula: 'MADMIN0001', nombre_completo: 'Administración de Talen
 const SUPERADMIN = { cedula: 'M000000000', nombre_completo: 'Carlos Ochoa (Sistemas)',
   correo: `carlos.ochoa@${DOMINIO}`, cargo: 'Sistemas', area: null, rol: 'superadministrador' };
 
+const GERENTE = { cedula: '0912345618', nombre_completo: 'Gerente General',
+  correo: `gerente@${DOMINIO}`, cargo: 'Gerente General', area: 'Dirección General', nivel: 'Gerencia',
+  region: 'Costa', ciudad: 'Guayaquil', fecha_ingreso: '2020-01-01', formato_codigo: null,
+  correo_evaluador: null, jefe_reporte: null, rol: 'evaluador', no_sujeto_evaluacion: true };
+
 // El evaluador también es sujeto de evaluación (D3): formato ED-5A6 y lo
-// evalúa el administrador. Sin historia: entra en el próximo período.
+// evalúa el Gerente General. Sin historia: entra en el próximo período.
 const EVALUADOR = { cedula: '0912345600', nombre_completo: 'Daniela Paredes Salazar',
   correo: `evaluador@${DOMINIO}`, cargo: 'Manager de Área', area: 'Operaciones', nivel: 'Manager',
   region: 'Costa', ciudad: 'Guayaquil', fecha_ingreso: '2021-02-01', formato_codigo: 'ED-5A6',
-  rol: 'evaluador', evaluador: ADMIN };
+  rol: 'evaluador', evaluador: GERENTE };
 
 // Los 7 empleados. Niveles con cohortes de 3 (Operativo) y 2 (Supervisor):
 // el PDI y el Z-score comparan con la cohorte del MISMO nivel, y con niveles
@@ -208,12 +213,13 @@ function construirDemo() {
     { cedula: EVALUADOR.cedula, nombre_completo: EVALUADOR.nombre_completo, correo: EVALUADOR.correo,
       cargo: EVALUADOR.cargo, area: EVALUADOR.area, nivel: EVALUADOR.nivel, region: EVALUADOR.region,
       ciudad: EVALUADOR.ciudad, fecha_ingreso: EVALUADOR.fecha_ingreso, formato_codigo: EVALUADOR.formato_codigo,
-      correo_evaluador: ADMIN.correo, jefe_reporte: ADMIN.nombre_completo, rol: 'evaluador' },
+      correo_evaluador: GERENTE.correo, jefe_reporte: GERENTE.nombre_completo, rol: 'evaluador' },
     ...EMPLEADOS.map((e) => ({
       cedula: e.cedula, nombre_completo: e.nombre, correo: `empleado${e.n}@${DOMINIO}`, cargo: e.cargo,
       area: e.area, nivel: e.nivel, region: e.region, ciudad: e.ciudad, fecha_ingreso: e.ingreso,
       formato_codigo: e.formato, correo_evaluador: EVALUADOR.correo, jefe_reporte: EVALUADOR.nombre_completo,
       rol: null })),
+    { ...GERENTE },
   ];
 
   const periodos = PERIODOS.map(([anio, numero], idx) => {

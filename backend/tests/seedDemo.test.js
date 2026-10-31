@@ -57,8 +57,8 @@ describe('contenido pedido', () => {
   test('el evaluador y los 7 empleados, con formatos repartidos y cédulas ecuatorianas válidas', () => {
     const correos = demo.colaboradores.map((c) => c.correo);
     expect(correos).toEqual(['evaluador@tipti-evaluacion.com',
-      ...[1, 2, 3, 4, 5, 6, 7].map((n) => `empleado${n}@tipti-evaluacion.com`)]);
-    expect(new Set(demo.colaboradores.map((c) => c.formato_codigo))).toEqual(new Set(['ED-1A2', 'ED-3A4', 'ED-5A6', 'ED-7A8']));
+      ...[1, 2, 3, 4, 5, 6, 7].map((n) => `empleado${n}@tipti-evaluacion.com`), 'gerente@tipti-evaluacion.com']);
+    expect(new Set(demo.colaboradores.map((c) => c.formato_codigo))).toEqual(new Set(['ED-1A2', 'ED-3A4', 'ED-5A6', 'ED-7A8', null]));
     for (const c of demo.colaboradores) {
       expect(c.cedula).toMatch(/^\d{10}$/);
       expect(verificadorEcuatorianoValido(c.cedula)).toBe(true);
@@ -69,10 +69,14 @@ describe('contenido pedido', () => {
     expect(demo.colaboradores.filter((c) => fuente.has(c.cedula))).toEqual([]);
   });
 
-  test('D3: el evaluador tiene formato y lo evalúa el administrador; los empleados, el evaluador', () => {
-    const [evaluador, ...empleados] = demo.colaboradores;
+  test('el Gerente General no es sujeto y evalúa al evaluador; los empleados conservan su evaluador', () => {
+    const [evaluador, ...resto] = demo.colaboradores;
+    const gerente = resto.at(-1);
+    const empleados = resto.slice(0, -1);
+    expect(gerente).toMatchObject({ correo: 'gerente@tipti-evaluacion.com', rol: 'evaluador', no_sujeto_evaluacion: true,
+      formato_codigo: null, correo_evaluador: null });
     expect(evaluador).toMatchObject({ rol: 'evaluador', formato_codigo: 'ED-5A6',
-      correo_evaluador: 'admin@tipti-evaluacion.com' });
+      correo_evaluador: gerente.correo });
     expect(empleados.every((e) => e.rol === null && e.correo_evaluador === evaluador.correo)).toBe(true);
   });
 
@@ -193,22 +197,22 @@ describe('demo-colaboradores.csv con la carga real', () => {
   };
   const archivo = () => fs.readFileSync(RUTA_CSV);
 
-  test('sobre la base ya sembrada: 8 filas «sin cambios»', async () => {
+  test('sobre la base ya sembrada: 9 filas «sin cambios»', async () => {
     contexto({ colaboradores: [...cuentas, ...sembrados] });
     const r = await carga.vistaPrevia(archivo(), 'demo-colaboradores.csv');
-    expect(r.resumen).toMatchObject({ total: 8, sin_cambios: 8, nuevos: 0, modificados: 0, rechazados: 0 });
+    expect(r.resumen).toMatchObject({ total: 9, sin_cambios: 9, nuevos: 0, modificados: 0, rechazados: 0 });
   });
 
-  test('sobre una base sin ellos (con formatos y dominio): 8 altas, el evaluador vale aunque llegue en el mismo archivo', async () => {
+  test('sobre una base sin ellos: 9 altas, los evaluadores valen aunque lleguen en el mismo archivo', async () => {
     contexto({ colaboradores: cuentas });
     const r = await carga.vistaPrevia(archivo(), 'demo-colaboradores.csv');
-    expect(r.resumen).toMatchObject({ total: 8, nuevos: 8, rechazados: 0 });
+    expect(r.resumen).toMatchObject({ total: 9, nuevos: 9, rechazados: 0 });
   });
 
   test('sobre una base sin los formatos: cada fila rechazada con su motivo, nunca un error', async () => {
     contexto({ colaboradores: cuentas, formatos: [] });
     const r = await carga.vistaPrevia(archivo(), 'demo-colaboradores.csv');
     expect(r.resumen.rechazados).toBe(8);
-    expect(r.filas.every((f) => f.motivos.some((m) => /no existe ese formato|evaluador/.test(m.motivo)))).toBe(true);
+    expect(r.filas.filter(f => f.motivos.length).every((f) => f.motivos.some((m) => /no existe ese formato|evaluador/.test(m.motivo)))).toBe(true);
   });
 });

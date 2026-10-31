@@ -64,6 +64,16 @@ describe('mecanismo: denegado por defecto', () => {
     }
   });
 
+  // Revisión 2026-10-30 (IS-R04): la e2e de RBAC aborta si un endpoint de
+  // escritura no tiene estrategia, pero solo corre con Docker; dos rutas nuevas
+  // llegaron sin clasificar con `npm test` en verde. Este espejo lo adelanta.
+  test('todo endpoint de escritura está clasificado en la e2e de RBAC', () => {
+    const e2e = require('fs').readFileSync(require('path').join(__dirname, 'e2e/rbac.e2e.mjs'), 'utf8');
+    const sinClasificar = rutas.filter((r) => r.permiso && r.metodo !== 'GET')
+      .map(etiqueta).filter((k) => !e2e.includes(`'${k}'`));
+    expect(sinClasificar).toEqual([]);
+  });
+
   test('puede() sin usuario es siempre false', () => {
     expect(puede(null, 'sesion.ver')).toBe(false);
     expect(puede(undefined, 'evaluaciones.ver')).toBe(false);

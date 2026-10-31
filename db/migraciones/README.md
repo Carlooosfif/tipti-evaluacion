@@ -30,6 +30,13 @@ Después, reiniciar el backend si el código nuevo depende del cambio:
 
 ## Registro
 
+`2026-10-30-no-sujeto-evaluacion.sql` añade la marca administrativa
+`colaboradores.no_sujeto_evaluacion` (`NOT NULL DEFAULT FALSE`), de forma
+transaccional e idempotente. Conserva todos los datos y no marca personas ni
+reasigna evaluadores existentes. Aplicar antes de desplegar el backend nuevo.
+No requiere borrar el volumen. La demo añade al gerente desde su seed; esta
+migración no instala datos de demo en bases existentes.
+
 | Archivo | Qué hace |
 |---|---|
 | `2026-10-27-sesion-generacion.sql` | Generación de sesión por cuenta y trigger que la incrementa (revocación de JWT, H1/H2 de la revisión 2026-10-21), con nombres calificados y `search_path` fijo (S1 de la revisión 2026-10-28). Invalida todas las sesiones abiertas una vez. |

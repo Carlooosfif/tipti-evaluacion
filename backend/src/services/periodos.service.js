@@ -24,7 +24,7 @@ const { AppError } = require('../middleware/error');
 const configRepo = require('../repositories/config.repo');
 const empresaRepo = require('../repositories/empresa.repo');
 const outboxRepo = require('../repositories/outbox.repo');
-const { SUJETO_EVALUACION, condicionEvaluadorValido } = require('../repositories/colaboradores.repo');
+const { SUJETO_EVALUACION, bloquearSujetos, condicionEvaluadorValido } = require('../repositories/colaboradores.repo');
 const { ROLES_QUE_PUEDEN_EVALUAR } = require('./asignaciones.service');
 const { periodosPorAnio, etiquetaPeriodo, configDesdeSecciones, fechaInicioPeriodo,
         fechaFinPeriodo, ventanaActivacion, fechaLegible } = require('../utils/periodo.util');
@@ -131,6 +131,8 @@ module.exports = {
   // Activar período => generación masiva RF-01
   activar: async (id, usuario) => {
     return db.tx(async (client) => {
+      await client.query("SET LOCAL lock_timeout = '5s'");
+      await bloquearSujetos(client);
       const { rows: pRows } = await client.query(
         `SELECT * FROM config_periodo WHERE id = $1 FOR UPDATE`, [id]);
       const periodo = pRows[0];
@@ -189,7 +191,7 @@ module.exports = {
              -- evaluación y aparece en el aviso como 'evaluador_no_valido':
              -- la misma condición, negada, en la consulta de abajo.
              JOIN colaboradores ev ON ${condicionEvaluadorValido('ev', 'c', '$7')}
-            WHERE c.activo_app AND c.formato_codigo = $6
+            WHERE ${SUJETO_EVALUACION} AND c.formato_codigo = $6
               AND c.correo_evaluador IS NOT NULL
            ON CONFLICT (anio, numero_periodo, cedula) DO NOTHING
            RETURNING id`,

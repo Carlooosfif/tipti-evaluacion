@@ -68,6 +68,7 @@ function adaptarFuente(f) {
     'fecha_ingreso', 'correo_evaluador', 'rol']) {
     if (campo in f) crudo[campo] = f[campo];
   }
+  if ('no_sujeto_evaluacion' in f) crudo.no_sujeto_evaluacion = f.no_sujeto_evaluacion;
   if ('formato_codigo' in f) crudo.formato = f.formato_codigo;
   if (typeof f.activo_app === 'boolean') crudo.activo = f.activo_app;
   return crudo;
