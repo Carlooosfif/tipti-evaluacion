@@ -1,0 +1,141 @@
+// =====================================================================
+// TAREA 2 - Pipeline de entrega continua con estrategias de optimización
+// Procesos de Software - UDLA
+//
+// Estrategia de branching: GitFlow, aislado en el espacio de ramas cicd/*
+// para no afectar la rama main del proyecto:
+//   cicd/feature/*  -> integración rápida: instalación, calidad y pruebas
+//   cicd/develop    -> además, cobertura de pruebas y reportes
+//   cicd/main       -> además, empaquetado del artefacto de entrega
+//
+// Optimizaciones aplicadas:
+//   1. Ejecución paralela   -> bloques parallel en instalación, calidad y pruebas
+//   2. Caché                -> npm (npm_config_cache) y venv de Python por hash
+//   3. Ejecución selectiva  -> when { branch ... } por rama y por etapa
+//   4. Modular/reutilizable -> librería compartida ci/jenkins-lib (instalarNode,
+//                              entornoPython, notificar)
+// =====================================================================
+@Library('tipti-ci-lib') _
+
+pipeline {
+  agent any
+
+  tools { nodejs 'node22' }
+
+  environment {
+    // CACHÉ: carpeta persistente en el servidor, sobrevive entre ejecuciones
+    npm_config_cache = "${env.JENKINS_HOME}/.cache/npm"
+    PIP_CACHE_DIR    = "${env.JENKINS_HOME}/.cache/pip"
+    GITHUB_REPO      = 'Carlooosfif/tipti-evaluacion'
+  }
+
+  options {
+    timestamps()
+    timeout(time: 30, unit: 'MINUTES')
+    disableConcurrentBuilds()
+    buildDiscarder(logRotator(numToKeepStr: '20'))
+  }
+
+  stages {
+
+    stage('Inicio') {
+      steps {
+        echo "Rama: ${env.BRANCH_NAME} | Commit: ${env.GIT_COMMIT}"
+        notificar('pending', 'Pipeline en ejecucion')
+      }
+    }
+
+    // PARALELO + CACHÉ: los cuatro componentes se instalan a la vez
+    stage('Instalación') {
+      parallel {
+        stage('Backend')       { steps { instalarNode('backend') } }
+        stage('Frontend')      { steps { instalarNode('frontend') } }
+        stage('Herramientas CI') { steps { instalarNode('ci') } }
+        stage('Analytics')     { steps { script { env.PY_VENV = entornoPython('analytics') } } }
+      }
+    }
+
+    // PARALELO: análisis estático de JS y de Python
+    stage('Calidad de código') {
+      parallel {
+        stage('ESLint (backend + frontend)') {
+          steps {
+            sh 'ci/node_modules/.bin/eslint -c ci/eslint.config.mjs backend frontend/src'
+          }
+        }
+        stage('flake8 (analytics)') {
+          steps {
+            dir('analytics') {
+              // Bloqueante: errores de sintaxis y nombres no definidos
+              sh '"$PY_VENV/bin/flake8" app tests --select=E9,F63,F7,F82 --show-source --statistics'
+              // Informativo: estilo completo (no detiene el pipeline)
+              sh '"$PY_VENV/bin/flake8" app tests --max-line-length=120 --exit-zero --count --statistics'
+            }
+          }
+        }
+      }
+    }
+
+    // PARALELO: pruebas y compilación de los tres componentes
+    stage('Build y pruebas') {
+      parallel {
+        stage('Jest backend') {
+          steps {
+            dir('backend') {
+              script {
+                // SELECTIVA: la cobertura (más lenta) solo en cicd/develop y cicd/main
+                if (env.BRANCH_NAME in ['cicd/develop', 'cicd/main']) {
+                  sh 'npx jest --ci --coverage'
+                } else {
+                  sh 'npx jest --ci'
+                }
+              }
+            }
+          }
+        }
+        stage('Build frontend') {
+          steps { dir('frontend') { sh 'npm run build' } }
+        }
+        stage('pytest analytics') {
+          steps {
+            dir('analytics') {
+              script {
+                if (env.BRANCH_NAME in ['cicd/develop', 'cicd/main']) {
+                  sh '"$PY_VENV/bin/python" -m pytest tests/ -q --cov=app --cov-report=term'
+                } else {
+                  sh '"$PY_VENV/bin/python" -m pytest tests/ -q'
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // SELECTIVA por rama: el reporte de cobertura solo existe en cicd/develop y cicd/main
+    stage('Reporte de cobertura') {
+      when { anyOf { branch 'cicd/develop'; branch 'cicd/main' } }
+      steps {
+        archiveArtifacts artifacts: 'backend/coverage/**', allowEmptyArchive: true
+      }
+    }
+
+    // SELECTIVA por rama: solo cicd/main genera el artefacto de entrega
+    stage('Empaquetado (entrega)') {
+      when { branch 'cicd/main' }
+      steps {
+        sh 'tar -czf frontend-dist.tar.gz -C frontend dist'
+        archiveArtifacts artifacts: 'frontend-dist.tar.gz', fingerprint: true
+      }
+    }
+  }
+
+  post {
+    always {
+      echo "Resultado: ${currentBuild.currentResult} | Duración: ${currentBuild.durationString}"
+    }
+    success { notificar('success', 'Pipeline exitoso') }
+    failure { notificar('failure', 'Pipeline fallido') }
+    aborted { notificar('error', 'Pipeline abortado') }
+  }
+}
