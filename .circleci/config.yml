@@ -1,0 +1,238 @@
+# =====================================================================
+# TAREA 3 - Migración del pipeline de Jenkins (Tarea 2) a CircleCI
+# Procesos de Software - UDLA
+#
+# Misma estrategia GitFlow aislada en ramas cicd/*:
+#   cicd/feature/*  -> calidad, build y pruebas
+#   cicd/develop    -> además, reporte de cobertura
+#   cicd/main       -> además, empaquetado del artefacto de entrega
+#
+# Equivalencias con Jenkins:
+#   parallel { }                 -> jobs independientes + parallelism: 2
+#   npm_config_cache / venv      -> restore_cache / save_cache por checksum
+#   when { branch }              -> filters: branches en el workflow
+#   librería compartida (vars/)  -> executors + commands reutilizables
+#   post success/failure         -> pasos con when: on_success / on_fail
+# =====================================================================
+version: 2.1
+
+# ---------------------------------------------------------------------
+# MODULARIDAD: entornos de ejecución reutilizables
+# ---------------------------------------------------------------------
+executors:
+  node:
+    docker:
+      - image: cimg/node:22.12
+  python:
+    docker:
+      - image: cimg/python:3.12
+
+# ---------------------------------------------------------------------
+# MODULARIDAD: pasos reutilizables (equivalen a ci/jenkins-lib/vars)
+# ---------------------------------------------------------------------
+commands:
+  instalar-node:
+    description: Instala dependencias Node usando la caché de npm (por checksum del lockfile)
+    parameters:
+      carpeta:
+        type: string
+    steps:
+      - restore_cache:
+          name: Restaurar caché npm (<< parameters.carpeta >>)
+          keys:
+            - npm-v1-<< parameters.carpeta >>-{{ checksum "<< parameters.carpeta >>/package-lock.json" }}
+            - npm-v1-<< parameters.carpeta >>-
+      - run:
+          name: npm ci (<< parameters.carpeta >>)
+          command: cd << parameters.carpeta >> && npm ci --prefer-offline --no-audit --no-fund
+      - save_cache:
+          name: Guardar caché npm (<< parameters.carpeta >>)
+          key: npm-v1-<< parameters.carpeta >>-{{ checksum "<< parameters.carpeta >>/package-lock.json" }}
+          paths:
+            - ~/.npm
+
+  preparar-python:
+    description: Entorno virtual de analytics cacheado por el checksum de requirements.txt
+    steps:
+      - restore_cache:
+          name: Restaurar caché del venv
+          keys:
+            - venv-v1-{{ checksum "analytics/requirements.txt" }}
+      - run:
+          name: Entorno virtual de analytics
+          command: |
+            if [ -x venv/bin/python ]; then
+              echo "CACHE HIT: venv reutilizado"
+            else
+              echo "CACHE MISS: creando venv"
+              python -m venv venv
+              venv/bin/pip install -q -r analytics/requirements.txt pytest pytest-cov flake8
+            fi
+      - save_cache:
+          name: Guardar caché del venv
+          key: venv-v1-{{ checksum "analytics/requirements.txt" }}
+          paths:
+            - venv
+
+  notificar:
+    description: Envía el estado a Telegram (TG_TOKEN y TG_CHAT en Project Settings)
+    parameters:
+      cuando:
+        type: enum
+        enum: [on_success, on_fail, always]
+      texto:
+        type: string
+    steps:
+      - run:
+          name: Notificar a Telegram (<< parameters.cuando >>)
+          when: << parameters.cuando >>
+          command: |
+            MSG="<< parameters.texto >>
+            Rama: ${CIRCLE_BRANCH}
+            Job: ${CIRCLE_JOB} #${CIRCLE_BUILD_NUM}
+            ${CIRCLE_BUILD_URL}"
+            curl -s -o /dev/null -w "Telegram HTTP %{http_code}\n" -X POST \
+              "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${TG_CHAT}" --data-urlencode "text=${MSG}"
+
+# ---------------------------------------------------------------------
+# JOBS
+# ---------------------------------------------------------------------
+jobs:
+  lint-js:
+    executor: node
+    steps:
+      - checkout
+      - instalar-node: { carpeta: ci }
+      - run:
+          name: ESLint (backend + frontend)
+          command: ci/node_modules/.bin/eslint -c ci/eslint.config.mjs backend frontend/src
+      - notificar: { cuando: on_fail, texto: "❌ CircleCI FALLÓ: ESLint" }
+
+  lint-python:
+    executor: python
+    steps:
+      - checkout
+      - preparar-python
+      - run:
+          name: flake8 estricto (bloqueante)
+          command: venv/bin/flake8 analytics/app analytics/tests --select=E9,F63,F7,F82 --show-source --statistics
+      - run:
+          name: flake8 estilo (informativo)
+          command: venv/bin/flake8 analytics/app analytics/tests --max-line-length=120 --exit-zero --count --statistics
+      - notificar: { cuando: on_fail, texto: "❌ CircleCI FALLÓ: flake8" }
+
+  test-backend:
+    executor: node
+    parallelism: 2            # PARALELISMO: las 45 suites se reparten en 2 contenedores
+    steps:
+      - checkout
+      - instalar-node: { carpeta: backend }
+      - run:
+          name: Jest dividido entre contenedores
+          command: |
+            cd backend
+            npm install --no-save --no-audit --no-fund jest-junit
+            ARCHIVOS=$(circleci tests glob "tests/*.test.js" | circleci tests split --split-by=timings)
+            echo "Contenedor ${CIRCLE_NODE_INDEX} de ${CIRCLE_NODE_TOTAL} ejecuta:"; echo "$ARCHIVOS"
+            npx jest --ci $ARCHIVOS --reporters=default --reporters=jest-junit
+          environment:
+            JEST_JUNIT_OUTPUT_DIR: ../reportes/jest
+            JEST_JUNIT_ADD_FILE_ATTRIBUTE: "true"
+      - store_test_results:
+          path: reportes
+      - notificar: { cuando: on_fail, texto: "❌ CircleCI FALLÓ: pruebas backend" }
+
+  build-frontend:
+    executor: node
+    steps:
+      - checkout
+      - instalar-node: { carpeta: frontend }
+      - run:
+          name: Build de producción (Vite)
+          command: cd frontend && npm run build
+      - persist_to_workspace:
+          root: frontend
+          paths: [dist]
+      - notificar: { cuando: on_fail, texto: "❌ CircleCI FALLÓ: build frontend" }
+
+  test-analytics:
+    executor: python
+    steps:
+      - checkout
+      - preparar-python
+      - run:
+          name: pytest analytics
+          command: cd analytics && ../venv/bin/python -m pytest tests/ -q
+      - notificar: { cuando: on_fail, texto: "❌ CircleCI FALLÓ: pruebas analytics" }
+
+  cobertura:
+    executor: node
+    steps:
+      - checkout
+      - instalar-node: { carpeta: backend }
+      - run:
+          name: Jest con cobertura
+          command: cd backend && npx jest --ci --coverage
+      - store_artifacts:
+          path: backend/coverage
+          destination: cobertura-backend
+      - notificar: { cuando: on_fail, texto: "❌ CircleCI FALLÓ: cobertura" }
+
+  empaquetado:
+    executor: node
+    steps:
+      - attach_workspace:
+          at: frontend
+      - run:
+          name: Empaquetar artefacto de entrega
+          command: tar -czf frontend-dist.tar.gz -C frontend dist
+      - store_artifacts:
+          path: frontend-dist.tar.gz
+      - notificar: { cuando: on_success, texto: "📦 CircleCI: artefacto de entrega generado" }
+      - notificar: { cuando: on_fail, texto: "❌ CircleCI FALLÓ: empaquetado" }
+
+  aviso-exito:
+    executor: node
+    parameters:
+      workflow:
+        type: string
+    steps:
+      - notificar: { cuando: on_success, texto: "✅ CircleCI ÉXITO: workflow << parameters.workflow >>" }
+
+# ---------------------------------------------------------------------
+# WORKFLOWS (ejecución selectiva por ramas con filters)
+# ---------------------------------------------------------------------
+workflows:
+  calidad:
+    jobs:
+      - lint-js:
+          filters: &solo-cicd
+            branches:
+              only: /^cicd\/.*/
+      - lint-python: { filters: *solo-cicd }
+      - aviso-exito:
+          name: aviso-calidad
+          workflow: calidad
+          requires: [lint-js, lint-python]
+          filters: *solo-cicd
+
+  build-pruebas-entrega:
+    jobs:
+      - test-backend:   { filters: *solo-cicd }
+      - build-frontend: { filters: *solo-cicd }
+      - test-analytics: { filters: *solo-cicd }
+      - cobertura:
+          filters:
+            branches:
+              only: [cicd/develop, cicd/main]
+      - empaquetado:
+          requires: [test-backend, build-frontend, test-analytics]
+          filters:
+            branches:
+              only: cicd/main
+      - aviso-exito:
+          name: aviso-entrega
+          workflow: build-pruebas-entrega
+          requires: [test-backend, build-frontend, test-analytics]
+          filters: *solo-cicd
