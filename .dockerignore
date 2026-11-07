@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+**/node_modules
+**/__pycache__
+**/coverage
+**/dist
+**/*.joblib
+docs/revisiones/registros
+deploy/.test

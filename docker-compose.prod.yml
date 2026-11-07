@@ -1,0 +1,144 @@
+name: tipti-prod
+
+x-logs: &logs
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+x-ops: &ops
+  build: { context: ., dockerfile: deploy/Dockerfile }
+  restart: "no"
+  logging: *logs
+  environment: &ops-env
+    PGHOST: db
+    PGDATABASE: tipti_eval
+    PGUSER: postgres
+    PGPASSWORD: ${POSTGRES_PASSWORD:?Completar POSTGRES_PASSWORD}
+    APP_RW_PASSWORD: ${APP_RW_PASSWORD:?Completar APP_RW_PASSWORD}
+    ANALYTICS_RO_PASSWORD: ${ANALYTICS_RO_PASSWORD:?Completar ANALYTICS_RO_PASSWORD}
+    ANALYTICS_DATABASE_URL: postgresql://analytics_ro:${ANALYTICS_RO_PASSWORD}@db:5432/tipti_eval
+  depends_on:
+    db: { condition: service_healthy }
+  networks: [datos]
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    logging: *logs
+    environment:
+      POSTGRES_DB: tipti_eval
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Completar POSTGRES_PASSWORD}
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    networks: [datos]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U postgres -d tipti_eval"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *ops
+    # Por defecto solo inicializa una base vacía o verifica una al día. Aplicar
+    # migraciones a datos existentes lo hace `ejecutar.ps1 update`, tras respaldar
+    # (pasa `migrate` sin --sin-pendientes).
+    command: [migrate, --sin-pendientes]
+
+  tools:
+    <<: *ops
+    profiles: [ops]
+    environment:
+      <<: *ops-env
+      BOOTSTRAP_SUPERADMIN_CEDULA: ${BOOTSTRAP_SUPERADMIN_CEDULA:-}
+      BOOTSTRAP_SUPERADMIN_NOMBRE: ${BOOTSTRAP_SUPERADMIN_NOMBRE:-}
+      BOOTSTRAP_SUPERADMIN_CORREO: ${BOOTSTRAP_SUPERADMIN_CORREO:-}
+      BOOTSTRAP_ADMIN_CEDULA: ${BOOTSTRAP_ADMIN_CEDULA:-}
+      BOOTSTRAP_ADMIN_NOMBRE: ${BOOTSTRAP_ADMIN_NOMBRE:-}
+      BOOTSTRAP_ADMIN_CORREO: ${BOOTSTRAP_ADMIN_CORREO:-}
+    volumes: ["modelos:/app/modelos"]
+
+  analytics:
+    build: ./analytics
+    restart: unless-stopped
+    logging: *logs
+    environment:
+      ANALYTICS_DATABASE_URL: postgresql://analytics_ro:${ANALYTICS_RO_PASSWORD}@db:5432/tipti_eval
+      SERVICE_TOKEN: ${SERVICE_TOKEN:?Completar SERVICE_TOKEN}
+    volumes: ["modelos:/app/modelos"]
+    networks: [datos]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/salud')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    logging: *logs
+    environment:
+      NODE_ENV: production
+      AUTH_MODE: correo
+      DATABASE_URL: postgresql://app_rw:${APP_RW_PASSWORD}@db:5432/tipti_eval
+      ANALYTICS_URL: http://analytics:8000
+      JWT_SECRET: ${JWT_SECRET:?Completar JWT_SECRET}
+      SERVICE_TOKEN: ${SERVICE_TOKEN:?Completar SERVICE_TOKEN}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://tipti-evaluacion.com}
+      APP_URL_PUBLICA: ${APP_URL_PUBLICA:-https://tipti-evaluacion.com}
+      SMTP_HOST: smtppro.zoho.com
+      SMTP_PORT: "465"
+      SMTP_SECURE: "true"
+      SMTP_USER: ${SMTP_USER:?Completar SMTP_USER}
+      SMTP_PASS: ${SMTP_PASS:?Completar SMTP_PASS}
+      SMTP_FROM: ${SMTP_FROM:?Completar SMTP_FROM}
+      SMTP_DESTINATARIOS_PERMITIDOS: ""
+      DATOS_MUESTRA_HABILITADOS: ""
+      FUENTE_CORPORATIVA_PATH: /sin-fuente-corporativa.json
+    networks: [datos, web]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      analytics: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, wget, -qO-, http://localhost:4000/api/health]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    logging: *logs
+    ports: ["127.0.0.1:${FRONTEND_PORT:-18080}:80"]
+    networks: [web]
+    depends_on:
+      backend: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, wget, -qO-, http://127.0.0.1/]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+
+  cloudflared:
+    build: { context: ., dockerfile: deploy/Dockerfile.cloudflared }
+    profiles: [tunnel]
+    restart: unless-stopped
+    logging: *logs
+    command: [tunnel, --no-autoupdate, --metrics, "0.0.0.0:2000", run]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    networks: [web]
+    depends_on:
+      frontend: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, wget, -qO-, http://127.0.0.1:2000/ready]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+networks:
+  datos:
+  web:
+volumes:
+  pgdata:
+  modelos:
