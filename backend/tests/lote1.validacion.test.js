@@ -34,7 +34,7 @@ test.each([true,false])('B04 booleano válido %p', b=>expect(v.booleano(b)).toBe
 test('M08 payload estructural inválido',()=>{expect(()=>v.validarParcial({objetivos:{}})).toThrow();expect(()=>v.validarParcial({competencias:[null]})).toThrow();});
 
 test('R6: el error identifica el segundo objetivo y el campo inválido',()=>{
- expect(()=>v.validarParcial({objetivos:[obj(),obj({objetivo:'   '})]})).toThrow('Objetivo 2, campo objetivo');
+ expect(()=>v.validarDefinicion({objetivos:[obj({peso_objetivo:50}),obj({objetivo:'   ',peso_objetivo:50})]})).toThrow('Objetivo 2, campo objetivo');
  expect(()=>v.objetivo(obj({peso_objetivo:0}),false,3)).toThrow('Objetivo 3, campo peso_objetivo');
  expect(()=>v.objetivo(obj({cumplimiento_meta:10}),false,2)).toThrow('Objetivo 2, campo cumplimiento_meta');
 });

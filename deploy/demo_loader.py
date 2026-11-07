@@ -70,8 +70,8 @@ def load(cur, demo, bootstrap_accounts):
     for p in demo["periodos"]:
         cur.execute("""INSERT INTO config_periodo
             (anio, numero_periodo, frecuencia, periodos_por_anio, fecha_inicio, fecha_fin,
-             estado, creado_en, cerrado_en)
-            VALUES (%s,%s,%s,%s,%s,%s,'cerrado',%s,%s) RETURNING id""",
+             estado, fase, creado_en, cerrado_en)
+            VALUES (%s,%s,%s,%s,%s,%s,'cerrado','evaluacion',%s,%s) RETURNING id""",
             (p["anio"], p["numero_periodo"], p["frecuencia"], p["periodos_por_anio"],
              p["fecha_inicio"], p["fecha_fin"], p["creado_en"], p["cerrado_en"]))
         pid = cur.fetchone()[0]
@@ -87,13 +87,13 @@ def load(cur, demo, bootstrap_accounts):
                  puntaje_objetivos, puntaje_competencias, puntaje_final,
                  cerrada_en, puntaje_al_cierre)
                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
-                        %s::estado_evaluacion,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                        'en_progreso',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
                 (pid, p["anio"], p["numero_periodo"], ev["cedula"], ev["nombre_colaborador"],
                  ev["correo_colaborador"], ev["cargo"], ev["area"], ev["nivel"], ev["formato_codigo"],
                  ev["jefe"], ev["correo_evaluador"], ev["cedula_evaluador"],
                  ev["jefe"], ev["correo_evaluador"], ev["cedula_evaluador"],
                  ev["usa_objetivos"], ev["usa_competencias"], ev["peso_objetivos"], ev["peso_competencias"],
-                 ev["estado"], ev["fecha_creacion"], ev["fecha_lista"], ev["correo_evaluador"],
+                 ev["fecha_creacion"], ev["fecha_lista"], ev["correo_evaluador"],
                  ev["fecha_lista"], ev["correo_evaluador"],
                  ev["puntaje_objetivos"], ev["puntaje_competencias"], ev["puntaje_final"],
                  ev["cerrada_en"], ev["puntaje_al_cierre"]))
@@ -113,6 +113,14 @@ def load(cur, demo, bootstrap_accounts):
                     (evaluacion_id, competencia, orden_item, descripcion, puntaje)
                     VALUES (%s,%s,%s,%s,%s)""",
                     (eid, c["competencia"], c["orden_item"], c["descripcion"], c["puntaje"]))
+            # Como seed.py (fases del período): nace en_progreso y toma su estado
+            # y la confirmación DESPUÉS de los detalles; con los objetivos
+            # confirmados, la base rechaza insertarlos.
+            cur.execute("""UPDATE evaluaciones
+                SET estado = %s::estado_evaluacion,
+                    objetivos_confirmados_en = %s, objetivos_confirmados_por = %s
+                WHERE id = %s""",
+                (ev["estado"], ev["objetivos_confirmados_en"], ev["objetivos_confirmados_por"], eid))
 
 
     cur.execute("INSERT INTO bitacora(usuario,accion,detalle) VALUES ('demo-manual','demo_cargada',%s)",

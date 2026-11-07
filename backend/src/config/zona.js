@@ -23,4 +23,19 @@ function hoy(ahora = new Date()) {
   return formato.format(ahora);
 }
 
-module.exports = { ZONA_HORARIA, hoy };
+// El instante en que en la zona de la empresa son la `fecha` ('AAAA-MM-DD') y la
+// `hora` ('HH:MM'). El desplazamiento se pregunta a Intl, no se escribe aquí.
+const formatoCompleto = new Intl.DateTimeFormat('en-US', {
+  timeZone: ZONA_HORARIA, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric',
+  hour: 'numeric', minute: 'numeric', second: 'numeric',
+});
+function instanteLocal(fecha, hora) {
+  const [a, m, d] = fecha.split('-').map(Number);
+  const [h, min] = hora.split(':').map(Number);
+  const supuesto = Date.UTC(a, m - 1, d, h, min);
+  const p = Object.fromEntries(formatoCompleto.formatToParts(new Date(supuesto)).map((x) => [x.type, Number(x.value)]));
+  const enLaZona = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  return new Date(supuesto + (supuesto - enLaZona));
+}
+
+module.exports = { ZONA_HORARIA, hoy, instanteLocal };

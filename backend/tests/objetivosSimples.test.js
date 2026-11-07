@@ -18,16 +18,17 @@ const EVALUADOR = { rol: 'evaluador', correo: 'eva@x', cedula: 'E1' };
 const falla = async (p) => { try { await p; } catch (e) { return e; } return null; };
 
 // ----------------------------------------------------------------------------
-describe('guardarParcial: umbrales automáticos con los porcentajes de la evaluación', () => {
+describe('guardarObjetivos: umbrales automáticos con los porcentajes de la evaluación', () => {
   const EV = { id: 10, periodo_id: 7, estado: 'en_progreso', cedula_evaluador_actual: 'E1',
     usa_objetivos: true, usa_competencias: false, peso_objetivos: 100, peso_competencias: 0,
-    cerrada_en: null, correcciones: 0, pct_minimo_meta: '90.00', pct_supera_meta: '110.00' };
+    cerrada_en: null, correcciones: 0, pct_minimo_meta: '90.00', pct_supera_meta: '110.00',
+    objetivos_confirmados_en: null };
   function conEvaluacion() {
     const ejecutado = [];
     const client = { query: jest.fn(async (sql, params) => {
       ejecutado.push({ sql, params });
       if (/SELECT periodo_id FROM evaluaciones/.test(sql)) return { rows: [{ periodo_id: 7 }] };
-      if (/SELECT estado FROM config_periodo/.test(sql)) return { rows: [{ estado: 'activo' }] };
+      if (/SELECT estado, fase FROM config_periodo/.test(sql)) return { rows: [{ estado: 'activo', fase: 'definicion_objetivos' }] };
       if (/SELECT \* FROM evaluaciones WHERE id/.test(sql)) return { rows: [EV] };
       return { rows: [], rowCount: 0 };
     }) };
@@ -35,12 +36,12 @@ describe('guardarParcial: umbrales automáticos con los porcentajes de la evalua
     return ejecutado;
   }
   const insertados = (ej) => ej.filter((x) => /INSERT INTO detalle_objetivos/.test(x.sql)).map((x) => ({
-    minimo: x.params[4], meta: x.params[5], supera: x.params[6], modo: x.params[14] }));
+    minimo: x.params[4], meta: x.params[5], supera: x.params[6], modo: x.params[10] }));
   const obj = (extra) => ({ objetivo: 'Ventas', sentido: 'directa', peso_objetivo: 100, cumplimiento_meta: 100, ...extra });
 
   test('automático: se recalculan con los % GUARDADOS en la evaluación (90/110), ignorando lo que mande el cliente', async () => {
     const ej = conEvaluacion();
-    await evaluaciones.guardarParcial(10, { objetivos: [
+    await evaluaciones.guardarObjetivos(10, { objetivos: [
       obj({ umbrales_modo: 'auto', peso_objetivo: 50, cumplimiento_minimo: 1, cumplimiento_supera: 999 }),
       obj({ umbrales_modo: 'auto', peso_objetivo: 50, sentido: 'indirecta', cumplimiento_meta: 99 }),
     ] }, EVALUADOR);
@@ -52,19 +53,19 @@ describe('guardarParcial: umbrales automáticos con los porcentajes de la evalua
 
   test('manual (y sin modo, que es manual): se guardan los del evaluador tal cual', async () => {
     const ej = conEvaluacion();
-    await evaluaciones.guardarParcial(10, { objetivos: [
+    await evaluaciones.guardarObjetivos(10, { objetivos: [
       obj({ umbrales_modo: 'manual', cumplimiento_minimo: 70, cumplimiento_supera: 150 }),
     ] }, EVALUADOR);
     expect(insertados(ej)).toEqual([{ minimo: 70, meta: 100, supera: 150, modo: 'manual' }]);
     const ej2 = conEvaluacion();
-    await evaluaciones.guardarParcial(10, { objetivos: [obj({ cumplimiento_minimo: 70, cumplimiento_supera: 150 })] }, EVALUADOR);
+    await evaluaciones.guardarObjetivos(10, { objetivos: [obj({ cumplimiento_minimo: 70, cumplimiento_supera: 150 })] }, EVALUADOR);
     expect(insertados(ej2)[0].modo).toBe('manual');
   });
 
   test('automático con meta 0 o negativa: 400 con el objetivo y el campo, y no se escribe nada', async () => {
     for (const meta of [0, -10]) {
       const ej = conEvaluacion();
-      const e = await falla(evaluaciones.guardarParcial(10, { objetivos: [obj({ umbrales_modo: 'auto', cumplimiento_meta: meta })] }, EVALUADOR));
+      const e = await falla(evaluaciones.guardarObjetivos(10, { objetivos: [obj({ umbrales_modo: 'auto', cumplimiento_meta: meta })] }, EVALUADOR));
       expect(e.status).toBe(400);
       expect(e.message).toMatch(/Objetivo 1, campo cumplimiento_meta: Con meta 0 o negativa/);
       expect(e.detalle).toMatchObject({ objetivo: 1, campo: 'cumplimiento_meta', motivo: 'meta_no_positiva' });
@@ -74,13 +75,13 @@ describe('guardarParcial: umbrales automáticos con los porcentajes de la evalua
 
   test('automático sin meta (borrador): umbrales vacíos', async () => {
     const ej = conEvaluacion();
-    await evaluaciones.guardarParcial(10, { objetivos: [obj({ umbrales_modo: 'auto', cumplimiento_meta: null })] }, EVALUADOR);
+    await evaluaciones.guardarObjetivos(10, { objetivos: [obj({ umbrales_modo: 'auto', cumplimiento_meta: null })] }, EVALUADOR);
     expect(insertados(ej)).toEqual([{ minimo: null, meta: null, supera: null, modo: 'auto' }]);
   });
 
   test('un modo desconocido es 400', async () => {
     conEvaluacion();
-    const e = await falla(evaluaciones.guardarParcial(10, { objetivos: [obj({ umbrales_modo: 'magia' })] }, EVALUADOR));
+    const e = await falla(evaluaciones.guardarObjetivos(10, { objetivos: [obj({ umbrales_modo: 'magia' })] }, EVALUADOR));
     expect(e.status).toBe(400);
     expect(e.message).toMatch(/umbrales_modo/);
   });
@@ -92,25 +93,36 @@ describe('guardarParcial: umbrales automáticos con los porcentajes de la evalua
 // umbrales calculados. Antes la validación de las filas guardadas los ponía a
 // NULL: sin puntaje y sin poder cerrar.
 describe('OS-01: guardar en automático -> leer -> recalcular -> marcar lista', () => {
-  const EV = { id: 10, periodo_id: 7, estado: 'en_progreso', cedula_evaluador_actual: 'E1',
+  const EV_BASE = { id: 10, periodo_id: 7, estado: 'en_progreso', cedula_evaluador_actual: 'E1',
     usa_objetivos: true, usa_competencias: false, peso_objetivos: 100, peso_competencias: 0,
-    cerrada_en: null, correcciones: 0, observaciones: null, pct_minimo_meta: '90.00', pct_supera_meta: '110.00' };
+    cerrada_en: null, correcciones: 0, observaciones: null, pct_minimo_meta: '90.00', pct_supera_meta: '110.00',
+    objetivos_confirmados_en: null };
   const texto = (v) => (v === null || v === undefined ? null : String(v));
   function conBase() {
     const filas = [];
     const ej = [];
+    const EV = { ...EV_BASE };
     const client = { query: jest.fn(async (sql, p) => {
       ej.push({ sql, params: p });
       if (/SELECT periodo_id FROM evaluaciones/.test(sql)) return { rows: [{ periodo_id: 7 }] };
-      if (/SELECT estado FROM config_periodo/.test(sql)) return { rows: [{ estado: 'activo' }] };
-      if (/SELECT \* FROM evaluaciones WHERE id/.test(sql)) return { rows: [EV] };
-      if (/DELETE FROM detalle_objetivos/.test(sql)) { filas.length = 0; return { rows: [] }; }
+      if (/SELECT estado, fase FROM config_periodo/.test(sql)) return { rows: [{ estado: 'activo', fase: 'evaluacion' }] };
+      if (/SELECT \* FROM evaluaciones WHERE id/.test(sql)) return { rows: [{ ...EV }] };
+      if (/SET objetivos_confirmados_en=now\(\)/.test(sql)) {
+        EV.objetivos_confirmados_en = '2026-11-07T00:00:00Z';
+        return { rows: [{ objetivos_confirmados_en: EV.objetivos_confirmados_en, objetivos_confirmados_por: p[1] }] };
+      }
+      if (/SELECT id FROM detalle_objetivos/.test(sql)) return { rows: filas.map((f) => ({ id: f.id })) };
+      if (/DELETE FROM detalle_objetivos/.test(sql)) return { rows: [] };
       if (/INSERT INTO detalle_objetivos/.test(sql)) {
-        filas.push({ orden: p[1], objetivo: p[2], palanca: p[3], cumplimiento_minimo: texto(p[4]),
+        filas.push({ id: filas.length + 1, orden: p[1], objetivo: p[2], palanca: p[3], cumplimiento_minimo: texto(p[4]),
           cumplimiento_meta: texto(p[5]), cumplimiento_supera: texto(p[6]), unidad: p[7], sentido: p[8],
-          peso_objetivo: texto(p[9]), resultado_alcanzado: texto(p[10]), puntaje: texto(p[11]),
-          puntaje_ponderado: texto(p[12]), comentario: p[13], umbrales_modo: p[14] });
+          peso_objetivo: texto(p[9]), resultado_alcanzado: null, puntaje: null,
+          puntaje_ponderado: null, comentario: null, umbrales_modo: p[10] });
         return { rows: [] };
+      }
+      if (/SET resultado_alcanzado=/.test(sql)) {
+        filas.find((x) => x.orden === p[1]).resultado_alcanzado = texto(p[2]);
+        return { rows: [], rowCount: 1 };
       }
       if (/SELECT \* FROM detalle_objetivos/.test(sql)) return { rows: filas.map((f) => ({ ...f })) };
       if (/UPDATE detalle_objetivos SET puntaje=/.test(sql)) {
@@ -124,11 +136,16 @@ describe('OS-01: guardar en automático -> leer -> recalcular -> marcar lista', 
     return { filas, ej };
   }
   const OBJ = { objetivo: 'Ventas', sentido: 'directa', peso_objetivo: 100, cumplimiento_meta: 100,
-    resultado_alcanzado: 100, umbrales_modo: 'auto' };
+    umbrales_modo: 'auto' };
+  const definirYConfirmar = async () => {
+    await evaluaciones.guardarObjetivos(10, { objetivos: [OBJ] }, EVALUADOR);
+    await evaluaciones.confirmarObjetivos(10, EVALUADOR);
+    return evaluaciones.guardarParcial(10, { objetivos: [{ orden: 1, resultado_alcanzado: 100 }] }, EVALUADOR);
+  };
 
   test('el recálculo conserva los umbrales calculados y puntúa; marcar lista lo acepta', async () => {
     const { filas, ej } = conBase();
-    const r = await evaluaciones.guardarParcial(10, { objetivos: [OBJ] }, EVALUADOR);
+    const r = await definirYConfirmar();
     expect(filas[0]).toMatchObject({ cumplimiento_minimo: '90', cumplimiento_supera: '110', umbrales_modo: 'auto', puntaje: '3' });
     expect(r.puntaje_objetivos).toBe(3);
     expect(r.objetivos[0]).toMatchObject({ cumplimiento_minimo: 90, cumplimiento_supera: 110 });
@@ -141,7 +158,7 @@ describe('OS-01: guardar en automático -> leer -> recalcular -> marcar lista', 
 
   test('editar solo las observaciones no toca los umbrales automáticos ya guardados', async () => {
     const { filas } = conBase();
-    await evaluaciones.guardarParcial(10, { objetivos: [OBJ] }, EVALUADOR);
+    await definirYConfirmar();
     const r = await evaluaciones.guardarParcial(10, { observaciones: 'nota' }, EVALUADOR);
     expect(filas[0]).toMatchObject({ cumplimiento_minimo: '90', cumplimiento_supera: '110', puntaje: '3' });
     expect(r.puntaje_objetivos).toBe(3);

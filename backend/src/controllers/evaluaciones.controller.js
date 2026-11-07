@@ -2,6 +2,14 @@ const repo = require('../repositories/evaluaciones.repo');
 const configRepo = require('../repositories/config.repo');
 const { AppError } = require('../middleware/error');
 const { puede } = require('../config/permisos');
+const { plazoEdicion } = require('../utils/periodo.util');
+const zona = require('../config/zona');
+
+// El vencimiento lo calcula el backend: la interfaz no duplica la regla.
+const conPlazo = (ev) => {
+  const p = plazoEdicion(ev, zona.hoy());
+  return { ...ev, plazo_vencido: p.aplica && !p.vigente };
+};
 
 // Autorización a nivel de RECURSO: además del permiso de la ruta, se verifica
 // que el usuario tenga derecho sobre ESTA evaluación concreta (RF-04).
@@ -22,8 +30,9 @@ function puedeVer(user, ev) {
 module.exports = {
   listar: async (req, res, next) => {
     try {
-      const { anio, numero_periodo, estado, area, formato, evaluador, q } = req.query;
-      res.json(await repo.listarSegunRol(req.user, { anio, numero_periodo, estado, area, formato, evaluador, q }));
+      const { anio, numero_periodo, estado, area, formato, evaluador, q, objetivos } = req.query;
+      const filas = await repo.listarSegunRol(req.user, { anio, numero_periodo, estado, area, formato, evaluador, q, objetivos });
+      res.json(filas.map(conPlazo));
     } catch (e) { next(e); }
   },
 
@@ -34,7 +43,7 @@ module.exports = {
       if (!puedeVer(req.user, ev)) throw new AppError(403, 'Sin acceso a esta evaluación');
       const [detalles, escala_referencia] = await Promise.all([
         repo.detalles(ev.id), configRepo.escala(ev.formato_codigo)]);
-      res.json({ ...ev, ...detalles, escala_referencia });
+      res.json({ ...conPlazo(ev), ...detalles, escala_referencia });
     } catch (e) { next(e); }
   },
 };
@@ -51,6 +60,26 @@ module.exports.marcarLista = async (req, res, next) => {
   catch (e) { next(e); }
 };
 module.exports.reabrir = async (req, res, next) => {
-  try { res.json(await evalService.reabrir(parseInt(req.params.id, 10), req.body.motivo, req.user)); }
+  try {
+    res.json(await evalService.reabrir(parseInt(req.params.id, 10), req.body?.motivo, req.user,
+      { dias_plazo: req.body?.dias_plazo }));
+  } catch (e) { next(e); }
+};
+module.exports.extenderPlazo = async (req, res, next) => {
+  try {
+    res.json(await evalService.extenderPlazo(parseInt(req.params.id, 10),
+      { motivo: req.body?.motivo, dias_plazo: req.body?.dias_plazo }, req.user));
+  } catch (e) { next(e); }
+};
+module.exports.guardarObjetivos = async (req, res, next) => {
+  try { res.json(await evalService.guardarObjetivos(parseInt(req.params.id, 10), req.body, req.user)); }
+  catch (e) { next(e); }
+};
+module.exports.confirmarObjetivos = async (req, res, next) => {
+  try { res.json(await evalService.confirmarObjetivos(parseInt(req.params.id, 10), req.user)); }
+  catch (e) { next(e); }
+};
+module.exports.desbloquearObjetivos = async (req, res, next) => {
+  try { res.json(await evalService.desbloquearObjetivos(parseInt(req.params.id, 10), req.body?.motivo, req.user)); }
   catch (e) { next(e); }
 };

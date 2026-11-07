@@ -32,15 +32,16 @@ Separación de funciones y mínimo privilegio: ningún rol hereda de otro.
 | `colaboradores.cargar` | Cargar la base de colaboradores desde un CSV (vista previa y confirmación) | — | ✅ | — | — |
 | `asignaciones.excluir` | Marcar personas no sujetas a evaluación con bitácora | — | ✅ | — | — |
 | `asignaciones.gestionar` | Asignar formato y evaluador a cada colaborador | — | ✅ | — | — |
-| `periodos.gestionar` | Crear, activar, cerrar y reabrir períodos; enviar recordatorios | — | ✅ | — | — |
+| `periodos.gestionar` | Crear, abrir la definición de objetivos, iniciar la evaluación, cerrar y reabrir períodos; enviar recordatorios | — | ✅ | — | — |
 | `periodos.ver` | Consultar los períodos | — | ✅ | ✅ | — |
 | `formatos.gestionar` | Crear y editar formatos, ponderaciones y competencias | — | ✅ | — | — |
 | `formatos.ver` | Consultar los formatos | — | ✅ | ✅ | — |
 | `evaluaciones.ver` | Consultar evaluaciones (el evaluador, solo las suyas) | — | ✅ | ✅ | ✅ |
-| `evaluaciones.editar` | Completar evaluaciones y marcarlas como listas (el evaluador, solo las suyas) | — | ✅ | ✅ | — |
+| `evaluaciones.editar` | Definir y confirmar objetivos, completar evaluaciones y marcarlas como listas (el evaluador, solo las suyas) | — | ✅ | ✅ | — |
 | `evaluaciones.verTodas` | Ver todas las evaluaciones, no solo las asignadas a uno mismo *(capacidad de servicio)* | — | ✅ | — | ✅ |
 | `evaluaciones.editarCualquiera` | Editar una evaluación sin ser su evaluador asignado *(capacidad de servicio)* | — | ✅ | — | — |
-| `evaluaciones.reabrir` | Reabrir una evaluación marcada como lista | — | ✅ | — | — |
+| `evaluaciones.reabrir` | Reabrir una evaluación marcada como lista y extender su plazo de edición | — | ✅ | — | — |
+| `objetivos.desbloquear` | Desbloquear los objetivos confirmados de una evaluación, con motivo | — | ✅ | — | — |
 | `sincronizacion.ejecutar` | Sincronizar con la base maestra corporativa | — | ✅ | — | — |
 | `datosMuestra.generar` | Cargar los datos de muestra (solo fuera de producción) | — | ✅ | — | — |
 | `reportes.exportar` | Descargar el PDF individual y el consolidado en Excel | — | ✅ | — | — |
@@ -96,6 +97,7 @@ alguien puede editar una evaluación que no tiene asignada).
 | GET | `/api/periodos` | `periodos.ver` | — | ✅ | ✅ | — |
 | POST | `/api/periodos` | `periodos.gestionar` | — | ✅ | — | — |
 | POST | `/api/periodos/:id/activar` | `periodos.gestionar` | — | ✅ | — | — |
+| POST | `/api/periodos/:id/iniciar-evaluacion` | `periodos.gestionar` | — | ✅ | — | — |
 | POST | `/api/periodos/:id/cerrar` | `periodos.gestionar` | — | ✅ | — | — |
 | POST | `/api/periodos/:id/reabrir` | `periodos.gestionar` | — | ✅ | — | — |
 | POST | `/api/periodos/:id/recordatorio` | `periodos.gestionar` | — | ✅ | — | — |
@@ -112,6 +114,10 @@ alguien puede editar una evaluación que no tiene asignada).
 | PATCH | `/api/evaluaciones/:id` | `evaluaciones.editar` | — | ✅ | ✅ | — |
 | POST | `/api/evaluaciones/:id/marcar-lista` | `evaluaciones.editar` | — | ✅ | ✅ | — |
 | POST | `/api/evaluaciones/:id/reabrir` | `evaluaciones.reabrir` | — | ✅ | — | — |
+| POST | `/api/evaluaciones/:id/extender-plazo` | `evaluaciones.reabrir` | — | ✅ | — | — |
+| PUT | `/api/evaluaciones/:id/objetivos` | `evaluaciones.editar` | — | ✅ | ✅ | — |
+| POST | `/api/evaluaciones/:id/objetivos/confirmar` | `evaluaciones.editar` | — | ✅ | ✅ | — |
+| POST | `/api/evaluaciones/:id/objetivos/desbloquear` | `objetivos.desbloquear` | — | ✅ | — | — |
 | POST | `/api/sincronizacion` | `sincronizacion.ejecutar` | — | ✅ | — | — |
 | POST | `/api/datos-muestra/generar` | `datosMuestra.generar` | — | ✅ | — | — |
 | GET | `/api/evaluaciones/:id/pdf` | `reportes.exportar` | — | ✅ | — | — |

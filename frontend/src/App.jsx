@@ -6,6 +6,8 @@ import Login from './pages/Login.jsx';
 import Inicio from './pages/Inicio.jsx';
 import PanelEvaluador from './pages/PanelEvaluador.jsx';
 import FormularioEvaluacion from './pages/FormularioEvaluacion.jsx';
+import DefinicionObjetivos from './pages/DefinicionObjetivos.jsx';
+import ObjetivosEvaluacion from './pages/ObjetivosEvaluacion.jsx';
 import Colaboradores from './pages/Colaboradores.jsx';
 import Asignaciones from './pages/Asignaciones.jsx';
 import Usuarios from './pages/Usuarios.jsx';
@@ -35,6 +37,7 @@ const NAV = [
   { to: '/configuracion', label: 'Configuración del negocio', roles: [SUPERADMIN] },
   { to: '/administradores', label: 'Administradores', roles: [SUPERADMIN] },
   { to: '/inicio', label: 'Inicio', roles: [ADMIN] },
+  { to: '/objetivos', label: 'Objetivos', roles: [ADMIN, EVALUADOR] },
   { to: '/evaluaciones', label: 'Evaluaciones', roles: [ADMIN, EVALUADOR, LECTURA] },
   { to: '/colaboradores', label: 'Colaboradores', roles: [ADMIN] },
   { to: '/asignaciones', label: 'Asignaciones', roles: [ADMIN] },
@@ -100,6 +103,8 @@ export default function App() {
             <Route path="/inicio" element={<Protegida roles={[ADMIN]}><Inicio /></Protegida>} />
             <Route path="/evaluaciones" element={<Protegida roles={[ADMIN, EVALUADOR, LECTURA]}><PanelEvaluador /></Protegida>} />
             <Route path="/evaluaciones/:id" element={<Protegida roles={[ADMIN, EVALUADOR, LECTURA]}><FormularioEvaluacion /></Protegida>} />
+            <Route path="/objetivos" element={<Protegida roles={[ADMIN, EVALUADOR]}><DefinicionObjetivos /></Protegida>} />
+            <Route path="/evaluaciones/:id/objetivos" element={<Protegida roles={[ADMIN, EVALUADOR]}><ObjetivosEvaluacion /></Protegida>} />
             <Route path="/colaboradores" element={<Protegida roles={[ADMIN]}><Colaboradores /></Protegida>} />
             <Route path="/asignaciones" element={<Protegida roles={[ADMIN]}><Asignaciones /></Protegida>} />
             <Route path="/usuarios" element={<Protegida roles={[ADMIN]}><Usuarios /></Protegida>} />

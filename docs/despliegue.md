@@ -204,12 +204,13 @@ respaldo de `respaldar.ps1` (que conserva `deploy_control`) restaurado con
 Una base que nunca tuvo el runner (la de desarrollo, por ejemplo) no se
 traslada: se instala en base vacía y se carga con bootstrap/demo o la carga CSV.
 
-`2026-11-07-fases-periodo.sql`, cuando llegue de la otra rama, se incluirá
-automáticamente al reconstruir operaciones. `ejecutar.ps1` detiene el backend
-**antes** de aplicar cualquier migración, incluida esa. Si esa migración aún
-no está en el checkout, no se inventa ni se marca como aplicada. Su validación
-real debe repetirse cuando llegue el archivo; las pruebas actuales no pueden
-certificar un SQL futuro que no se ha recibido.
+`2026-11-07-fases-periodo.sql` exige el backend detenido; `update` lo detiene
+**antes** de aplicarla. Ensayada el 2026-11-07 sobre una instalación con la
+demo y el registro del runner: solo se aplicó esa migración, los 5 períodos
+cerrados quedaron en fase `evaluacion` y las 35 evaluaciones confirmadas por
+`migracion`, con sellos, puntajes, objetivos y bitácora previa idénticos (un
+evento nuevo, `migrar_fases_periodo`). En una instalación nueva, `demo` carga
+los períodos ya en fase `evaluacion` y las evaluaciones confirmadas.
 
 ### Respaldo manual y restauración aislada
 

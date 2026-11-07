@@ -524,8 +524,8 @@ async function generarEvaluaciones(usuario) {
       const { rows: pRows } = await client.query(
         `INSERT INTO config_periodo
            (anio, numero_periodo, frecuencia, periodos_por_anio, fecha_inicio, fecha_fin,
-            estado, mensaje_lanzamiento, mensaje_recordatorio, cerrado_en, es_muestra)
-         VALUES ($1,$2,$3,$4,$5,$6,'cerrado',
+            estado, fase, mensaje_lanzamiento, mensaje_recordatorio, cerrado_en, es_muestra)
+         VALUES ($1,$2,$3,$4,$5,$6,'cerrado','evaluacion',
                  'Período de muestra generado para demostración.',
                  'Período de muestra generado para demostración.', now(), TRUE)
          RETURNING id`,
@@ -601,7 +601,7 @@ async function generarEvaluaciones(usuario) {
               -- reconstruiría un estado equivalente al que produce el uso real.
               cerrada_en, puntaje_al_cierre)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$24,$13,$14,$24,$15,$16,$17,$18,
-                   'lista',$19,$20,$19,$20,$21,$22,$23,TRUE,$19,$23)
+                   'en_progreso',$19,$20,$19,$20,$21,$22,$23,TRUE,$19,$23)
            ON CONFLICT (anio, numero_periodo, cedula) DO NOTHING
            RETURNING id`,
           [periodoId, anio, numero_periodo, c.cedula, c.nombre_completo, c.correo,
@@ -636,6 +636,15 @@ async function generarEvaluaciones(usuario) {
             }
           }
         }
+        // Nace en_progreso y pasa a lista DESPUÉS de sus detalles: con los objetivos
+        // confirmados, la base rechaza insertarlos (trg_detalle_objetivos_bloqueo),
+        // y una evaluación lista con objetivos no puede estar sin confirmar.
+        await client.query(
+          `UPDATE evaluaciones
+              SET estado = 'lista',
+                  objetivos_confirmados_en = CASE WHEN usa_objetivos THEN $2::timestamptz END,
+                  objetivos_confirmados_por = CASE WHEN usa_objetivos THEN $3::varchar END
+            WHERE id = $1`, [evId, fCierre, c.correo_evaluador]);
       }
 
       await client.query(

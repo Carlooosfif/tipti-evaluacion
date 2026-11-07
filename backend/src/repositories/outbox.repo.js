@@ -31,9 +31,11 @@
 // ============================================================================
 const dbOutbox = require('../config/dbOutbox');
 const env = require('../config/env');
+const { ZONA_HORARIA } = require('../config/zona');
 const { MOTIVOS_CANCELACION } = require('../utils/notificaciones.util');
 
-const TIPOS = ['lanzamiento', 'evaluacion_lista', 'recordatorio'];
+const TIPOS = ['lanzamiento', 'evaluacion_lista', 'recordatorio', 'inicio_evaluacion',
+               'objetivos_desbloqueados', 'reapertura_evaluacion', 'plazo_por_vencer'];
 
 // Datos de la fila que acompañan a cada evento de bitácora del correo. Sin el
 // correo ni el asunto (que lleva el nombre de un evaluado): la cédula y la
@@ -49,6 +51,11 @@ async function auditar(client, accion, detalle) {
 
 // Toda operación del consumidor: transacción con plazo absoluto, en su pool.
 const transaccionAcotada = (fn) => dbOutbox.tx(fn);
+
+// Una reabierta de este evaluador y con ESTA fecha: si se extendió, los avisos de
+// la fecha anterior ya no aplican.
+const REABIERTA_CON_ESTE_PLAZO = `e.id = $1 AND e.estado = 'reabierta'
+               AND e.cedula_evaluador_actual = $2 AND e.plazo_edicion_hasta = $3::date`;
 
 // ¿Sigue teniendo sentido el aviso? (decisión 4 del plan, H3)
 const VIGENCIA = {
@@ -68,16 +75,47 @@ const VIGENCIA = {
             SELECT 1 FROM evaluaciones e JOIN config_periodo p ON p.id = e.periodo_id
              WHERE e.periodo_id = $1 AND p.estado = 'activo'
                AND e.cedula_evaluador_actual = $2
+               AND ((p.fase = 'definicion_objetivos' AND e.usa_objetivos
+                     AND e.objetivos_confirmados_en IS NULL)
+                 OR (p.fase = 'evaluacion' AND e.estado IN ('en_progreso','reabierta')
+                     AND (e.plazo_edicion_hasta IS NULL
+                          OR e.plazo_edicion_hasta >= (now() AT TIME ZONE $3)::date)))) AS vigente`,
+    params: (f) => [f.contexto.periodo_id, f.cedula_destinatario, ZONA_HORARIA],
+  },
+  inicio_evaluacion: {
+    sql: `SELECT EXISTS (
+            SELECT 1 FROM evaluaciones e JOIN config_periodo p ON p.id = e.periodo_id
+             WHERE e.periodo_id = $1 AND p.estado = 'activo' AND p.fase = 'evaluacion'
+               AND e.cedula_evaluador_actual = $2
                AND e.estado IN ('en_progreso','reabierta')) AS vigente`,
     params: (f) => [f.contexto.periodo_id, f.cedula_destinatario],
+  },
+  objetivos_desbloqueados: {
+    sql: `SELECT EXISTS (
+            SELECT 1 FROM evaluaciones e
+             WHERE e.id = $1 AND e.cedula_evaluador_actual = $2
+               AND e.objetivos_confirmados_en IS NULL) AS vigente`,
+    params: (f) => [f.contexto.evaluacion_id, f.cedula_destinatario],
+  },
+  reapertura_evaluacion: {
+    sql: `SELECT EXISTS (SELECT 1 FROM evaluaciones e WHERE ${REABIERTA_CON_ESTE_PLAZO}) AS vigente`,
+    params: (f) => [f.contexto.evaluacion_id, f.cedula_destinatario, f.contexto.plazo],
+  },
+  plazo_por_vencer: {
+    sql: `SELECT EXISTS (SELECT 1 FROM evaluaciones e WHERE ${REABIERTA_CON_ESTE_PLAZO}
+               AND e.plazo_edicion_hasta >= (now() AT TIME ZONE $4)::date) AS vigente`,
+    params: (f) => [f.contexto.evaluacion_id, f.cedula_destinatario, f.contexto.plazo, ZONA_HORARIA],
   },
 };
 
 module.exports = {
   TIPOS,
+  VIGENCIA,
 
-  // Devuelve true si se encoló, false si esa clave ya existía.
-  encolar: async (client, { clave, tipo, cedula, contexto, para, asunto, cuerpo }) => {
+  // Devuelve true si se encoló, false si esa clave ya existía. `proximoIntento`
+  // (opcional) programa el envío: el consumidor no la reclama antes, y al llegar
+  // su hora revalida VIGENCIA. Por eso un recordatorio no necesita planificador.
+  encolar: async (client, { clave, tipo, cedula, contexto, para, asunto, cuerpo, proximoIntento = null }) => {
     if (!client || typeof client.query !== 'function') {
       throw new Error('outbox.encolar exige el client de la transacción de negocio');
     }
@@ -85,10 +123,12 @@ module.exports = {
     if (!cedula) throw new Error('outbox.encolar exige la cédula del destinatario');
     const { rowCount } = await client.query(
       `INSERT INTO notificaciones_outbox
-         (clave_idempotencia, tipo, cedula_destinatario, contexto, para, asunto, cuerpo, max_intentos)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+         (clave_idempotencia, tipo, cedula_destinatario, contexto, para, asunto, cuerpo, max_intentos,
+          proximo_intento)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,COALESCE($9::timestamptz, now()))
        ON CONFLICT (clave_idempotencia) DO NOTHING`,
-      [clave, tipo, cedula, JSON.stringify(contexto || {}), para, asunto, cuerpo, env.OUTBOX_MAX_INTENTOS]);
+      [clave, tipo, cedula, JSON.stringify(contexto || {}), para, asunto, cuerpo, env.OUTBOX_MAX_INTENTOS,
+       proximoIntento]);
     return rowCount > 0;
   },
 

@@ -73,10 +73,7 @@ function pesos(filas, completo = false) {
 function validarParcial(p) {
   if (!p || typeof p !== 'object' || Array.isArray(p)) throw new AppError(400, 'Datos de entrada inválidos');
   const n = { ...p };
-  if ('objetivos' in p) {
-    if (!Array.isArray(p.objetivos)) throw new AppError(400, 'Objetivos debe ser una lista');
-    n.objetivos = p.objetivos.map((o, i) => objetivo(o, false, i + 1)); pesos(n.objetivos);
-  }
+  if ('objetivos' in p) n.objetivos = validarResultados(p.objetivos);
   if ('competencias' in p) {
     if (!Array.isArray(p.competencias)) throw new AppError(400, 'Competencias debe ser una lista');
     n.competencias = p.competencias.map(c => {
@@ -87,4 +84,47 @@ function validarParcial(p) {
   if ('observaciones' in p) n.observaciones = texto(p.observaciones, 5000);
   return n;
 }
-module.exports = { decimal, numero, texto, booleano, objetivo, pesos, validarParcial };
+// Definición de objetivos (PUT /evaluaciones/:id/objetivos): reemplazo completo.
+// El resultado y el comentario de cada fila NO entran por aquí: los conserva el
+// servidor, emparejando por `id`, y lo que mande el cliente no cuenta.
+function validarDefinicion(p) {
+  if (!p || typeof p !== 'object' || Array.isArray(p) || !Array.isArray(p.objetivos)) {
+    throw new AppError(400, 'Objetivos debe ser una lista');
+  }
+  const objetivos = p.objetivos.map((o, i) => {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) throw new AppError(400, `Objetivo ${i + 1}: debe ser un objeto`);
+    if (o.id !== undefined && o.id !== null && !Number.isInteger(o.id)) {
+      throw new AppError(400, `Objetivo ${i + 1}, campo id: identificador inválido`, { objetivo: i + 1, campo: 'id' });
+    }
+    const { resultado_alcanzado: _r, comentario: _c, puntaje: _p, puntaje_ponderado: _pp, ...definicion } = o;
+    return objetivo(definicion, false, i + 1);
+  });
+  pesos(objetivos);
+  return { objetivos };
+}
+// Resultados en el formulario (PATCH /evaluaciones/:id): solo estos tres campos.
+// Lista blanca: cualquier otro es intentar cambiar la definición, y es 400.
+const CAMPOS_RESULTADO = ['orden', 'resultado_alcanzado', 'comentario'];
+function validarResultados(lista) {
+  if (!Array.isArray(lista)) throw new AppError(400, 'Objetivos debe ser una lista');
+  return lista.map((o, i) => {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) throw new AppError(400, `Objetivo ${i + 1}: debe ser un objeto`);
+    const ajeno = Object.keys(o).find((k) => !CAMPOS_RESULTADO.includes(k));
+    if (ajeno) {
+      throw new AppError(400, `Objetivo ${i + 1}, campo ${ajeno}: aquí solo se ingresan el resultado y el comentario`,
+        { objetivo: i + 1, campo: ajeno });
+    }
+    if (!Number.isInteger(o.orden) || o.orden < 1) {
+      throw new AppError(400, `Objetivo ${i + 1}, campo orden: debe ser un entero positivo`, { objetivo: i + 1, campo: 'orden' });
+    }
+    const n = { orden: o.orden };
+    try {
+      if ('resultado_alcanzado' in o) n.resultado_alcanzado = numero(o.resultado_alcanzado);
+      if ('comentario' in o) n.comentario = texto(o.comentario, 2000);
+    } catch (error) {
+      throw new AppError(400, `Objetivo ${i + 1}: ${error.message}`, { objetivo: i + 1 });
+    }
+    return n;
+  });
+}
+module.exports = { decimal, numero, texto, booleano, objetivo, pesos, validarParcial, validarDefinicion, validarResultados };

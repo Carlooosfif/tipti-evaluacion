@@ -31,6 +31,7 @@ const base = (extra = {}) => ({
   puntaje_final: '4.00', puntaje_objetivos: '4.00', puntaje_competencias: null,
   cerrada_en: null, puntaje_al_cierre: null,
   corregida_tras_cierre: false, correcciones: 0, ultima_correccion_motivo: null,
+  objetivos_confirmados_en: '2026-01-05T00:00:00Z', plazo_edicion_hasta: '2099-12-31',
   ...extra,
 });
 
@@ -42,7 +43,7 @@ function conEvaluacion(ev, { objetivos = [] } = {}) {
     query: jest.fn(async (sql, params) => {
       ejecutado.push({ sql, params });
       if (/SELECT periodo_id FROM evaluaciones/.test(sql)) return { rows: [{ periodo_id: 7 }] };
-      if (/SELECT estado FROM config_periodo/.test(sql)) return { rows: [{ estado: ev.periodo_estado || 'activo' }] };
+      if (/SELECT estado, fase FROM config_periodo/.test(sql)) return { rows: [{ estado: ev.periodo_estado || 'activo', fase: 'evaluacion' }] };
       if (/SELECT \* FROM evaluaciones WHERE id/.test(sql)) return { rows: [ev] };
       if (/FROM detalle_objetivos/.test(sql)) return { rows: objetivos };
       if (/FROM detalle_competencias/.test(sql)) return { rows: [] };
@@ -184,7 +185,7 @@ describe('reabrir — captura el motivo y distingue si toca un resultado cerrado
     // 'lista'), así que ninguna corrección puede acabar sin motivo.
     const upd = client.ejecutado.find((e) => /SET estado='reabierta'/.test(e.sql));
     expect(upd.sql).toMatch(/ultima_correccion_motivo = CASE WHEN/);
-    expect(upd.params).toEqual([10, true, 'Reclamo formal']);  // recortado
+    expect(upd.params.slice(0, 3)).toEqual([10, true, 'Reclamo formal']);  // recortado
 
     expect(r.tras_cierre).toBe(true);
     expect(bitacoraDe(client, 'reabrir')).toMatchObject({

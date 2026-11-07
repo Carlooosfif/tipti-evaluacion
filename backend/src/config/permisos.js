@@ -91,7 +91,7 @@ const PERMISOS = {
   },
   'periodos.gestionar': {
     roles: [ADMIN],
-    descripcion: 'Crear, activar, cerrar y reabrir períodos; enviar recordatorios',
+    descripcion: 'Crear, abrir la definición de objetivos, iniciar la evaluación, cerrar y reabrir períodos; enviar recordatorios',
   },
   'periodos.ver': {
     roles: [ADMIN, EVALUADOR],
@@ -111,7 +111,7 @@ const PERMISOS = {
   },
   'evaluaciones.editar': {
     roles: [ADMIN, EVALUADOR],
-    descripcion: 'Completar evaluaciones y marcarlas como listas (el evaluador, solo las suyas)',
+    descripcion: 'Definir y confirmar objetivos, completar evaluaciones y marcarlas como listas (el evaluador, solo las suyas)',
   },
   'evaluaciones.verTodas': {
     roles: [ADMIN, LECTURA],
@@ -125,7 +125,11 @@ const PERMISOS = {
   },
   'evaluaciones.reabrir': {
     roles: [ADMIN],
-    descripcion: 'Reabrir una evaluación marcada como lista',
+    descripcion: 'Reabrir una evaluación marcada como lista y extender su plazo de edición',
+  },
+  'objetivos.desbloquear': {
+    roles: [ADMIN],
+    descripcion: 'Desbloquear los objetivos confirmados de una evaluación, con motivo',
   },
   'sincronizacion.ejecutar': {
     roles: [ADMIN],

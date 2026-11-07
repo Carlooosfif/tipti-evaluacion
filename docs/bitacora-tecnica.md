@@ -2309,6 +2309,82 @@ Segunda pasada: sin hallazgos.
 ### Esquema
 **Cambia `db/schema.sql`**. Hay una migración nueva, `2026-10-30-objetivos-simples.sql`: las bases existentes la necesitan, y la de desarrollo puede aplicarla o reconstruirse con `-v`.
 
+## 2026-11-07 — Fases del período y reapertura con plazo
+
+### Problema
+Los objetivos se definían y se evaluaban en el mismo formulario y en el mismo momento: nada separaba «acordar la meta» de «medir el resultado», y una meta se podía cambiar después de conocer el resultado. Una evaluación reabierta quedaba abierta sin límite y sin avisar al evaluador.
+
+### Decisiones tomadas (plan `docs/revisiones/2026-11-07-fases-periodo-plan.md`, D1–D11)
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Modelo de la fase | Columna `config_periodo.fase` (`definicion_objetivos`, `evaluacion`), sin tocar `estado` | `activo` sigue significando «en curso» para el índice único, la reasignación y la outbox |
+| Transiciones | CHECK de las cuatro combinaciones y `trg_periodo_transicion`; sin vuelta atrás ni cierre en definición (D2) | Estados imposibles por construcción |
+| Objetivos sin confirmar al iniciar (D1) | Siguen sin confirmar; resultados y «lista» bloqueados hasta confirmarlos | Confirmarlos solos bloquearía definiciones vacías o con pesos que no suman 100 |
+| Confirmación | Por evaluación, no por fase; los tardíos se confirman en evaluación | Un mismo mecanismo para tardíos, pendientes y desbloqueos |
+| Dónde se impone el bloqueo (D8) | Backend y `trg_detalle_objetivos_bloqueo` (definición, cantidad y, tras FP-02, traslado) | Ningún camino futuro se lo salta |
+| Guardar la definición | Las filas que sobreviven se ACTUALIZAN por `id` | Conservan resultado y comentario al desbloquear, y el autoguardado no da conflictos falsos |
+| Plazo (D3, D5) | `evaluaciones.plazo_edicion_hasta`, días calendario, último inclusive, hoy de `config/zona.js`; vencido 409 también al admin; extender solo hacia adelante | Snapshot de la fecha; el reloj lo impone el backend bajo `FOR UPDATE` |
+| Recordatorio (D4) | `outbox.encolar(..., proximoIntento)`, día anterior 08:00 Guayaquil; `VIGENCIA` cancela con `plazo_cambiado` | Sin planificador nuevo |
+| Correos | `lanzamiento` reutilizado para la apertura (solo a quien recibe evaluaciones nuevas), `inicio_evaluacion`, `objetivos_desbloqueados` (D7), `reapertura_evaluacion`, `plazo_por_vencer` | Un tipo por aviso con su permiso, vigencia y plantilla |
+| Migración de un período activo (D6) | Pasa a `evaluacion`; se confirman listas, selladas y completas; las reabiertas reciben hoy + 3 sin correo | No bloquear a quien ya está evaluando |
+
+### Alternativas descartadas
+- **Nuevos valores en `estado_periodo`:** obligaba a reinterpretar todas las consultas de `activo` (índice único, reasignación, outbox, cierre y reapertura).
+- **`DELETE` + `INSERT` al guardar la definición** (primera versión de esta tarea): cambiaba los `id` en cada autoguardado y provocaba un 409 «recarga» falso a quien seguía escribiendo.
+- **Trigger para el plazo:** duplicaría la zona horaria en SQL; un CHECK no puede depender del reloj.
+- **Editar las migraciones antiguas para FP-04:** el runner de despliegue aborta si cambia el hash de una migración registrada.
+
+### Contrapartidas
+- Una reabierta vencida y sin sellar, cerrada así, no recibe sello (D5); `cerrar` lo avisa.
+- Reasignar no avisa al nuevo evaluador; los avisos pendientes del anterior se cancelan.
+- El seed y los datos de muestra crean cada evaluación `en_progreso` y la pasan a `lista` y confirmada después de sus detalles.
+- La interfaz no ofrece reactivar un período activo para incorporados tardíos; la API sí, como antes.
+
+### Verificación
+- **`npm test`: 1689/1689 en 50 suites** (antes 1535/49). Nuevo `fases.periodo.test.js` (110): plazo, zona, iniciar, cerrar, activar, guardado, confirmación, desbloqueo, reapertura, extensión, outbox, RBAC y paridad esquema–migración.
+- **`npm run test:rbac`: 644/644** (325 de matriz sobre 68 rutas). La sonda nueva `fases.pg.mjs` recorre el ciclo por HTTP contra PostgreSQL real, comprueba estados imposibles como `app_rw` y aplica la migración sobre el esquema de `4927918` dos veces, con suma de control, idempotencia e igualdad de restricciones, triggers y funciones.
+- **`npm run build`:** correcto.
+- **`lote1.pg.cjs`** (PostgreSQL 16 desechable, puerto 55439): 39 comprobaciones.
+- **Edge headless (`lote1.formulario.cjs`):** 15 comprobaciones, cero diálogos nativos.
+- **Seed `demo` sobre una base desechable:** 5 períodos en `evaluacion`, 35 evaluaciones listas confirmadas y selladas, 105 objetivos, triggers reactivados.
+- `npm run docs:rbac` y `npm run seed:demo` regenerados.
+
+### Revisión independiente (Codex, `2026-11-06-fases-periodo.md` y `2026-11-07-fases-periodo.md`)
+| Hallazgo | Veredicto | Corrección | Test |
+|---|---|---|---|
+| FP-01 (media): confirmar con una edición inválida y el autoguardado terminado confirmaba la versión anterior | Confirmado (ejecutado) | `confirmar` valida siempre lo visible, guarda lo pendiente o fallido antes del POST y bloquea la edición mientras confirma | `formularioObjetivos.test.js`, FP-01 (4 casos con el código real); 5 sondas de la segunda pasada |
+| FP-02 (media): mover un objetivo desde una evaluación sin confirmar eludía el bloqueo del destino | Confirmado | El trigger rechaza cambiar `evaluacion_id` | `fases.pg.mjs` en la base viva y en la migrada (23514) |
+| FP-03 (media): `cerrado`/NULL pasaba el CHECK (NULL) | Confirmado | `fase IS NOT DISTINCT FROM 'evaluacion'` | `fases.pg.mjs`, INSERT cerrado/NULL (23514) |
+| FP-04 (media): reaplicar la cadena de migraciones reinstala un CHECK sin `plazo_cambiado` | Confirmado por inferencia; residual tras la segunda pasada | No se editan migraciones antiguas; condición documentada en la migración. El caso residual (adoptar con el runner una base que ya usa las fases y no tiene `deploy_control`) quedó **resuelto en la rama de despliegue**: el runner se niega a adoptar una base con datos sin `deploy_control` | En la rama de despliegue, no en esta tarea |
+
+### Hallazgos no buscados
+- La e2e de RBAC encuentra la sonda nueva por su export: un `VIGENCIA` exportado permite que la e2e use la consulta real del consumidor en vez de copiarla.
+- En esta máquina no hay Python: los scripts de edición se aplicaron con un intérprete Node mínimo.
+- `cerrar` y `reabrir` de período siguen sin `lock_timeout` propio (anterior a esta tarea).
+
+### Verificación manual en PostgreSQL (Codex, `docs/revisiones/2026-11-07-fases-periodo-pg.md`)
+**Sin hallazgos: todos los escenarios conformes.** PostgreSQL 16.15 desechable (tmpfs, solo `127.0.0.1:55483`, sesión en UTC), con los servicios reales del backend conectados como `app_rw`; superusuario solo para preparar, observar y la concesión temporal de S1. Sin HTTP ni navegador.
+
+| Grupo | Cifras |
+|---|---|
+| Concurrencia, en los dos órdenes de cada pareja, con una barrera `FOR UPDATE` real | Iniciar/confirmar: 200/200 las dos veces; el desglose describe el instante del inicio (1/0/1 o 1/1/0). Extender/guardar: 200/200, o 409/200 si el guardado llega antes; plazo final 2026-11-12. Lista/reabrir: 200/200, o 409/200. CSV/iniciar: 200/200, 1 evaluación reasignada de verdad (evaluador EVA01) |
+| Pool | 24/24 guardados reales con 200 (21–268 ms), pool de 10; al terminar, 10 libres y 0 esperando |
+| Interbloqueos | 0 en `pg_stat_database` tras todas las carreras |
+| Recordatorio programado | Programado a las 13:00 UTC (08:00 Guayaquil) y no reclamado antes: `reclamar` devuelve NULL. Adelantado su turno, se reclama y su vigencia es positiva; el consumidor lo envía (1 procesada, 1 enviada) |
+| Plazo vencido o extendido | Guardado vencido: 409 con la fecha. Recordatorio vencido o con la fecha anterior: cancelado con `plazo_cambiado`, 0 llamadas SMTP. Tras extender, guardado 200 |
+| Borde horario | A las 23:59:59Z y 00:00:00Z sigue siendo 07/11 en Guayaquil; a las 04:59:59Z vigente y a las 05:00:00Z vencido. Backend y SQL coinciden en las 4 muestras |
+| S1 | `app_rw` no crea temporales (42501). Aun con TEMP concedido solo para la sonda, con tablas y tipo de sombra en `pg_temp` y `search_path` hostil, los tres triggers rechazan (23514) y las 3 funciones fijan `pg_catalog, public, pg_temp` |
+| Histórico | Migración sobre el esquema de `HEAD`: 3/3 evaluaciones selladas idénticas en las 8 columnas comparadas. Reabrir y volver a cerrar el período migrado: 0 reselladas. Período nuevo: el primer cierre sella (3.20) y el sello sobrevive a reabrir y recerrar |
+| Desbloquear y redefinir | Los resultados y comentarios siguen al `id`: meta 20→22 y peso 100→60 conservando resultado 25 y comentario; al reordenar, cada objetivo conserva los suyos (18 y 25; ponderados 0,8 y 2,4) |
+
+**Límites que declara el informe:**
+- Son intercalaciones acotadas, con datos sintéticos y servicios directos. No demuestran la ausencia de todo interbloqueo posible ni el rendimiento con carga sostenida.
+- El SMTP se sustituyó por una captura en memoria.
+- No reprodujo FP-04, resuelto en la rama de despliegue.
+
+### Esquema
+**Cambian `db/schema.sql` y `db/seed/seed.py`.** Migración nueva `2026-11-07-fases-periodo.sql`, a aplicar con el backend detenido. La base de desarrollo debe aplicarla o reconstruirse con `-v`.
+
 ## 2026-11-07 — Despliegue en PC con Cloudflare Tunnel
 
 ### Problema
@@ -2364,5 +2440,12 @@ El único Compose era el de desarrollo: publica PostgreSQL y su perfil `dev` cor
 - Los `.ps1` sin BOM parseaban en 5.1 solo porque ningún carácter usado produce bytes que 5.1 toma por comillas (`—` o `Ó` sí los producirían).
 - Un `cd` dentro de una llamada de PowerShell persiste a las siguientes: unos comandos con rutas relativas corrieron en `backend/`. Usar rutas absolutas.
 
+### Verificación tras el merge con las fases del período
+- **Cargador demo:** `demo_loader.py` sigue a `seed.py`: períodos con `fase = 'evaluacion'`; cada evaluación nace `en_progreso` y toma su estado y su confirmación después de los detalles (el trigger nuevo rechaza objetivos de una evaluación confirmada).
+- **Runner con `2026-11-07-fases-periodo.sql`:** 18/18.
+- **Instalación vacía (bootstrap + demo):** 13 registros de control (esquema + 12); 5 períodos `cerrado/evaluacion`; 35 evaluaciones `lista`, las 35 confirmadas y selladas con puntaje al cierre; 105 objetivos; 11 colaboradores; 1 modelo activo y 7 clasificaciones.
+- **`update` sobre `tipti-prod-prueba` (ya con `deploy_control`):** respaldo de 115 653 bytes; «12 verificadas, 1 aplicadas», solo la de fases; la app retirada durante la migración. Conteos 11/35/105/336/1/7/5 iguales; control 12 → 13; bitácora 3 → 4 (el evento `migrar_fases_periodo`: 5 períodos en evaluación, 35 confirmadas listas o selladas). MD5 de sellos (estado, `cerrada_en`, `puntaje_al_cierre`, `puntaje_final`, `fecha_lista`), de los objetivos y de los 3 eventos previos de la bitácora **idénticos** antes y después. Después: cuatro servicios healthy y 200 en `/api/health` y `/api/config-empresa`.
+- **`npm test`:** 1689/1689 en 50 suites. **`npm run build`:** 856 módulos.
+
 ### Esquema
-No cambia `db/schema.sql` ni `db/migraciones/`. No hace falta reconstruir con `-v`.
+Esta tarea no cambia `db/schema.sql` ni `db/migraciones/`. El merge trae `2026-11-07-fases-periodo.sql` de `main`, que sí cambia el esquema (ver su entrada).

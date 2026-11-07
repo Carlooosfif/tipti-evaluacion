@@ -12,6 +12,13 @@ module.exports = {
     try { res.json(await svc.activar(parseInt(req.params.id, 10), req.user.correo)); }
     catch (e) { next(e); }
   },
+  iniciarEvaluacion: async (req, res, next) => {
+    try {
+      res.json(await svc.iniciarEvaluacion(parseInt(req.params.id, 10), req.user.correo,
+        { confirmar: req.body?.confirmar }));
+    }
+    catch (e) { next(e); }
+  },
   cerrar: async (req, res, next) => {
     try {
       res.json(await svc.cerrar(parseInt(req.params.id, 10), req.user.correo,

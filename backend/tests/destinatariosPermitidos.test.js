@@ -173,8 +173,11 @@ describe('outbox: cancelación', () => {
     const raiz = path.join(__dirname, '..', '..', 'db');
     const esperado = [...MOTIVOS_CANCELACION].sort();
     expect(lista(fs.readFileSync(path.join(raiz, 'schema.sql'), 'utf8'))).toEqual(esperado);
-    expect(lista(fs.readFileSync(path.join(raiz, 'migraciones', '2026-10-29-outbox-destinatario-no-permitido.sql'), 'utf8')))
+    // La lista de la migración más reciente que la reemplaza; la anterior, contenida.
+    expect(lista(fs.readFileSync(path.join(raiz, 'migraciones', '2026-11-07-fases-periodo.sql'), 'utf8')))
       .toEqual(esperado);
+    expect(esperado).toEqual(expect.arrayContaining(
+      lista(fs.readFileSync(path.join(raiz, 'migraciones', '2026-10-29-outbox-destinatario-no-permitido.sql'), 'utf8'))));
   });
 });
 

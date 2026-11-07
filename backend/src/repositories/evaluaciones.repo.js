@@ -6,6 +6,13 @@
 // ============================================================================
 const db = require('../config/db');
 const { puede } = require('../config/permisos');
+const { AppError } = require('../middleware/error');
+
+const FILTRO_OBJETIVOS = Object.freeze({
+  todos: '',
+  sin_confirmar: ' AND e.objetivos_confirmados_en IS NULL',
+  confirmados: ' AND e.objetivos_confirmados_en IS NOT NULL',
+});
 
 const CAMPOS = `
   e.id, e.anio, e.numero_periodo, e.cedula, e.nombre_colaborador, e.cargo, e.area,
@@ -23,7 +30,10 @@ const CAMPOS = `
   -- la empresa — el mismo error ya corregido en reportes.service.js, pero del
   -- lado del cliente. Es el patrón snapshot: describir el pasado se hace con el
   -- snapshot, no con la configuración de hoy.
-  p.frecuencia, p.estado AS periodo_estado`;
+  p.frecuencia, p.estado AS periodo_estado, p.fase AS periodo_fase,
+  -- Fases y plazo (2026-11-07). El DATE, como texto: sin desplazamientos de zona.
+  e.objetivos_confirmados_en, e.objetivos_confirmados_por,
+  e.plazo_edicion_hasta::text AS plazo_edicion_hasta`;
 
 // periodo_id es NOT NULL con FK, así que este JOIN siempre resuelve.
 const DESDE = `FROM evaluaciones e JOIN config_periodo p ON p.id = e.periodo_id`;
@@ -36,7 +46,7 @@ module.exports = {
   //    observador de RRHH/dirección de solo consulta, no un colaborador
   //    evaluado viendo "su" evaluación (ese modelo antiguo era incorrecto:
   //    mezclaba "colaborador evaluado" con "usuario lectura").
-  listarSegunRol: async (user, { anio, numero_periodo, estado, area, formato, evaluador, q }) => {
+  listarSegunRol: async (user, { anio, numero_periodo, estado, area, formato, evaluador, q, objetivos }) => {
     const cond = [];
     const params = [];
     if (anio)           { params.push(anio);           cond.push(`e.anio = $${params.length}`); }
@@ -47,6 +57,11 @@ module.exports = {
     // Filtro de conveniencia del admin: la CÉDULA del evaluador, no su correo.
     if (evaluador) { params.push(evaluador); cond.push(`e.cedula_evaluador_actual = $${params.length}`); }
     if (q)         { params.push(`%${q}%`);  cond.push(`e.nombre_colaborador ILIKE $${params.length}`); }
+    // Pantalla de definición de objetivos: las del período en curso que los usan.
+    if (objetivos) {
+      if (!Object.hasOwn(FILTRO_OBJETIVOS, objetivos)) throw new AppError(400, 'Filtro de objetivos inválido');
+      cond.push(`p.estado = 'activo' AND e.usa_objetivos${FILTRO_OBJETIVOS[objetivos]}`);
+    }
 
     // Filtrado de FILAS. Va por cédula: el correo del evaluador puede cambiar
     // y antes ese cambio le quitaba el acceso a todas sus asignaciones de
@@ -84,7 +99,7 @@ module.exports = {
 
   detalles: async (id) => {
     const [obj, comp] = await Promise.all([
-      db.query(`SELECT orden, objetivo, palanca, cumplimiento_minimo, cumplimiento_meta,
+      db.query(`SELECT id, orden, objetivo, palanca, cumplimiento_minimo, cumplimiento_meta,
                        cumplimiento_supera, unidad, sentido, peso_objetivo, resultado_alcanzado,
                        puntaje, puntaje_ponderado, comentario, umbrales_modo
                   FROM detalle_objetivos WHERE evaluacion_id = $1 ORDER BY orden`, [id]),
