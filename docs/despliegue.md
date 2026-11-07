@@ -1,7 +1,312 @@
 # Despliegue
 
-Notas de despliegue que afectan a la seguridad del inicio de sesión. La guía
-completa de instalación (asistente de primer arranque) es parte de la Fase 5.
+## Producción para la revisión del sábado 14: Windows y Cloudflare Tunnel
+
+Esta instalación corre en tu PC con Docker Desktop (contenedores Linux). El
+dominio público es `https://tipti-evaluacion.com`; Cloudflare Tunnel conecta
+por salida a `http://frontend:80`. No requiere VPS, abrir puertos del router,
+Caddy, certificado de origen ni GitHub Actions. La PC debe estar encendida,
+con Internet y sin suspenderse. Docker Desktop debe estar **Running**, no Paused.
+Los datos persisten en volúmenes del proyecto `tipti-prod`, separados del Compose
+de desarrollo `tipti-evaluacion`. No ejecutar el Compose de desarrollo para operar
+esta instalación. Nunca usar `down -v`, `docker volume prune` ni el seed de desarrollo.
+
+### Preparar el entorno privado
+
+Desde PowerShell, situado en la raíz del repositorio:
+
+```powershell
+docker version
+docker compose version
+Copy-Item .env.prod.example .env.prod
+notepad .env.prod
+```
+
+Si Windows bloquea los scripts locales, puedes autorizar únicamente el proceso
+actual con `Set-ExecutionPolicy -Scope Process Bypass`. No hace falta cambiar la
+política global. Los scripts resuelven el Compose desde su propia ubicación.
+
+Genera un secreto nuevo para **cada una** de `POSTGRES_PASSWORD`,
+`APP_RW_PASSWORD`, `ANALYTICS_RO_PASSWORD`, `JWT_SECRET` y `SERVICE_TOKEN`:
+
+```powershell
+$bytes = New-Object byte[] 32
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($bytes)
+([BitConverter]::ToString($bytes)).Replace('-', '').ToLowerInvariant()
+$rng.Dispose()
+```
+
+Repite el bloque cinco veces y pega cada resultado en su variable. Son 64
+caracteres hexadecimales, seguros para las URLs internas. No uses las claves
+de `.env.example`. No cambies las contraseñas de DB en un `.env` que ya tenga
+volumen: eso no rota las claves de PostgreSQL; el runner detectará la discrepancia.
+
+Completa `.env.prod` (no sube a git):
+
+| Variables | Contenido |
+|---|---|
+| Los cinco secretos anteriores | Valores independientes generados localmente |
+| `SMTP_USER` | Cuenta completa dedicada de Zoho |
+| `SMTP_PASS` | Contraseña de Zoho; de aplicación si usas 2FA |
+| `SMTP_FROM` | La misma cuenta o un alias autorizado suyo |
+| `CLOUDFLARE_TUNNEL_TOKEN` | Token privado del túnel remoto; solo necesario al publicar |
+| `BOOTSTRAP_SUPERADMIN_CEDULA`, `_NOMBRE`, `_CORREO` | Identidad de Sistemas, cédula de hasta 15 caracteres, correo que recibirá códigos |
+| `BOOTSTRAP_ADMIN_CEDULA`, `_NOMBRE`, `_CORREO` | Identidad distinta de RRHH; las mismas reglas |
+| `FRONTEND_PORT` | Puerto libre local, por defecto 18080; nunca 5432, 4098 o 4099 para las pruebas |
+| `APP_URL_PUBLICA`, `CORS_ORIGINS` | `https://tipti-evaluacion.com` |
+
+En los nombres anteriores `_NOMBRE` y `_CORREO` reemplazan el sufijo `_CEDULA`;
+la plantilla contiene los seis nombres completos. Para usar el perfil demo
+con las identidades originales puedes elegir las cédulas/correos de las dos
+cuentas de `db/seed/demo.json`; también admite tus propias cuentas bootstrap.
+
+Compose fija `NODE_ENV=production`, `AUTH_MODE=correo`,
+`SMTP_HOST=smtppro.zoho.com`, `SMTP_PORT=465`, `SMTP_SECURE=true`.
+No habilita Mailpit, login simulado, destinatarios SMTP de desarrollo ni
+generador HTTP de datos de muestra. No montamos la fuente corporativa simulada
+de desarrollo: una sincronización no puede sobrescribir datos de la revisión.
+Si una clave SMTP contiene `$`, usa comillas simples en el archivo `.env.prod`
+para evitar interpolación; no compartas ese archivo ni captures `compose config`
+con valores expandidos. Las plantillas nunca contienen claves reales.
+
+### Crear el túnel (solo cuando quieras publicar)
+
+1. Tener `tipti-evaluacion.com` en la cuenta Cloudflare y sus nameservers
+   delegados. Conservar los MX, SPF, DKIM y DMARC de Zoho; los registros de
+   correo son solo DNS, nunca proxied.
+2. En Cloudflare Zero Trust / Cloudflare One, abrir **Networks / Tunnels**
+   (en la navegación nueva, **Networking / Tunnels**), crear un túnel de tipo
+   **Cloudflared**, con nombre identificable para tu PC, y elegir Docker.
+3. Copiar únicamente el token de ejecución a `CLOUDFLARE_TUNNEL_TOKEN` en tu
+   `.env.prod`. No pegar en git el comando que muestra Cloudflare.
+4. Añadir hostname público / published application route: hostname
+   `tipti-evaluacion.com` (sin subdominio), tipo **HTTP**, URL **frontend:80**.
+   El servicio completo es `http://frontend:80`, no localhost ni el dominio
+   público. No introducir una política Access con login adicional salvo que
+   quieras deliberadamente una segunda barrera de acceso para la revisión.
+5. Cloudflare crea el registro DNS asociado al túnel. Si ya existe un A/AAAA/
+   CNAME para ese hostname, revisar y sustituir el registro conflictivo en
+   lugar de mantener dos destinos. Excluir `/api/*` de cualquier regla de caché
+   personalizada; no usar «Cache Everything» para la API.
+6. Arrancar con `-Publicar`, comprobar túnel **Healthy**, abrir el dominio y
+   probar códigos de correo en ambos buzones. No hay ninguna regla de entrada
+   al router: cloudflared establece la conexión saliente cifrada.
+
+La imagen de cloudflared incorpora wget para consultar `/ready` en su puerto
+interno 2000; ese puerto no se publica. El token se entrega como variable
+`TUNNEL_TOKEN` al proceso `tunnel run`, no como argumento en la línea de comandos.
+Documentación oficial: [crear el túnel](https://developers.cloudflare.com/tunnel/get-started/),
+[rutas públicas](https://developers.cloudflare.com/tunnel/concepts/routing/) y
+[estado del conector](https://developers.cloudflare.com/tunnel/guides/kubernetes/).
+
+### Primer arranque y operaciones manuales
+
+Primero crea las cuentas y luego, **si deseas datos demo**, carga el perfil:
+
+```powershell
+.\deploy\ejecutar.ps1 bootstrap
+.\deploy\ejecutar.ps1 demo
+.\deploy\ejecutar.ps1 up
+# Al publicar, usar esto en lugar del up anterior:
+.\deploy\ejecutar.ps1 up -Publicar
+.\deploy\ejecutar.ps1 status
+```
+
+El argumento es la acción explícita. `bootstrap` y `demo` construyen imágenes,
+detienen la app, ejecutan el runner y dejan la app detenida. `up` ejecuta el
+runner e inicia sin insertar cuentas o datos de muestra. Estas tres acciones
+(y un `docker compose up` directo) usan el runner en modo `--sin-pendientes`:
+inicializa una base vacía o verifica una al día, pero si hay migraciones
+pendientes sobre datos existentes se detiene y pide `update`, el único camino
+que respalda antes de migrar. Los scripts funcionan en Windows PowerShell 5.1
+(el `powershell.exe` de Windows) y en PowerShell 7.
+
+Bootstrap solo se ejecuta una vez con unas identidades: repetirlo con las
+mismas no hace nada; con otras `BOOTSTRAP_*` (un `.env` editado) se niega, en
+vez de crear un segundo superadministrador. Las cuentas de administrador
+posteriores se gestionan desde la aplicación. `-Publicar` activa exclusivamente
+el perfil `tunnel`; sin él no se conecta a Cloudflare y además se detiene un
+túnel que estuviera ejecutándose. El perfil `ops` solo se usa con `run`, no con
+un `up --profile ops` general.
+
+Los comandos de bajo nivel equivalentes, con la app **ya detenida** y migrada,
+son explícitos también:
+
+```powershell
+docker compose --env-file .env.prod -f docker-compose.prod.yml --profile ops run --rm --no-deps tools bootstrap
+docker compose --env-file .env.prod -f docker-compose.prod.yml --profile ops run --rm --no-deps tools demo --confirm-demo
+```
+
+Bootstrap crea las dos cuentas activas de origen manual y configuración mínima
+con sus correos exactos permitidos. Repetir con los mismos datos no las duplica;
+una identidad en conflicto falla sin sobrescribir. No asigna formato evaluable
+a las cuentas de sistema ni crea contraseñas de usuario: se entra con código
+enviado a Zoho.
+
+Demo exige que solo existan las dos cuentas bootstrap y el dominio vacío.
+Inserta los cuatro formatos, el evaluador, siete personas y cinco períodos
+cerrados (35 evaluaciones) de `demo.json`; conserva tus dos cuentas de sistema
+en vez de insertar otras dos. No borra tablas ni desactiva triggers. Permite los
+correos exactos demo en la configuración, nunca un dominio personal completo.
+Entrena con la cohorte sintética de 150 personas del módulo analítico, registra
+origen/métricas, persiste el modelo y clasifica a los siete empleados. Repetir
+una carga completada es inocuo; un fallo del entrenamiento deja registrada la
+fase de datos y permite reintentar sin insertarlos otra vez. Una nueva tentativa
+de entrenamiento puede registrar otra versión si la anterior falló a medio camino.
+
+Abre `http://127.0.0.1:18080` (o tu `FRONTEND_PORT`) para probar la SPA/API. Las
+URLs de los correos siguen apuntando al dominio público. Los datos demo incluyen
+correos: no pedir códigos ni activar avisos para esos contactos salvo que
+controles sus buzones. Para comprobar entrega usa las dos cuentas bootstrap.
+El estado healthy comprueba HTTP y DB según el servicio, **no** que Zoho acepte
+una contraseña o que Cloudflare esté publicado sin el perfil del túnel.
+
+### Actualizar sin perder datos
+
+Antes de cambiar de versión, guarda respaldo, revisión actual y copia privada
+de `.env.prod`. Obtén la versión nueva sin sobrescribir cambios de otra rama.
+Desde esa versión:
+
+```powershell
+.\deploy\ejecutar.ps1 update -BackupDirectory "$env:USERPROFILE\TiptiRespaldos" -Publicar
+```
+
+Omite `-Publicar` para seguir local. Construye antes de cerrar el servicio,
+detiene y retira contenedores de app y túnel, conserva DB y volúmenes, respalda,
+ejecuta un runner nuevo y arranca solo si este termina con éxito. Si falla,
+la app queda detenida; corregir la causa y repetir. No arreglarlo borrando datos.
+No hacer `docker compose up` directamente para actualizar contenedores existentes:
+`depends_on` no detiene un backend que ya estaba ejecutándose.
+
+El runner crea roles con las claves privadas antes del esquema y ejecuta
+`schema.sql` solo en una base vacía. Luego aplica todos los `*.sql` ordenados
+por nombre completo. `deploy_control.migrations` conserva nombre, SHA-256 y fecha;
+cuerpo SQL y registro comparten transacción. Un hash cambiado o archivo histórico
+faltante detiene la operación. No hay eliminación de datos. El runner conserva
+intactos los SQL originales y respeta los bloques DO/funciones al retirar solo
+su transacción exterior. Se rechazan formatos transaccionales no compatibles.
+Un advisory lock impide dos runners a la vez; conexiones de los roles de app
+impiden migrar mientras la app está conectada. Además se rechazan, en el nivel
+superior de cada SQL, `DELETE`, `TRUNCATE` y `DROP TABLE/SCHEMA/DATABASE/OWNED/
+SEQUENCE/MATERIALIZED VIEW`. Es un filtro, no una garantía: no inspecciona el
+interior de bloques `DO` ni `ALTER TABLE ... DROP COLUMN`; esos se revisan al
+escribir la migración.
+
+**Una base con datos y sin `deploy_control` no se adopta.** Si el runner
+encuentra objetos en la base pero no su registro de migraciones, se detiene
+**antes** de crear roles, esquema o registro, y explica el procedimiento. Sin
+registro no sabe qué migraciones ya tiene esa base, y reaplicarlas sobre datos
+que quizá ya usaron la versión nueva puede fallar o romperlos (FP-04 de
+`revisiones/2026-11-07-fases-periodo.md`). El único traslado soportado es un
+respaldo de `respaldar.ps1` (que conserva `deploy_control`) restaurado con
+`restaurar.ps1 -EnInstalacionVacia`; ver «Trasladar o recuperar una instalación».
+Una base que nunca tuvo el runner (la de desarrollo, por ejemplo) no se
+traslada: se instala en base vacía y se carga con bootstrap/demo o la carga CSV.
+
+`2026-11-07-fases-periodo.sql` exige el backend detenido; `update` lo detiene
+**antes** de aplicarla. Ensayada el 2026-11-07 sobre una instalación con la
+demo y el registro del runner: solo se aplicó esa migración, los 5 períodos
+cerrados quedaron en fase `evaluacion` y las 35 evaluaciones confirmadas por
+`migracion`, con sellos, puntajes, objetivos y bitácora previa idénticos (un
+evento nuevo, `migrar_fases_periodo`). En una instalación nueva, `demo` carga
+los períodos ya en fase `evaluacion` y las evaluaciones confirmadas.
+
+### Respaldo manual y restauración aislada
+
+```powershell
+.\deploy\respaldar.ps1 -Destino "$env:USERPROFILE\TiptiRespaldos"
+# Usar la ruta concreta devuelta por el comando anterior:
+.\deploy\restaurar.ps1 -Archivo "$env:USERPROFILE\TiptiRespaldos\<archivo>.dump" -BaseAislada tipti_restore_ensayo
+```
+
+El respaldo usa `pg_dump -Fc` del contenedor PostgreSQL 16, valida su índice,
+lo copia de forma binaria con `docker cp` y guarda SHA-256. La carpeta debe
+estar fuera del repo: protégela con permisos de Windows y copia también fuera
+de la PC si necesitas resistir la pérdida del equipo. No hay tarea diaria ni
+retención automática en este alcance. No borrar respaldos automáticamente.
+
+La restauración comprueba SHA-256, crea una base **nueva** cuyo nombre debe
+empezar con `tipti_restore_`, restaura con ACL y propietarios y vuelve a quitar
+TEMPORARY. Si ya existe, falla sin tocarla. No usa `--clean`, DROP ni sustituye
+`tipti_eval`; sirve para ensayar y revisar sin afectar la app. Usa los roles ya
+creados en ese PostgreSQL: un dump de base no incluye contraseñas/roles globales.
+La restauración es de una sola transacción: si falla, la base queda vacía.
+
+### Trasladar o recuperar una instalación
+
+Para llevar la instalación a otra PC, o recuperarla en volúmenes nuevos, se
+restaura un respaldo de `respaldar.ps1` en la base de un proyecto **vacío**:
+
+```powershell
+# En la PC (o proyecto) de destino, con su propio .env.prod y sin bootstrap/up previos:
+.\deploy\restaurar.ps1 -Archivo "$env:USERPROFILE\TiptiRespaldos\<archivo>.dump" -EnInstalacionVacia
+.\deploy\ejecutar.ps1 update -BackupDirectory "$env:USERPROFILE\TiptiRespaldos"
+```
+
+`-EnInstalacionVacia` comprueba el checksum y que el respaldo contiene
+`deploy_control.migrations`; mira la base **antes** de detener nada y, si
+tiene cualquier objeto, se niega sin parar la app. Si está vacía, el runner lo
+vuelve a verificar bajo su bloqueo, crea `app_rw` y `analytics_ro` con las
+claves de **este** `.env.prod` (pueden ser distintas a las de origen) y se
+restaura en una sola transacción. Después, `update` aplica las migraciones que
+el respaldo no tuviera, tras respaldar. Si el destino ya tiene datos, usar otro
+nombre de proyecto (`-Project tipti-prod-<nombre>`), nunca vaciarlo.
+
+El dump contiene la referencia del modelo, pero el archivo joblib está en otro
+volumen. Para un respaldo completo de la revisión, con app detenida, copia
+también `/app/modelos` desde un contenedor del volumen (por ejemplo, analytics
+antes de retirarlo con `down`) mediante `docker cp`; conserva juntos dump,
+modelos y revisión del código. No se restaura el modelo ejecutando pickle/joblib
+de origen desconocido. En una restauración DB aislada dentro del mismo proyecto
+el volumen original de modelos sigue intacto. El [ensayo de restauración y sus
+resultados](revisiones/2026-11-07-despliegue-resultado.md) verifica DB; no cambia
+el destino de conexión de la aplicación.
+
+Para comparar el ensayo con el original:
+
+```powershell
+$db = docker compose --env-file .env.prod -f docker-compose.prod.yml ps -q db
+docker exec $db psql -U postgres -d tipti_eval -c 'SELECT count(*) FROM evaluaciones; SELECT count(*) FROM bitacora;'
+docker exec $db psql -U postgres -d tipti_restore_ensayo -c 'SELECT count(*) FROM evaluaciones; SELECT count(*) FROM bitacora;'
+```
+
+Una recuperación real se prepara sobre otro proyecto/volúmenes, verificando
+conteos, permisos, triggers y modelos antes de cambiar el destino del túnel.
+No hay rollback SQL automático: volver a imágenes/código anterior solo si es
+compatible con el esquema actual; si no, recuperar el respaldo previo en una
+pila separada. Conservar la base fallida y tener presente que el respaldo no
+contiene escrituras posteriores a su fecha.
+
+### Prueba local aislada y apagado
+
+Una prueba no usa `.env` ni los volúmenes de desarrollo. Copiar la plantilla
+a `.env.prod.test`, generar cinco secretos independientes, usar cuentas de prueba
+y elegir un puerto libre (por ejemplo, uno devuelto por TcpListener con puerto 0).
+No activar `-Publicar`. Las credenciales Zoho ficticias permiten probar arranque
+pero **no** prueban entrega; para ella necesitas credenciales válidas y buzones
+controlados. No sustituir Zoho por Mailpit ni cambiar NODE_ENV a test.
+
+```powershell
+.\deploy\ejecutar.ps1 bootstrap -EnvFile .env.prod.test -Project tipti-prod-prueba
+.\deploy\ejecutar.ps1 demo -EnvFile .env.prod.test -Project tipti-prod-prueba
+.\deploy\ejecutar.ps1 up -EnvFile .env.prod.test -Project tipti-prod-prueba
+.\deploy\ejecutar.ps1 status -EnvFile .env.prod.test -Project tipti-prod-prueba
+# Apagar prueba o producción, conservando todos sus volúmenes:
+.\deploy\ejecutar.ps1 down -EnvFile .env.prod.test -Project tipti-prod-prueba
+.\deploy\ejecutar.ps1 down
+```
+
+Los servicios persistentes tienen `restart: unless-stopped`; migrate y tools
+son tareas efímeras con `restart: "no"`. Un healthcheck no reinicia por sí solo
+un contenedor unhealthy. La única publicación al host es frontend en loopback.
+El limitador por IP del backend confía en un salto Nginx: con el túnel adicional,
+sin ajustar el origen de IP en Nginx, agruparía visitantes bajo la IP del conector;
+tenerlo presente al ensayar muchos logins. No se modifica `backend/src` para ello.
+
+Las secciones siguientes conservan los detalles de autenticación y seguridad
+del proyecto; las instrucciones de Mailpit/Compose de desarrollo no se aplican
+a esta pila de producción.
 
 ## Método de acceso (`AUTH_MODE`)
 

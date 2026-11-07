@@ -2384,3 +2384,68 @@ Los objetivos se definían y se evaluaban en el mismo formulario y en el mismo m
 
 ### Esquema
 **Cambian `db/schema.sql` y `db/seed/seed.py`.** Migración nueva `2026-11-07-fases-periodo.sql`, a aplicar con el backend detenido. La base de desarrollo debe aplicarla o reconstruirse con `-v`.
+
+## 2026-11-07 — Despliegue en PC con Cloudflare Tunnel
+
+### Problema
+El único Compose era el de desarrollo: publica PostgreSQL y su perfil `dev` corre un seed que vacía todas las tablas y desactiva un trigger de auditoría. No había forma segura de instalar el sistema para la revisión del sábado 14, ni de llevar una base existente al esquema nuevo con trazabilidad, ni de respaldar y restaurar. El alcance final (reemplazó un plan de VPS) es una PC Windows con Docker Desktop, un túnel de Cloudflare y Zoho por TLS implícito (`smtppro.zoho.com:465`).
+
+### Decisiones tomadas (plan `docs/revisiones/2026-11-07-despliegue-plan.md`)
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Pila | `docker-compose.prod.yml`, proyecto `tipti-prod`. Solo el frontend se publica, en `127.0.0.1`; cloudflared, en el perfil `tunnel`, sale hacia Cloudflare | Sin puertos de router ni base expuesta |
+| Configuración segura | Compose fija `NODE_ENV=production`, `AUTH_MODE=correo`, Zoho 465 con TLS y deja vacías las listas de desarrollo; `validar.js` decide | El `.env.prod` solo se interpola: no puede inyectar otra variable |
+| Runner de migraciones | `deploy/operaciones.py`: bloqueo consultivo, roles con claves del `.env` antes de `schema.sql` (solo en base vacía), `deploy_control.migrations` con SHA-256, cada SQL y su registro en la misma transacción, hash cambiado o archivo ausente = alto | Los SQL siguen intactos; un fallo no deja nada a medias |
+| App detenida al migrar | El runner exige que no haya sesiones de `app_rw`/`analytics_ro`; `ejecutar.ps1` detiene y retira los contenedores antes | Hay migraciones que exigen ausencia de escritores |
+| Base existente sin registro (FP-04) | **Se niega antes de aplicar nada**, con el procedimiento soportado en el mensaje | Sin registro no se sabe qué migraciones tiene; reaplicarlas sobre datos que ya usaron la versión nueva rompe |
+| Pendientes y respaldo | El servicio `migrate` corre por defecto con `--sin-pendientes`; solo `ejecutar.ps1 update` (tras `respaldar.ps1`) aplica pendientes a datos | El plan exige respaldo antes de migrar |
+| Bootstrap | `tools bootstrap`, a mano: dos cuentas de sistema desde `BOOTSTRAP_*`, huella de identidades en `deploy_control.operations` | Repetir es inocuo; otras identidades no crean un segundo superadmin |
+| Demo | `tools demo --confirm-demo`, carga aditiva de `demo.json` sin `seed.py`, conserva las cuentas de bootstrap, entrena con la cohorte sintética y clasifica a 7; fases registradas | Nunca automática ni destructiva; un fallo de entrenamiento se reanuda sin duplicar datos |
+| Respaldo | `pg_dump -Fc` del contenedor, índice validado, `docker cp` binario, `.sha256` antes del renombrado, fuera del repo | Sin puerto de base; un `.dump` visible siempre tiene checksum |
+| Restauración | Ensayo en `tipti_restore_*` nueva, o `-EnInstalacionVacia` en la base de un proyecto vacío (exige `deploy_control` en el dump); una sola transacción | Nunca encima de datos ni de la base en uso |
+
+### Alternativas descartadas
+- **VPS con Caddy, Origin CA y GitHub Actions:** era el plan inicial; el alcance de la revisión es una PC con túnel.
+- **Montar los SQL en el directorio de inicialización de la imagen de PostgreSQL:** crearía roles con claves de desarrollo y no lleva registro.
+- **Adoptar una base sin registro marcando las migraciones como aplicadas:** a ciegas, no se sabe si lo están.
+- **Restaurar encima de la base en uso con `--clean`:** borra antes de saber si el respaldo sirve.
+
+### Contrapartidas
+- «Con datos» se interpreta como «con cualquier objeto»; una base que nunca tuvo el runner (la de desarrollo) no se traslada: se instala vacía y se carga.
+- `up` falla si hay pendientes: hay que usar `update`. Es lo buscado.
+- Copiar el volumen de modelos es manual; la restauración trae la base, no el `.joblib`.
+- Las claves y el token del túnel se ven con `docker inspect` (modelo de Compose).
+- El limitador por IP verá la IP del conector del túnel; no se tocó `backend/src`.
+
+### Verificación
+- **Implementación (Codex, `2026-11-07-despliegue-resultado.md`):** `npm test` 1535/1535; build 854 módulos; runner 10/10; base vacía con 11 migraciones y 12 registros de control; bootstrap + demo: 11 colaboradores, 35 evaluaciones, 1 modelo (accuracy 0,9933), 7 clasificaciones, 3 eventos de bitácora, sin cambios al repetir; fallo inducido de migración: Compose código 1 y backend sin arrancar; restauración aislada en 3,092 s con conteos y hashes iguales en 21 tablas.
+- **Revisión:** runner **18/18** en PostgreSQL 16 aislado; con el runner mutado, los tests de FP-04 y del modo estricto fallan. Ensayo completo con Windows PowerShell 5.1: respaldo → restauración `-EnInstalacionVacia` en otro proyecto con otras cinco claves (35 evaluaciones, 12 registros) → `up` estricto con 0 aplicadas y 200 en `/api/health` y `/api/config-empresa`. Restaurar encima de datos: código 1, app sin detener, conteos 35/11/3/12/2 intactos. `migrate` por defecto con un SQL pendiente montado: código 1, nada aplicado. `npm test` 1535/1535 y build correcto.
+
+### Revisión independiente (Claude, `docs/revisiones/2026-11-07-despliegue-revision.md`)
+| Hallazgo | Veredicto | Corrección | Test |
+|---|---|---|---|
+| R-01 (media) FP-04: adoptaba una base con datos sin `deploy_control` y aplicaba todas las migraciones | Confirmado | Negativa antes de roles/esquema/registro, `MENSAJE_ADOPCION` | `test_existing_data_without_control_is_not_adopted` (falla con mutación) |
+| R-02 (media) el procedimiento de traslado no existía | Confirmado | `restaurar.ps1 -EnInstalacionVacia` + `preparar-restauracion` | 2 unitarias + ensayo real |
+| R-03 (media) `up`/bootstrap/demo migraban pendientes sin respaldo | Confirmado | `--sin-pendientes` por defecto; solo `update` aplica | `test_pending_migration_rejected_outside_update` (falla con mutación) + prueba CLI |
+| R-04 (media) bootstrap con otras identidades creaba otro superadmin | Confirmado | Huella en `deploy_control.operations` | `test_bootstrap_repeat_is_noop_and_other_identities_rejected` |
+| R-05 (baja) `.ps1` sin BOM: tildes corruptas en PowerShell 5.1 | Confirmado | BOM UTF-8 | Análisis en 5.1 y todos los ensayos en 5.1 |
+| R-06 (baja) rutas relativas resueltas contra el directorio del proceso | Confirmado | `Resolve-TiptiPath` | Respaldo con ruta relativa tras `Set-Location` |
+| R-07 (baja) `.dump` visible antes de su `.sha256` | Confirmado | Checksum antes del renombrado | Respaldos del ensayo |
+| R-08 (baja) clave de rol distinta: mensaje genérico; carrera con la sesión de comprobación | Confirmado / inferido | Mensaje explícito; espera de 5 s | `test_migration_rejected_with_app_connection` |
+| R-09 (baja) no rechazaba `DROP TABLE/SCHEMA/…` | Confirmado | Rechazo en el nivel superior; límite documentado | 2 tests de parser |
+| R-10 (baja) restauración aislada a medias si fallaba | Confirmado | `--single-transaction` | Ensayo |
+| R-11 (baja) la corrección de R-02 detenía la app antes de negarse | Confirmado | Lectura previa antes de detener | Ensayo con la app en servicio |
+
+### Hallazgos no buscados
+- Los `.ps1` sin BOM parseaban en 5.1 solo porque ningún carácter usado produce bytes que 5.1 toma por comillas (`—` o `Ó` sí los producirían).
+- Un `cd` dentro de una llamada de PowerShell persiste a las siguientes: unos comandos con rutas relativas corrieron en `backend/`. Usar rutas absolutas.
+
+### Verificación tras el merge con las fases del período
+- **Cargador demo:** `demo_loader.py` sigue a `seed.py`: períodos con `fase = 'evaluacion'`; cada evaluación nace `en_progreso` y toma su estado y su confirmación después de los detalles (el trigger nuevo rechaza objetivos de una evaluación confirmada).
+- **Runner con `2026-11-07-fases-periodo.sql`:** 18/18.
+- **Instalación vacía (bootstrap + demo):** 13 registros de control (esquema + 12); 5 períodos `cerrado/evaluacion`; 35 evaluaciones `lista`, las 35 confirmadas y selladas con puntaje al cierre; 105 objetivos; 11 colaboradores; 1 modelo activo y 7 clasificaciones.
+- **`update` sobre `tipti-prod-prueba` (ya con `deploy_control`):** respaldo de 115 653 bytes; «12 verificadas, 1 aplicadas», solo la de fases; la app retirada durante la migración. Conteos 11/35/105/336/1/7/5 iguales; control 12 → 13; bitácora 3 → 4 (el evento `migrar_fases_periodo`: 5 períodos en evaluación, 35 confirmadas listas o selladas). MD5 de sellos (estado, `cerrada_en`, `puntaje_al_cierre`, `puntaje_final`, `fecha_lista`), de los objetivos y de los 3 eventos previos de la bitácora **idénticos** antes y después. Después: cuatro servicios healthy y 200 en `/api/health` y `/api/config-empresa`.
+- **`npm test`:** 1689/1689 en 50 suites. **`npm run build`:** 856 módulos.
+
+### Esquema
+Esta tarea no cambia `db/schema.sql` ni `db/migraciones/`. El merge trae `2026-11-07-fases-periodo.sql` de `main`, que sí cambia el esquema (ver su entrada).

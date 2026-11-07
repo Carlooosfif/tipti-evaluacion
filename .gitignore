@@ -3,6 +3,10 @@ dist/
 __pycache__/
 *.joblib
 .env
+.env.*
+!.env.example
+!.env.prod.example
+deploy/.test/
 coverage/
 .pytest_cache/
 .claude/settings.local.json
