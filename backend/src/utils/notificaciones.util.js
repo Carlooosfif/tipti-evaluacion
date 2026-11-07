@@ -22,6 +22,10 @@ const PERMISO_POR_TIPO = Object.freeze({
   evaluacion_lista: 'evaluaciones.reabrir',   // quien puede reabrirla
   lanzamiento: 'evaluaciones.editar',          // quien tiene que completarlas
   recordatorio: 'evaluaciones.editar',
+  inicio_evaluacion: 'evaluaciones.editar',
+  objetivos_desbloqueados: 'evaluaciones.editar',
+  reapertura_evaluacion: 'evaluaciones.editar',
+  plazo_por_vencer: 'evaluaciones.editar',
 });
 
 // Si la cuenta sigue en regla pero el aviso ya no aplica, el motivo depende
@@ -30,13 +34,17 @@ const MOTIVO_SI_YA_NO_APLICA = Object.freeze({
   evaluacion_lista: 'ya_no_lista',          // se reabrió antes de enviar el aviso
   lanzamiento: 'sin_asignaciones',          // ya no evalúa a nadie en ese período (o se cerró)
   recordatorio: 'sin_pendientes',           // ya terminó (o el período se cerró)
+  inicio_evaluacion: 'sin_asignaciones',    // ya no tiene evaluaciones por completar
+  objetivos_desbloqueados: 'sin_pendientes', // ya los volvió a confirmar
+  reapertura_evaluacion: 'plazo_cambiado',  // el plazo se extendió, se reasignó o ya está lista
+  plazo_por_vencer: 'plazo_cambiado',       // lo anterior, o el plazo ya pasó
 });
 
 // La misma lista cerrada que el CHECK notificaciones_outbox_cancelacion_check.
 const MOTIVOS_CANCELACION = Object.freeze([
   'cuenta_inexistente', 'cuenta_inactiva', 'sin_permiso', 'sin_pendientes',
   'sin_asignaciones', 'ya_no_lista', 'plantilla_retirada', 'sin_destinatario',
-  'destinatario_no_permitido',
+  'destinatario_no_permitido', 'plazo_cambiado',
 ]);
 
 // Decide si un aviso puede salir. Pura: recibe la cuenta tal como está AHORA
@@ -63,14 +71,41 @@ const plantillas = {
     asunto: `Evaluación lista: ${nombre} (${etiqueta})`,
     cuerpo: `La evaluación de ${nombre} (${etiqueta}) fue marcada como revisada y lista.${pie(url)}`,
   }),
-  lanzamiento: ({ etiqueta, mensaje, asignadas, url }) => ({
-    asunto: `Inicio del período de evaluación ${etiqueta}`,
-    cuerpo: `${mensaje || `Se abrió el período de evaluación ${etiqueta}.`}\n\n` +
-            `Tienes ${asignadas} evaluación(es) asignada(s) en este período.${pie(url)}`,
+  // Apertura de la definición de objetivos, y también el aviso de evaluaciones
+  // nuevas de quien se incorporó después (reactivar).
+  lanzamiento: ({ etiqueta, mensaje, asignadas, conObjetivos, url }) => ({
+    asunto: `Definición de objetivos del período ${etiqueta}`,
+    cuerpo: `${mensaje || `Se abrió la definición de objetivos del período ${etiqueta}.`}\n\n` +
+            `Tienes ${asignadas} evaluación(es) nueva(s) asignada(s) en este período, ` +
+            `${conObjetivos} con objetivos por definir y confirmar.${pie(url)}`,
   }),
-  recordatorio: ({ etiqueta, mensaje, pendientes, url }) => ({
+  inicioEvaluacion: ({ etiqueta, asignadas, url }) => ({
+    asunto: `Inicio de la evaluación del período ${etiqueta}`,
+    cuerpo: `Comenzó la evaluación del período ${etiqueta}: ya puedes ingresar los resultados y las ` +
+            `competencias.\n\nTienes ${asignadas} evaluación(es) por completar.${pie(url)}`,
+  }),
+  recordatorio: ({ etiqueta, mensaje, pendientes, definicion = false, url }) => (definicion ? {
+    asunto: `Recordatorio: ${pendientes} evaluaciones con objetivos por confirmar (${etiqueta})`,
+    cuerpo: `${mensaje || 'Tienes objetivos por definir y confirmar.'}${pie(url)}`,
+  } : {
     asunto: `Recordatorio: ${pendientes} evaluaciones pendientes (${etiqueta})`,
     cuerpo: `${mensaje || 'Tienes evaluaciones pendientes por completar.'}${pie(url)}`,
+  }),
+  objetivosDesbloqueados: ({ nombre, etiqueta, url }) => ({
+    asunto: `Objetivos desbloqueados: ${nombre} (${etiqueta})`,
+    cuerpo: `El administrador desbloqueó los objetivos de ${nombre} (${etiqueta}). ` +
+            `Revísalos y vuelve a confirmarlos para continuar.${pie(url)}`,
+  }),
+  reaperturaEvaluacion: ({ nombre, etiqueta, fecha, extension = false, url }) => ({
+    asunto: `${extension ? 'Plazo extendido' : 'Evaluación reabierta'}: ${nombre} (${etiqueta})`,
+    cuerpo: `${extension ? `Se extendió el plazo de la evaluación de ${nombre} (${etiqueta}).`
+      : `La evaluación de ${nombre} (${etiqueta}) fue reabierta.`} ` +
+            `Puedes editarla hasta el ${fecha}, inclusive.${pie(url)}`,
+  }),
+  plazoPorVencer: ({ nombre, etiqueta, fecha, url }) => ({
+    asunto: `El plazo vence pronto: ${nombre} (${etiqueta})`,
+    cuerpo: `La evaluación reabierta de ${nombre} (${etiqueta}) se puede editar hasta el ${fecha}, ` +
+            `inclusive. Después quedará bloqueada.${pie(url)}`,
   }),
 };
 

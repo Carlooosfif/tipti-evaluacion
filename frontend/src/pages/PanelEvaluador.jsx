@@ -147,6 +147,15 @@ export default function PanelEvaluador() {
                 <td>{e.formato_codigo}</td>
                 <td><span className={claseColor(e.puntaje_final)}>{e.puntaje_final ?? '—'}</span></td>
                 <td><span className={`chip ${e.estado}`}>{e.estado.replace('_', ' ')}</span>{' '}
+                  {e.periodo_estado === 'activo' && e.periodo_fase === 'definicion_objetivos' && (
+                    <span className="chip manual" style={{ fontSize: 10 }}>definición de objetivos</span>
+                  )}
+                  {e.plazo_vencido && (
+                    <span className="chip atencion_prioritaria" style={{ fontSize: 10 }}
+                      title={`El plazo de edición venció el ${(e.plazo_edicion_hasta || '').split('-').reverse().join('/')}`}>
+                      plazo vencido
+                    </span>
+                  )}
                   {e.es_muestra && <span className="chip manual" style={{ fontSize: 10 }}>muestra</span>}
                   {/* H8: la corrección posterior al cierre se ve en el listado,
                       no solo abriendo la evaluación. */}

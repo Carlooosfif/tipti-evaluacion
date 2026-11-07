@@ -15,7 +15,7 @@ const db = require('../src/config/db');
 const periodos = require('../src/services/periodos.service');
 
 const ACTIVO = { id: 7, anio: 2026, numero_periodo: 3, frecuencia: 'trimestral',
-                 estado: 'activo', cerrado_en: null };
+                 estado: 'activo', fase: 'evaluacion', cerrado_en: null };
 const CERRADO = { ...ACTIVO, estado: 'cerrado', cerrado_en: '2026-09-30T00:00:00Z' };
 
 // client falso que responde por patrón de SQL

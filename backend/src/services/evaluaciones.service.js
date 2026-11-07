@@ -3,6 +3,17 @@
 // ----------------------------------------------------------------------------
 // Ciclo de vida:  en_progreso ──marcar_lista──▶ lista ──reabrir(admin)──▶
 //                 reabierta ──marcar_lista──▶ lista ...
+//
+// FASES Y OBJETIVOS (2026-11-07). La definición de los objetivos se separó de los
+// resultados: se guarda y se confirma aparte (guardarObjetivos, confirmarObjetivos)
+// y, una vez confirmada, solo el admin la desbloquea (desbloquearObjetivos). Los
+// resultados, las competencias y las observaciones solo se escriben con el período
+// en fase de evaluación.
+//
+// PLAZO DE REAPERTURA. Una evaluación reabierta se edita hasta plazo_edicion_hasta,
+// inclusive, con «hoy» en la zona de la empresa. Vencido, 409 también para el admin
+// (D5): la salida es extenderPlazo, con motivo.
+//
 // Reglas aplicadas aquí (no en el frontend):
 //   * Solo el evaluador asignado (o el admin) edita; solo en estados editables.
 //   * Cada guardado parcial RECALCULA los puntajes con el motor y deja delta
@@ -25,7 +36,10 @@ const { AppError } = require('../middleware/error');
 const motor = require('./motor.service');
 const { puede, rolesCon } = require('../config/permisos');
 const outboxRepo = require('../repositories/outbox.repo');
-const { etiquetaDesdeSnapshot } = require('../utils/periodo.util');
+const empresaRepo = require('../repositories/empresa.repo');
+const { etiquetaDesdeSnapshot, plazoEdicion, sumarDias, fechaLegible, fechaTexto,
+        DIAS_PLAZO_DEFECTO, DIAS_PLAZO_MAXIMO } = require('../utils/periodo.util');
+const zona = require('../config/zona');
 const { PERMISO_POR_TIPO, plantillas } = require('../utils/notificaciones.util');
 const { APP_URL_PUBLICA } = require('../config/env');
 
@@ -40,19 +54,127 @@ async function transaccion(trabajo) {
 }
 const EDITABLES = ['en_progreso', 'reabierta'];
 
+// Motivo de desbloquear objetivos o extender un plazo: de 10 a 1000 caracteres.
+function motivoLargo(motivo, accion) {
+  const t = validacion.texto(typeof motivo === 'string' ? motivo : '', 1000);
+  if (!t || [...t].length < 10) throw new AppError(400, `El motivo para ${accion} debe tener al menos 10 caracteres`);
+  return t;
+}
+
+// Días de plazo: entero de 1 a 60, como número o como texto de dígitos. Un campo
+// vacío no vale 0: Number('') y Number(null) lo serían sin este filtro.
+function diasPlazo(valor) {
+  const esNumero = typeof valor === 'number' || (typeof valor === 'string' && /^\s*\d+\s*$/.test(valor));
+  const dias = esNumero ? Number(valor) : NaN;
+  if (!Number.isInteger(dias) || dias < 1 || dias > DIAS_PLAZO_MAXIMO) {
+    throw new AppError(400, `Los días de plazo deben ser un número entero entre 1 y ${DIAS_PLAZO_MAXIMO}`);
+  }
+  return dias;
+}
+
+// Lo que se exige para escribir en una evaluación, en cualquier fase: período no
+// cerrado (salvo corrección de una sellada), estado editable y plazo vigente.
+function exigirEditable(ev, mensajeEstado) {
+  if (!estaCerrada(ev) && ev.periodo_estado === 'cerrado') throw new AppError(409, 'El período está cerrado; pide al administrador que lo reabra para completar esta evaluación');
+  if (!EDITABLES.includes(ev.estado)) throw new AppError(409, mensajeEstado);
+  const plazo = plazoEdicion(ev, zona.hoy());
+  if (!plazo.vigente) {
+    throw new AppError(409, `El plazo para editar esta evaluación venció el ${plazo.hasta ? fechaLegible(plazo.hasta) : '(sin fecha)'}; pide al administrador que lo extienda.`);
+  }
+}
+
+// Resultados, competencias, observaciones y marcar lista: solo en evaluación.
+function exigirFaseEvaluacion(ev) {
+  if (ev.periodo_fase !== 'evaluacion') {
+    throw new AppError(409, 'El período está en definición de objetivos: la evaluación todavía no ha comenzado');
+  }
+}
+
+const objetivosConfirmados = (ev) => ev.objetivos_confirmados_en !== null && ev.objetivos_confirmados_en !== undefined;
+
+// Qué le falta a una definición para poder confirmarse. Sin resultados: esos se
+// exigen al marcar lista.
+function faltantesDefinicion(objetivos) {
+  const faltantes = [];
+  if (!objetivos.length) faltantes.push('sin objetivos registrados');
+  if (objetivos.some((o) => ['cumplimiento_minimo', 'cumplimiento_meta', 'cumplimiento_supera'].some((k) => o[k] === null))) {
+    faltantes.push('objetivos con metas incompletas');
+  }
+  if (objetivos.length && !validacion.pesos(objetivos, true)) {
+    const suma = objetivos.reduce((a, o) => a + Math.round(Number(o.peso_objetivo) * 100), 0) / 100;
+    faltantes.push(`el peso de los objetivos suma ${suma}% (debe sumar 100%)`);
+  }
+  return faltantes;
+}
+
+// La definición, para la bitácora: comparar dos confirmaciones da el antes y el
+// después. Sin resultados, puntajes ni comentarios.
+const definicionParaBitacora = (objetivos) => objetivos.map((o) => ({
+  orden: o.orden, objetivo: o.objetivo, sentido: o.sentido, unidad: o.unidad ?? null, palanca: o.palanca ?? null,
+  minimo: o.cumplimiento_minimo === null ? null : Number(o.cumplimiento_minimo),
+  meta: o.cumplimiento_meta === null ? null : Number(o.cumplimiento_meta),
+  supera: o.cumplimiento_supera === null ? null : Number(o.cumplimiento_supera),
+  peso: Number(o.peso_objetivo), modo: o.umbrales_modo,
+}));
+
+// El evaluador actual, tal como está AHORA, si puede recibir un aviso de evaluación
+// (el mismo permiso que el consumidor revalida al enviar: H3).
+async function evaluadorNotificable(client, ev, tipo) {
+  const { rows } = await client.query(
+    `SELECT cedula, correo, rol, activo_app FROM colaboradores WHERE cedula = $1`, [ev.cedula_evaluador_actual]);
+  const c = rows[0];
+  if (!c || !c.activo_app || !c.correo || !puede({ rol: c.rol }, PERMISO_POR_TIPO[tipo])) return null;
+  return c;
+}
+
+async function etiquetaDe(client, ev) {
+  const { rows } = await client.query(
+    `SELECT anio, numero_periodo, frecuencia FROM config_periodo WHERE id=$1`, [ev.periodo_id]);
+  return etiquetaDesdeSnapshot(rows[0] || ev);
+}
+
+// Aviso de reapertura o extensión con la fecha límite, y su recordatorio programado
+// para el día anterior a las 08:00 (D4). Si esa hora ya pasó, no se programa: el
+// aviso de ahora ya lleva la fecha. Ver VIGENCIA en outbox.repo.js: extender deja
+// obsoleto el recordatorio anterior, que al llegar su hora se cancela.
+async function notificarPlazo(client, ev, hasta, { extension = false, ahora = new Date() } = {}) {
+  const evaluador = await evaluadorNotificable(client, ev, 'reapertura_evaluacion');
+  if (!evaluador) return false;
+  const etiqueta = await etiquetaDe(client, ev);
+  const fecha = fechaLegible(hasta);
+  const comunes = { cedula: evaluador.cedula, contexto: { evaluacion_id: ev.id, plazo: hasta }, para: evaluador.correo };
+  const marca = ahora.toISOString();
+  await outboxRepo.encolar(client, { ...comunes,
+    clave: `reapertura:${ev.id}:${evaluador.cedula}:${marca}`,
+    tipo: 'reapertura_evaluacion',
+    ...plantillas.reaperturaEvaluacion({ nombre: ev.nombre_colaborador, etiqueta, fecha, extension, url: APP_URL_PUBLICA }),
+  });
+  const momento = zona.instanteLocal(sumarDias(hasta, -1), '08:00');
+  if (momento > ahora) {
+    await outboxRepo.encolar(client, { ...comunes,
+      clave: `plazo_por_vencer:${ev.id}:${evaluador.cedula}:${marca}`,
+      tipo: 'plazo_por_vencer',
+      proximoIntento: momento,
+      ...plantillas.plazoPorVencer({ nombre: ev.nombre_colaborador, etiqueta, fecha, url: APP_URL_PUBLICA }),
+    });
+  }
+  return true;
+}
+
 // Una evaluación fue cerrada como resultado oficial si lleva el sello.
 const estaCerrada = (ev) => ev.cerrada_en !== null && ev.cerrada_en !== undefined;
 
 async function cargarEvaluacion(client, id, paraActualizar = false, bloquearColaboradores = false) {
   if (paraActualizar) {
+    await client.query("SET LOCAL lock_timeout = '5s'");
     const { rows: vinculo } = await client.query('SELECT periodo_id FROM evaluaciones WHERE id=$1', [id]);
     if (!vinculo.length) throw new AppError(404, 'Evaluación no encontrada');
-    const { rows: periodos } = await client.query('SELECT estado FROM config_periodo WHERE id=$1 FOR SHARE', [vinculo[0].periodo_id]);
+    const { rows: periodos } = await client.query('SELECT estado, fase FROM config_periodo WHERE id=$1 FOR SHARE', [vinculo[0].periodo_id]);
     // La outbox referencia colaboradores: tomar su bloqueo antes de la evaluación.
     if (bloquearColaboradores) await client.query('LOCK TABLE public.colaboradores IN ROW SHARE MODE');
     const { rows: bloqueadas } = await client.query('SELECT * FROM evaluaciones WHERE id=$1 FOR UPDATE', [id]);
     if (!bloqueadas.length || bloqueadas[0].periodo_id !== vinculo[0].periodo_id) throw new AppError(409, 'La evaluación cambió de período');
-    return { ...bloqueadas[0], periodo_estado: periodos[0]?.estado };
+    return { ...bloqueadas[0], periodo_estado: periodos[0]?.estado, periodo_fase: periodos[0]?.fase };
   }
   const { rows } = await client.query(
     `SELECT * FROM evaluaciones WHERE id = $1 ${paraActualizar ? 'FOR UPDATE' : ''}`, [id]);
@@ -172,64 +294,34 @@ async function registrarCorreccion(client, ev, puntajesNuevos, usuario) {
 }
 
 module.exports = {
-  // Guardado parcial (autosave). Payload:
-  //   { observaciones?, objetivos?: [...reemplazo completo...],
+  // Guardado parcial (autosave) del formulario. Payload:
+  //   { observaciones?, objetivos?: [{orden, resultado_alcanzado?, comentario?}],
   //     competencias?: [{competencia, orden_item, puntaje, comentario}] }
+  // La definición de los objetivos NO entra por aquí: ver guardarObjetivos.
   guardarParcial: async (id, payload, user) => {
     payload = validacion.validarParcial(payload);
     return transaccion(async (client) => {
       const ev = await cargarEvaluacion(client, id, true);
       exigirAutoridad(user, ev);
-      if (!estaCerrada(ev) && ev.periodo_estado === 'cerrado') throw new AppError(409, 'El período está cerrado; pide al administrador que lo reabra para completar esta evaluación');
-      if (!EDITABLES.includes(ev.estado)) {
-        throw new AppError(409,
-          `La evaluación está en estado '${ev.estado}' y no admite edición`);
-      }
+      exigirEditable(ev, `La evaluación está en estado '${ev.estado}' y no admite edición`);
+      exigirFaseEvaluacion(ev);
 
-      // Objetivos: semántica de reemplazo (el evaluador define sus KPIs).
-      // El evaluador SOLO ingresa metas, sentido, peso y resultado_alcanzado;
-      // puntaje y puntaje_ponderado los deriva SIEMPRE el motor (RB-08) — el
-      // cliente nunca envía un puntaje.
+      // Solo el resultado y el comentario de cada objetivo, y con los objetivos
+      // ya confirmados. Puntaje y ponderado los deriva SIEMPRE el motor (RB-08)
+      // en recalcularYPersistir: el cliente nunca envía un puntaje.
       if (payload.objetivos) {
-        // Umbrales automáticos (2026-10-30): el mínimo y el supera salen de la
-        // meta con los porcentajes GUARDADOS en la evaluación, no con los
-        // vigentes. Con una meta que no admite cálculo (0 o negativa, colapso,
-        // fuera de rango), 400: el evaluador tiene que definirlos a mano.
-        const pcts = { pctMinimo: Number(ev.pct_minimo_meta), pctSupera: Number(ev.pct_supera_meta) };
-        payload.objetivos = payload.objetivos.map((o, i) => {
-          if (o.umbrales_modo !== 'auto') return o;
-          const r = calcularUmbrales(o.cumplimiento_meta, o.sentido, pcts);
-          if (r.manual) {
-            throw new AppError(400, `Objetivo ${i + 1}, campo cumplimiento_meta: ${r.mensaje}`,
-              { objetivo: i + 1, campo: 'cumplimiento_meta', motivo: r.manual });
-          }
-          return { ...o, cumplimiento_minimo: r.minimo, cumplimiento_supera: r.supera };
-        });
-        await client.query(
-          `DELETE FROM detalle_objetivos WHERE evaluacion_id=$1`, [id]);
-        let orden = 0;
+        if (ev.usa_objetivos && !objetivosConfirmados(ev)) {
+          throw new AppError(409, 'Confirma los objetivos antes de ingresar los resultados');
+        }
         for (const o of payload.objetivos) {
-          orden += 1;
-          const peso = o.peso_objetivo ?? 100;
-          const puntaje = motor.puntajeDesdeResultado({
-            resultado_alcanzado: o.resultado_alcanzado ?? null,
-            cumplimiento_minimo: o.cumplimiento_minimo ?? null,
-            cumplimiento_meta: o.cumplimiento_meta ?? null,
-            cumplimiento_supera: o.cumplimiento_supera ?? null,
-            sentido: o.sentido || 'directa',
-          });
-          const puntajePonderado = puntaje !== null ? validacion.decimal(puntaje * peso / 100, 4) : null;
-          await client.query(
-            `INSERT INTO detalle_objetivos
-               (evaluacion_id, orden, objetivo, palanca, cumplimiento_minimo,
-                cumplimiento_meta, cumplimiento_supera, unidad, sentido,
-                peso_objetivo, resultado_alcanzado, puntaje, puntaje_ponderado, comentario, umbrales_modo)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-            [id, orden, o.objetivo, o.palanca || null,
-             o.cumplimiento_minimo ?? null, o.cumplimiento_meta ?? null, o.cumplimiento_supera ?? null,
-             o.unidad || null, o.sentido || 'directa', peso,
-             o.resultado_alcanzado ?? null, puntaje, puntajePonderado, o.comentario || null,
-             o.umbrales_modo || 'manual']);
+          const campos = [];
+          const valores = [id, o.orden];
+          if ('resultado_alcanzado' in o) { valores.push(o.resultado_alcanzado); campos.push(`resultado_alcanzado=$${valores.length}`); }
+          if ('comentario' in o) { valores.push(o.comentario); campos.push(`comentario=$${valores.length}`); }
+          if (!campos.length) continue;
+          const { rowCount } = await client.query(
+            `UPDATE detalle_objetivos SET ${campos.join(', ')} WHERE evaluacion_id=$1 AND orden=$2`, valores);
+          if (!rowCount) throw new AppError(400, `No existe el objetivo número ${o.orden} en esta evaluación`);
         }
       }
 
@@ -276,10 +368,8 @@ module.exports = {
     return transaccion(async (client) => {
       const ev = await cargarEvaluacion(client, id, true, true);
       exigirAutoridad(user, ev);
-      if (!estaCerrada(ev) && ev.periodo_estado === 'cerrado') throw new AppError(409, 'El período está cerrado; pide al administrador que lo reabra para completar esta evaluación');
-      if (!EDITABLES.includes(ev.estado)) {
-        throw new AppError(409, `La evaluación ya está en estado '${ev.estado}'`);
-      }
+      exigirEditable(ev, `La evaluación ya está en estado '${ev.estado}'`);
+      exigirFaseEvaluacion(ev);
 
       const d = await leerDetalles(client, ev.id);
       const faltantes = [];
@@ -287,6 +377,7 @@ module.exports = {
       for (const c of d.competencias) { validacion.numero(c.puntaje, { almacenado: true, decimales: 1, min: 1, max: 5 }); validacion.texto(c.comentario, 2000); }
       validacion.texto(ev.observaciones, 5000);
       if (ev.usa_objetivos) {
+        if (!objetivosConfirmados(ev)) faltantes.push('objetivos sin confirmar');
         if (!d.objetivos.length) faltantes.push('sin objetivos registrados');
         if (d.objetivos.some((o) => ['cumplimiento_minimo', 'cumplimiento_meta', 'cumplimiento_supera', 'resultado_alcanzado'].some(k => o[k] === null)))
           faltantes.push('objetivos sin resultado alcanzado (o con metas incompletas)');
@@ -305,7 +396,7 @@ module.exports = {
       const { detalles: _detalles, ...puntajes } = await recalcularYPersistir(client, ev, user.correo);
       const { rows: marcada } = await client.query(
         `UPDATE evaluaciones
-            SET estado='lista', fecha_lista=now(), marcada_lista_por=$2
+            SET estado='lista', fecha_lista=now(), marcada_lista_por=$2, plazo_edicion_hasta=NULL
           WHERE id=$1 RETURNING fecha_lista`, [id, user.correo]);
       const encoladas = await notificarLista(client, ev, marcada[0]?.fecha_lista, user);
       await client.query(
@@ -322,7 +413,9 @@ module.exports = {
   // Reapertura RF-02: exclusiva del administrador, con motivo obligatorio. La
   // ruta ya la protege con el mismo permiso; esto es defensa en profundidad
   // para quien invoque el servicio por otro camino.
-  reabrir: async (id, motivo, user) => {
+  // Fija el plazo de edición (D3): `dias_plazo` o, sin él, los vigentes de la
+  // configuración. La fecha queda guardada en la evaluación y se avisa al evaluador.
+  reabrir: async (id, motivo, user, { dias_plazo } = {}) => {
     if (!puede(user, 'evaluaciones.reabrir')) {
       throw new AppError(403, 'Solo el administrador puede reabrir evaluaciones');
     }
@@ -331,8 +424,10 @@ module.exports = {
     if (!motivo) {
       throw new AppError(400, 'El motivo de reapertura es obligatorio');
     }
+    const diasPedidos = dias_plazo === undefined ? null : diasPlazo(dias_plazo);
     return transaccion(async (client) => {
-      const ev = await cargarEvaluacion(client, id, true);
+      // La outbox referencia colaboradores: su bloqueo antes del de la evaluación.
+      const ev = await cargarEvaluacion(client, id, true, true);
       if (ev.estado !== 'lista') {
         throw new AppError(409, 'Solo se reabren evaluaciones en estado lista');
       }
@@ -342,16 +437,21 @@ module.exports = {
       // quedar sin motivo: el motivo ya es obligatorio arriba, y desde aquí
       // acompaña a la marca que verá el PDF.
       const tras = estaCerrada(ev);
+      const empresa = diasPedidos === null ? await empresaRepo.obtener(client) : null;
+      const dias = diasPedidos ?? empresa?.dias_plazo_reapertura ?? DIAS_PLAZO_DEFECTO;
+      const hasta = sumarDias(zona.hoy(), dias);
       await client.query(
         `UPDATE evaluaciones
             SET estado='reabierta',
-                ultima_correccion_motivo = CASE WHEN $2 THEN $3 ELSE ultima_correccion_motivo END
-          WHERE id=$1`, [id, tras, motivo.trim()]);
+                ultima_correccion_motivo = CASE WHEN $2 THEN $3 ELSE ultima_correccion_motivo END,
+                plazo_edicion_hasta = $4::date
+          WHERE id=$1`, [id, tras, motivo.trim(), hasta]);
       await client.query(
         `INSERT INTO bitacora (evaluacion_id, usuario, accion, detalle)
          VALUES ($1,$2,'reabrir',$3)`,
         [id, user.correo, JSON.stringify({
           motivo: motivo.trim(),
+          plazo_edicion_hasta: hasta,
           // Deja explícito en la auditoría que esta reapertura toca un
           // resultado YA CERRADO, que es el caso delicado.
           tras_cierre: tras,
@@ -359,7 +459,177 @@ module.exports = {
                        puntaje_al_cierre: ev.puntaje_al_cierre === null
                          ? null : Number(ev.puntaje_al_cierre) } : {}),
         })]);
-      return { id, estado: 'reabierta', tras_cierre: tras };
+      const notificado = await notificarPlazo(client, ev, hasta);
+      return { id, estado: 'reabierta', tras_cierre: tras, plazo_edicion_hasta: hasta, evaluador_notificado: notificado };
+    });
+  },
+
+  // Extiende el plazo de una reabierta, también si ya venció (D5: es la salida).
+  // No sirve para acortar: la fecha nueva debe ser posterior a la actual.
+  extenderPlazo: async (id, { motivo, dias_plazo } = {}, user) => {
+    if (!puede(user, 'evaluaciones.reabrir')) {
+      throw new AppError(403, 'Solo el administrador puede extender el plazo');
+    }
+    const motivoLimpio = motivoLargo(motivo, 'extender el plazo');
+    const dias = diasPlazo(dias_plazo);
+    return transaccion(async (client) => {
+      const ev = await cargarEvaluacion(client, id, true, true);
+      if (ev.estado !== 'reabierta') throw new AppError(409, 'Solo se extiende el plazo de una evaluación reabierta');
+      const anterior = fechaTexto(ev.plazo_edicion_hasta);
+      const hasta = sumarDias(zona.hoy(), dias);
+      if (anterior && hasta <= anterior) {
+        throw new AppError(409, `La fecha nueva (${fechaLegible(hasta)}) debe ser posterior a la actual (${fechaLegible(anterior)})`);
+      }
+      await client.query(`UPDATE evaluaciones SET plazo_edicion_hasta = $2::date WHERE id=$1`, [id, hasta]);
+      await client.query(
+        `INSERT INTO bitacora (evaluacion_id, usuario, accion, detalle)
+         VALUES ($1,$2,'extender_plazo',$3)`,
+        [id, user.correo, JSON.stringify({ motivo: motivoLimpio, plazo_anterior: anterior, plazo_nuevo: hasta })]);
+      const notificado = await notificarPlazo(client, ev, hasta, { extension: true });
+      return { id, estado: 'reabierta', plazo_edicion_hasta: hasta, evaluador_notificado: notificado };
+    });
+  },
+
+  // Definición de los objetivos: reemplazo completo, en cualquier fase, mientras no
+  // estén confirmados. Las filas que sobreviven se ACTUALIZAN, emparejadas por `id`:
+  // conservan su resultado y su comentario (si no, desbloquear en plena evaluación
+  // los borraría) y su id, así que seguir escribiendo mientras llega la respuesta de
+  // un autoguardado no da un conflicto falso. El evaluador SOLO ingresa metas,
+  // sentido y peso; puntaje y puntaje_ponderado los deriva SIEMPRE el motor (RB-08)
+  // en recalcularYPersistir.
+  guardarObjetivos: async (id, payload, user) => {
+    const { objetivos: entrada } = validacion.validarDefinicion(payload);
+    return transaccion(async (client) => {
+      const ev = await cargarEvaluacion(client, id, true);
+      exigirAutoridad(user, ev);
+      if (!ev.usa_objetivos) throw new AppError(409, 'Esta evaluación no usa objetivos');
+      exigirEditable(ev, `La evaluación está en estado '${ev.estado}' y no admite edición`);
+      if (objetivosConfirmados(ev)) {
+        throw new AppError(409, 'Los objetivos ya están confirmados; solo el administrador puede desbloquearlos');
+      }
+      // Umbrales automáticos (2026-10-30): el mínimo y el supera salen de la meta
+      // con los porcentajes GUARDADOS en la evaluación, no con los vigentes. Con
+      // una meta que no admite cálculo (0 o negativa, colapso, fuera de rango),
+      // 400: el evaluador tiene que definirlos a mano.
+      const pcts = { pctMinimo: Number(ev.pct_minimo_meta), pctSupera: Number(ev.pct_supera_meta) };
+      const objetivos = entrada.map((o, i) => {
+        if (o.umbrales_modo !== 'auto') return o;
+        const r = calcularUmbrales(o.cumplimiento_meta, o.sentido, pcts);
+        if (r.manual) {
+          throw new AppError(400, `Objetivo ${i + 1}, campo cumplimiento_meta: ${r.mensaje}`,
+            { objetivo: i + 1, campo: 'cumplimiento_meta', motivo: r.manual });
+        }
+        return { ...o, cumplimiento_minimo: r.minimo, cumplimiento_supera: r.supera };
+      });
+      const { rows: actuales } = await client.query(
+        `SELECT id FROM detalle_objetivos WHERE evaluacion_id=$1`, [id]);
+      const existentes = new Set(actuales.map((a) => a.id));
+      const usados = new Set();
+      for (const o of objetivos) {
+        if (o.id === undefined || o.id === null) continue;
+        if (!existentes.has(o.id) || usados.has(o.id)) {
+          throw new AppError(409, 'La definición cambió desde que abriste esta pantalla; recarga la página');
+        }
+        usados.add(o.id);
+      }
+      await client.query(
+        `DELETE FROM detalle_objetivos WHERE evaluacion_id=$1 AND NOT (id = ANY($2::int[]))`, [id, [...usados]]);
+      // El orden es único: se aparta antes de reasignarlo, por si quitar un objetivo
+      // desplaza a los siguientes.
+      await client.query(`UPDATE detalle_objetivos SET orden = -orden WHERE evaluacion_id=$1`, [id]);
+      let orden = 0;
+      for (const o of objetivos) {
+        orden += 1;
+        const definicion = [orden, o.objetivo, o.palanca || null,
+          o.cumplimiento_minimo ?? null, o.cumplimiento_meta ?? null, o.cumplimiento_supera ?? null,
+          o.unidad || null, o.sentido || 'directa', o.peso_objetivo, o.umbrales_modo || 'manual'];
+        if (o.id !== undefined && o.id !== null) {
+          await client.query(
+            `UPDATE detalle_objetivos
+                SET orden=$3, objetivo=$4, palanca=$5, cumplimiento_minimo=$6, cumplimiento_meta=$7,
+                    cumplimiento_supera=$8, unidad=$9, sentido=$10, peso_objetivo=$11, umbrales_modo=$12
+              WHERE evaluacion_id=$1 AND id=$2`, [id, o.id, ...definicion]);
+        } else {
+          await client.query(
+            `INSERT INTO detalle_objetivos
+               (evaluacion_id, orden, objetivo, palanca, cumplimiento_minimo,
+                cumplimiento_meta, cumplimiento_supera, unidad, sentido, peso_objetivo, umbrales_modo)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, [id, ...definicion]);
+        }
+      }
+      const { detalles, ...puntajes } = await recalcularYPersistir(client, ev, user.correo);
+      await client.query(
+        `INSERT INTO bitacora (evaluacion_id, usuario, accion, detalle)
+         VALUES ($1,$2,'editar_objetivos',$3)`,
+        [id, user.correo, JSON.stringify({ objetivos: definicionParaBitacora(detalles.objetivos), puntajes })]);
+      // H8: cambiar la definición de un resultado ya cerrado también es corregirlo.
+      let correccion = null;
+      if (estaCerrada(ev)) correccion = await registrarCorreccion(client, ev, puntajes, user.correo);
+      return { id, estado: ev.estado, ...puntajes, objetivos: detalles.objetivos,
+               ...(correccion ? { corregida_tras_cierre: true, ...correccion } : {}) };
+    });
+  },
+
+  // Confirma la definición: al terminar, queda bloqueada para el evaluador.
+  confirmarObjetivos: async (id, user) => transaccion(async (client) => {
+    const ev = await cargarEvaluacion(client, id, true);
+    exigirAutoridad(user, ev);
+    if (!ev.usa_objetivos) throw new AppError(409, 'Esta evaluación no usa objetivos');
+    exigirEditable(ev, `La evaluación está en estado '${ev.estado}' y no admite edición`);
+    if (objetivosConfirmados(ev)) throw new AppError(409, 'Los objetivos ya están confirmados');
+    const { objetivos: guardados } = await leerDetalles(client, ev.id);
+    const objetivos = guardados.map((o, i) => validacion.objetivo(o, true, i + 1));
+    const faltantes = faltantesDefinicion(objetivos);
+    if (faltantes.length) throw new AppError(422, 'Los objetivos no están completos', faltantes);
+    const { rows } = await client.query(
+      `UPDATE evaluaciones SET objetivos_confirmados_en=now(), objetivos_confirmados_por=$2
+        WHERE id=$1 RETURNING objetivos_confirmados_en, objetivos_confirmados_por`, [id, user.correo]);
+    await client.query(
+      `INSERT INTO bitacora (evaluacion_id, usuario, accion, detalle)
+       VALUES ($1,$2,'confirmar_objetivos',$3)`,
+      [id, user.correo, JSON.stringify({ objetivos: definicionParaBitacora(objetivos) })]);
+    return { id, objetivos_confirmados_en: rows[0]?.objetivos_confirmados_en,
+             objetivos_confirmados_por: rows[0]?.objetivos_confirmados_por };
+  }),
+
+  // Solo el admin, con motivo y bitácora. Una evaluación 'lista' se reabre antes:
+  // la base no admite una lista sin confirmar.
+  desbloquearObjetivos: async (id, motivo, user) => {
+    if (!puede(user, 'objetivos.desbloquear')) {
+      throw new AppError(403, 'Solo el administrador puede desbloquear los objetivos');
+    }
+    const motivoLimpio = motivoLargo(motivo, 'desbloquear los objetivos');
+    return transaccion(async (client) => {
+      const ev = await cargarEvaluacion(client, id, true, true);
+      if (!ev.usa_objetivos) throw new AppError(409, 'Esta evaluación no usa objetivos');
+      if (!objetivosConfirmados(ev)) throw new AppError(409, 'Los objetivos no están confirmados');
+      if (ev.estado === 'lista') throw new AppError(409, 'La evaluación está lista: reábrela antes de desbloquear sus objetivos');
+      if (!estaCerrada(ev) && ev.periodo_estado === 'cerrado') {
+        throw new AppError(409, 'El período está cerrado; pide al administrador que lo reabra para completar esta evaluación');
+      }
+      const { objetivos } = await leerDetalles(client, ev.id);
+      await client.query(
+        `UPDATE evaluaciones SET objetivos_confirmados_en=NULL, objetivos_confirmados_por=NULL WHERE id=$1`, [id]);
+      await client.query(
+        `INSERT INTO bitacora (evaluacion_id, usuario, accion, detalle)
+         VALUES ($1,$2,'desbloquear_objetivos',$3)`,
+        [id, user.correo, JSON.stringify({ motivo: motivoLimpio, confirmados_en: ev.objetivos_confirmados_en,
+          confirmados_por: ev.objetivos_confirmados_por, objetivos: definicionParaBitacora(objetivos) })]);
+      let notificado = false;
+      const evaluador = await evaluadorNotificable(client, ev, 'objetivos_desbloqueados');
+      if (evaluador) {
+        const etiqueta = await etiquetaDe(client, ev);
+        await outboxRepo.encolar(client, {
+          clave: `objetivos_desbloqueados:${ev.id}:${evaluador.cedula}:${new Date().toISOString()}`,
+          tipo: 'objetivos_desbloqueados',
+          cedula: evaluador.cedula,
+          contexto: { evaluacion_id: ev.id },
+          para: evaluador.correo,
+          ...plantillas.objetivosDesbloqueados({ nombre: ev.nombre_colaborador, etiqueta, url: APP_URL_PUBLICA }),
+        });
+        notificado = true;
+      }
+      return { id, objetivos_confirmados_en: null, evaluador_notificado: notificado };
     });
   },
 };

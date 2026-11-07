@@ -13,6 +13,8 @@
 //     config.repo.js::seccionesVigentes y periodo.util.js::configDesdeSecciones).
 //   * Pre-instanciación: se crean las filas de competencias desde el catálogo,
 //     con puntaje NULL: el evaluador solo califica, no construye la estructura.
+//   * Fases (2026-11-07): activar ABRE LA DEFINICIÓN DE OBJETIVOS; la evaluación
+//     empieza con iniciarEvaluacion. Reactivar no cambia la fase.
 //   * Exclusión explícita: quien NO es evaluable (sin formato, con formato
 //     desactivado, sin evaluador o con un evaluador no válido — ver
 //     utils/evaluabilidad.util.js) queda fuera de la generación y se reporta
@@ -126,7 +128,9 @@ module.exports = {
   listar: async () => {
     const { rows } = await db.query(
       `SELECT p.*, (SELECT COUNT(*) FROM evaluaciones e WHERE e.periodo_id = p.id) AS evaluaciones,
-              (SELECT COUNT(*) FROM evaluaciones e WHERE e.periodo_id = p.id AND e.estado='lista') AS listas
+              (SELECT COUNT(*) FROM evaluaciones e WHERE e.periodo_id = p.id AND e.estado='lista') AS listas,
+              (SELECT COUNT(*) FROM evaluaciones e WHERE e.periodo_id = p.id AND e.usa_objetivos
+                  AND e.objetivos_confirmados_en IS NULL) AS objetivos_sin_confirmar
          FROM config_periodo p ORDER BY p.anio DESC, p.numero_periodo DESC`);
     const dias = await diasActivacion();
     const hoy = zona.hoy();
@@ -209,7 +213,8 @@ module.exports = {
 
       try {
         await client.query(
-          `UPDATE config_periodo SET estado='activo' WHERE id=$1`, [id]);
+          `UPDATE config_periodo SET estado='activo', fase=COALESCE(fase, 'definicion_objetivos')
+            WHERE id=$1`, [id]);
       } catch (e) {
         if (e.code === '23505') throw new AppError(409, 'Ya existe otro período activo');
         throw e;
@@ -349,33 +354,46 @@ module.exports = {
       // aviso de un período que no se abrió. Un correo por evaluador, agrupado
       // por CÉDULA y dirigido a su correo VIGENTE (mismo criterio que los
       // recordatorios: el snapshot dice a quién se asignó; para escribirle
-      // hace falta su correo de hoy). La clave hace idempotente la reactivación.
+      // hace falta su correo de hoy).
       // H3: solo cuentas con el permiso que el consumidor revalida al enviar
       // (PERMISO_POR_TIPO): si no, el aviso se encolaría para cancelarse.
-      const { rows: evaluadores } = await client.query(
-        `SELECT c.cedula, c.correo, COUNT(*)::int AS asignadas
-           FROM evaluaciones e
-           JOIN colaboradores c ON c.cedula = e.cedula_evaluador_actual
-          WHERE e.periodo_id = $1 AND c.activo_app AND c.rol::text = ANY($2::text[])
-          GROUP BY c.cedula, c.correo ORDER BY c.cedula`, [id, rolesCon(PERMISO_POR_TIPO.lanzamiento)]);
+      //
+      // Solo a quien recibió evaluaciones EN ESTA llamada (2026-11-07). La
+      // primera vez la clave es la de siempre; al reactivar lleva el id de su
+      // primera evaluación nueva: con la clave fija, un evaluador con un
+      // incorporado tardío no recibía ningún aviso. Reintentar sigue sin duplicar.
+      const reactivacion = periodo.estado === 'activo';
       let encoladas = 0;
-      for (const ev of evaluadores) {
-        const ok = await outboxRepo.encolar(client, {
-          clave: `lanzamiento:${id}:${ev.cedula}`,
-          tipo: 'lanzamiento',
-          cedula: ev.cedula,
-          contexto: { periodo_id: id },
-          para: ev.correo,
-          ...plantillas.lanzamiento({ etiqueta, mensaje: periodo.mensaje_lanzamiento,
-                                      asignadas: ev.asignadas, url: APP_URL_PUBLICA }),
-        });
-        if (ok) encoladas += 1;
+      if (nuevas.length) {
+        const { rows: evaluadores } = await client.query(
+          `SELECT c.cedula, c.correo, COUNT(*)::int AS asignadas,
+                  COUNT(*) FILTER (WHERE e.usa_objetivos)::int AS con_objetivos,
+                  MIN(e.id) AS primera
+             FROM evaluaciones e
+             JOIN colaboradores c ON c.cedula = e.cedula_evaluador_actual
+            WHERE e.id = ANY($1::bigint[]) AND c.activo_app AND c.rol::text = ANY($2::text[])
+            GROUP BY c.cedula, c.correo ORDER BY c.cedula`,
+          [nuevas, rolesCon(PERMISO_POR_TIPO.lanzamiento)]);
+        for (const ev of evaluadores) {
+          const ok = await outboxRepo.encolar(client, {
+            clave: reactivacion ? `lanzamiento:${id}:${ev.cedula}:${ev.primera}` : `lanzamiento:${id}:${ev.cedula}`,
+            tipo: 'lanzamiento',
+            cedula: ev.cedula,
+            contexto: { periodo_id: id },
+            para: ev.correo,
+            ...plantillas.lanzamiento({ etiqueta, mensaje: periodo.mensaje_lanzamiento,
+                                        asignadas: ev.asignadas, conObjetivos: ev.con_objetivos,
+                                        url: APP_URL_PUBLICA }),
+          });
+          if (ok) encoladas += 1;
+        }
       }
 
       await client.query(
         `INSERT INTO bitacora (usuario, accion, detalle)
          VALUES ($1,'activar_periodo',$2)`,
-        [usuario, JSON.stringify({ periodo: etiqueta, evaluaciones_generadas: insertadas,
+        [usuario, JSON.stringify({ periodo: etiqueta, fase: periodo.fase || 'definicion_objetivos',
+                                    evaluaciones_generadas: insertadas,
                                     sin_formato: sinFormato.total,
                                     formato_inactivo: formatoInactivo.total,
                                     sin_evaluador: sinEvaluador.total,
@@ -385,7 +403,8 @@ module.exports = {
                                     objetivos_precargados: precarga.objetivos })]);
 
       return {
-        periodo: etiqueta, generadas: insertadas, notificaciones_encoladas: encoladas,
+        periodo: etiqueta, fase: periodo.fase || 'definicion_objetivos', generadas: insertadas,
+        notificaciones_encoladas: encoladas,
         objetivos_precargados: precarga.objetivos, evaluaciones_precargadas: precarga.evaluaciones,
         no_evaluables: {
           total: noEvaluables.length,
@@ -404,6 +423,91 @@ module.exports = {
     });
   },
 
+  // Pasa de la definición de objetivos a la evaluación. Mismo patrón que cerrar:
+  // si quedan objetivos sin confirmar, 409 con el desglose, y solo procede con
+  // confirmar: true. Lo que queda sin confirmar SIGUE sin confirmar (D1): el
+  // evaluador lo confirma en su pantalla y hasta entonces no puede guardar
+  // resultados. No hay vuelta atrás a la definición (D2); un inicio por error se
+  // corrige desbloqueando evaluación por evaluación.
+  //
+  // La ventana de activación no aplica: esto no genera evaluaciones.
+  //
+  // Orden: período → colaboradores → evaluaciones. El FOR UPDATE excluye el FOR
+  // SHARE de quien confirma o guarda, así que el desglose es exacto y un guardado
+  // posterior ya ve la fase nueva.
+  iniciarEvaluacion: async (id, usuario, { confirmar = false } = {}) => {
+    validacion.booleano(confirmar);
+    return db.tx(async (client) => {
+      await client.query("SET LOCAL lock_timeout = '5s'");
+      const { rows: pRows } = await client.query(
+        `SELECT * FROM config_periodo WHERE id=$1 FOR UPDATE`, [id]);
+      const periodo = pRows[0];
+      if (!periodo) throw new AppError(404, 'Período no encontrado');
+      if (periodo.estado !== 'activo' || periodo.fase !== 'definicion_objetivos') {
+        throw new AppError(409, 'Solo se inicia la evaluación de un período en definición de objetivos');
+      }
+      // La outbox referencia colaboradores: su bloqueo va antes de escribir en ella.
+      await client.query('LOCK TABLE public.colaboradores IN ROW SHARE MODE');
+      const etiqueta = etiquetaPeriodo(periodo.anio, periodo.numero_periodo, periodo.frecuencia);
+
+      const { rows: [conteo] } = await client.query(
+        `SELECT COUNT(*) FILTER (WHERE usa_objetivos)::int AS total,
+                COUNT(*) FILTER (WHERE usa_objetivos AND objetivos_confirmados_en IS NOT NULL)::int AS confirmadas
+           FROM evaluaciones WHERE periodo_id=$1`, [id]);
+      const total = conteo?.total || 0;
+      const confirmadas = conteo?.confirmadas || 0;
+      const sinConfirmar = total - confirmadas;
+      if (sinConfirmar && confirmar !== true) {
+        const { rows: porEvaluador } = await client.query(
+          `SELECT e.cedula_evaluador_actual AS cedula,
+                  COALESCE(MAX(e.jefe_actual), MAX(e.correo_evaluador_actual)) AS nombre,
+                  COUNT(*)::int AS sin_confirmar
+             FROM evaluaciones e
+            WHERE e.periodo_id=$1 AND e.usa_objetivos AND e.objetivos_confirmados_en IS NULL
+            GROUP BY e.cedula_evaluador_actual ORDER BY 3 DESC, 1`, [id]);
+        throw new AppError(409,
+          `El período ${etiqueta} tiene ${sinConfirmar} evaluación(es) con objetivos sin confirmar. ` +
+          `Sus evaluadores podrán confirmarlos después, pero no ingresar resultados hasta hacerlo. ` +
+          `Confirma explícitamente si quieres iniciar la evaluación igual.`,
+          { requiere_confirmacion: true, etiqueta, total, confirmadas, sin_confirmar: sinConfirmar,
+            por_evaluador: porEvaluador });
+      }
+
+      await client.query(`UPDATE config_periodo SET fase='evaluacion' WHERE id=$1`, [id]);
+
+      const { rows: evaluadores } = await client.query(
+        `SELECT c.cedula, c.correo, COUNT(*)::int AS asignadas
+           FROM evaluaciones e
+           JOIN colaboradores c ON c.cedula = e.cedula_evaluador_actual
+          WHERE e.periodo_id = $1 AND e.estado IN ('en_progreso','reabierta')
+            AND c.activo_app AND c.rol::text = ANY($2::text[])
+          GROUP BY c.cedula, c.correo ORDER BY c.cedula`,
+        [id, rolesCon(PERMISO_POR_TIPO.inicio_evaluacion)]);
+      let encoladas = 0;
+      for (const ev of evaluadores) {
+        const ok = await outboxRepo.encolar(client, {
+          clave: `inicio_evaluacion:${id}:${ev.cedula}`,
+          tipo: 'inicio_evaluacion',
+          cedula: ev.cedula,
+          contexto: { periodo_id: id },
+          para: ev.correo,
+          ...plantillas.inicioEvaluacion({ etiqueta, asignadas: ev.asignadas, url: APP_URL_PUBLICA }),
+        });
+        if (ok) encoladas += 1;
+      }
+
+      await client.query(`INSERT INTO bitacora (usuario, accion, detalle)
+                          VALUES ($1,'iniciar_evaluacion',$2)`,
+        [usuario, JSON.stringify({ periodo: etiqueta, total, confirmadas, sin_confirmar: sinConfirmar,
+                                   confirmado: !!confirmar, notificaciones_encoladas: encoladas })]);
+      return { id, etiqueta, fase: 'evaluacion', total, confirmadas, sin_confirmar: sinConfirmar,
+               notificaciones_encoladas: encoladas };
+    }).catch((error) => {
+      if (['40P01', '55P03'].includes(error.code)) throw new AppError(409, 'Hay otra operación en curso; intenta de nuevo');
+      throw error;
+    });
+  },
+
   // Cerrar es la acción de MAYOR impacto del ciclo: congela el período para
   // todos. Antes no validaba ni informaba nada — se cerró un período con 292
   // evaluaciones sin terminar y devolvió 200 sin decir palabra. Ahora exige
@@ -418,6 +522,11 @@ module.exports = {
       if (periodo.estado !== 'activo') {
         throw new AppError(409, 'Solo se puede cerrar un período activo');
       }
+      // D2: para cerrar, primero se inicia la evaluación (la base tampoco admite
+      // el salto: trg_periodo_transicion).
+      if (periodo.fase !== 'evaluacion') {
+        throw new AppError(409, 'El período está en definición de objetivos: inicia la evaluación antes de cerrarlo');
+      }
 
       const { rows: conteo } = await client.query(
         `SELECT estado, COUNT(*)::int AS total FROM evaluaciones
@@ -425,6 +534,12 @@ module.exports = {
       const por = Object.fromEntries(conteo.map((c) => [c.estado, c.total]));
       const sinTerminar = (por.en_progreso || 0) + (por.reabierta || 0);
       const etiqueta = etiquetaPeriodo(periodo.anio, periodo.numero_periodo, periodo.frecuencia);
+      // D5: una reabierta vencida no vuelve sola a 'lista', así que al cerrar NO
+      // recibe sello. Se dice aquí, antes de que ocurra.
+      const { rows: vencidas } = await client.query(
+        `SELECT COUNT(*)::int AS total FROM evaluaciones
+          WHERE periodo_id=$1 AND estado='reabierta' AND plazo_edicion_hasta < $2::date`, [id, zona.hoy()]);
+      const reabiertasVencidas = vencidas[0]?.total || 0;
 
       if (sinTerminar && confirmar !== true) {
         throw new AppError(409,
@@ -433,7 +548,7 @@ module.exports = {
           `mientras siga cerrado. Confirma explícitamente si quieres cerrarlo igual.`,
           { requiere_confirmacion: true, etiqueta, sin_terminar: sinTerminar,
             en_progreso: por.en_progreso || 0, reabiertas: por.reabierta || 0,
-            listas: por.lista || 0 });
+            reabiertas_plazo_vencido: reabiertasVencidas, listas: por.lista || 0 });
       }
 
       await client.query(
@@ -459,7 +574,7 @@ module.exports = {
         [usuario, JSON.stringify({ periodo: etiqueta, anio: periodo.anio,
           numero_periodo: periodo.numero_periodo, frecuencia: periodo.frecuencia,
           listas: por.lista || 0, sin_terminar: sinTerminar, confirmado: !!confirmar,
-          selladas })]);
+          reabiertas_plazo_vencido: reabiertasVencidas, selladas })]);
       return { anio: periodo.anio, numero_periodo: periodo.numero_periodo,
                frecuencia: periodo.frecuencia, etiqueta,
                listas: por.lista || 0, sin_terminar: sinTerminar, selladas };

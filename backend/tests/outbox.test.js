@@ -76,10 +76,11 @@ function respuestasActivar({ fallarEn } = {}) {
   return (sql) => {
     if (fallarEn && fallarEn.test(sql)) throw new Error('fallo simulado de la base');
     if (/FROM config_periodo WHERE id/.test(sql)) return { rows: [PERIODO] };
-    if (/FROM formatos WHERE activo/.test(sql)) return { rows: [] };
+    if (/FROM formatos WHERE activo/.test(sql)) return { rows: [{ codigo: 'F1' }] };
+    if (/INSERT INTO evaluaciones/.test(sql)) return { rowCount: 4, rows: [{ id: 41 }, { id: 42 }, { id: 43 }, { id: 44 }] };
     if (/GROUP BY c\.cedula, c\.correo ORDER BY c\.cedula/.test(sql)) {
-      return { rows: [{ cedula: 'E1', correo: 'eva1@x', asignadas: 3 },
-                      { cedula: 'E2', correo: 'eva2@x', asignadas: 1 }] };
+      return { rows: [{ cedula: 'E1', correo: 'eva1@x', asignadas: 3, con_objetivos: 2, primera: 41 },
+                      { cedula: 'E2', correo: 'eva2@x', asignadas: 1, con_objetivos: 1, primera: 44 }] };
     }
     if (/INSERT INTO notificaciones_outbox/.test(sql)) return { rows: [], rowCount: 1 };
     return { rows: [], rowCount: 0 };
@@ -88,26 +89,54 @@ function respuestasActivar({ fallarEn } = {}) {
 
 // ============================================================================
 describe('productor — activar período', () => {
+  beforeEach(() => { require('../src/repositories/config.repo').seccionesVigentes.mockResolvedValue([]); });
+
   test('encola un lanzamiento por evaluador, en la MISMA transacción, con cédula y período', async () => {
     const confirmado = baseTransaccional(respuestasActivar());
     const r = await periodos.activar(7, 'admin@x');
 
     expect(encoladas(confirmado)).toEqual([
       { clave: 'lanzamiento:7:E1', tipo: 'lanzamiento', cedula: 'E1', contexto: { periodo_id: 7 },
-        para: 'eva1@x', asunto: 'Inicio del período de evaluación 2026-Q3' },
+        para: 'eva1@x', asunto: 'Definición de objetivos del período 2026-Q3' },
       { clave: 'lanzamiento:7:E2', tipo: 'lanzamiento', cedula: 'E2', contexto: { periodo_id: 7 },
-        para: 'eva2@x', asunto: 'Inicio del período de evaluación 2026-Q3' },
+        para: 'eva2@x', asunto: 'Definición de objetivos del período 2026-Q3' },
     ]);
     expect(cuerpos(confirmado)[0])
-      .toBe(`Arranca el ciclo Q3.\n\nTienes 3 evaluación(es) asignada(s) en este período.${PIE}`);
+      .toBe(`Arranca el ciclo Q3.\n\nTienes 3 evaluación(es) nueva(s) asignada(s) en este período, 2 con objetivos por definir y confirmar.${PIE}`);
     expect(r.notificaciones_encoladas).toBe(2);
     // H3: solo cuentas con el permiso que el consumidor revalidará al enviar.
     const q = confirmado.find((s) => /GROUP BY c\.cedula, c\.correo ORDER BY c\.cedula/.test(s.sql));
-    expect(q.params).toEqual([7, rolesCon(PERMISO_POR_TIPO.lanzamiento)]);
+    // Solo quien recibió evaluaciones EN ESTA llamada.
+    expect(q.params).toEqual([[41, 42, 43, 44], rolesCon(PERMISO_POR_TIPO.lanzamiento)]);
     // Nada por fuera de la transacción (db.query lanzaría).
     expect(db.query).not.toHaveBeenCalled();
     // Ya no existe el evento "notificar_lanzamiento" que no notificaba nada.
     expect(confirmado.map((s) => s.sql).join('\n')).not.toMatch(/notificar_lanzamiento/);
+  });
+
+  test('reactivar con incorporados tardíos avisa a su evaluador, con una clave nueva', async () => {
+    const respuestas = respuestasActivar();
+    const confirmado = baseTransaccional((sql) => {
+      if (/FROM config_periodo WHERE id/.test(sql)) return { rows: [{ ...PERIODO, estado: 'activo', fase: 'evaluacion' }] };
+      if (/INSERT INTO evaluaciones/.test(sql)) return { rowCount: 1, rows: [{ id: 44 }] };
+      return respuestas(sql);
+    });
+    await periodos.activar(7, 'admin@x');
+    expect(encoladas(confirmado).map((e) => e.clave)).toEqual(['lanzamiento:7:E1:41', 'lanzamiento:7:E2:44']);
+    // Y no toca la fase: COALESCE conserva 'evaluacion'.
+    expect(confirmado.find((s) => /SET estado='activo'/.test(s.sql)).sql).toMatch(/fase=COALESCE\(fase, 'definicion_objetivos'\)/);
+  });
+
+  test('reactivar sin evaluaciones nuevas no avisa a nadie', async () => {
+    const respuestas = respuestasActivar();
+    const confirmado = baseTransaccional((sql) => {
+      if (/FROM config_periodo WHERE id/.test(sql)) return { rows: [{ ...PERIODO, estado: 'activo', fase: 'evaluacion' }] };
+      if (/INSERT INTO evaluaciones/.test(sql)) return { rowCount: 0, rows: [] };
+      return respuestas(sql);
+    });
+    const r = await periodos.activar(7, 'admin@x');
+    expect(encoladas(confirmado)).toEqual([]);
+    expect(r.notificaciones_encoladas).toBe(0);
   });
 
   test('la clave hace idempotente la reactivación (ON CONFLICT DO NOTHING)', async () => {
@@ -140,13 +169,14 @@ describe('productor — marcar evaluación lista', () => {
   const EV = { id: 10, periodo_id: 7, anio: 2026, numero_periodo: 3, estado: 'en_progreso',
                cedula_evaluador_actual: 'E1', nombre_colaborador: 'Ana Pérez',
                usa_objetivos: true, usa_competencias: false,
-               peso_objetivos: 100, peso_competencias: 0, cerrada_en: null };
+               peso_objetivos: 100, peso_competencias: 0, cerrada_en: null,
+               objetivos_confirmados_en: '2026-07-05T00:00:00Z' };
   const EVALUADOR = { rol: 'evaluador', correo: 'eva1@x', cedula: 'E1' };
 
   const respuestas = ({ fallarEn } = {}) => (sql) => {
     if (fallarEn && fallarEn.test(sql)) throw new Error('fallo simulado de la base');
     if (/SELECT periodo_id FROM evaluaciones/.test(sql)) return { rows: [{ periodo_id: 7 }] };
-    if (/SELECT estado FROM config_periodo/.test(sql)) return { rows: [{ estado: 'activo' }] };
+    if (/SELECT estado, fase FROM config_periodo/.test(sql)) return { rows: [{ estado: 'activo', fase: 'evaluacion' }] };
     if (/SELECT \* FROM evaluaciones WHERE id/.test(sql)) return { rows: [EV] };
     if (/FROM detalle_objetivos/.test(sql)) {
       return { rows: [{ orden: 1, objetivo: 'Objetivo válido', cumplimiento_minimo: '1', cumplimiento_meta: '2', cumplimiento_supera: '3', resultado_alcanzado: '3', sentido: 'directa', peso_objetivo: '100', puntaje: '5.0', puntaje_ponderado: '5.00' }] };
@@ -199,7 +229,7 @@ describe('productor — marcar evaluación lista', () => {
 describe('productor — recordatorios pasan por la outbox', () => {
   const respuestas = ({ fallarEn } = {}) => (sql) => {
     if (fallarEn && fallarEn.test(sql)) throw new Error('fallo simulado de la base');
-    if (/FROM config_periodo WHERE id/.test(sql)) return { rows: [{ ...PERIODO, estado: 'activo' }] };
+    if (/FROM config_periodo WHERE id/.test(sql)) return { rows: [{ ...PERIODO, estado: 'activo', fase: 'evaluacion' }] };
     if (/e\.estado IN \('en_progreso','reabierta'\)/.test(sql)) {
       return { rows: [{ cedula: 'E1', correo: 'eva1@x', pendientes: '4' },
                       { cedula: 'E2', correo: 'eva2@x', pendientes: '1' }] };
@@ -228,7 +258,7 @@ describe('productor — recordatorios pasan por la outbox', () => {
     expect(e[1].clave).toBe(`recordatorio:7:E2:${lote1}`); // mismo lote en la petición
     expect(res.json).toHaveBeenCalledWith({ evaluadores_notificados: 2, total_pendientes: 5 });
     const q = confirmado.find((s) => /e\.estado IN \('en_progreso','reabierta'\)/.test(s.sql));
-    expect(q.params).toEqual([7, rolesCon(PERMISO_POR_TIPO.recordatorio)]);
+    expect(q.params.slice(0, 3)).toEqual([7, rolesCon(PERMISO_POR_TIPO.recordatorio), false]);
 
     // Una segunda petición es un recordatorio NUEVO: otro lote, otras claves.
     const confirmado2 = baseTransaccional(respuestas());
@@ -290,6 +320,10 @@ describe('H3 — motivoCancelacion', () => {
     ['evaluacion_lista', 'administrador', 'ya_no_lista'],
     ['lanzamiento', 'evaluador', 'sin_asignaciones'],
     ['recordatorio', 'evaluador', 'sin_pendientes'],
+    ['inicio_evaluacion', 'evaluador', 'sin_asignaciones'],
+    ['objetivos_desbloqueados', 'evaluador', 'sin_pendientes'],
+    ['reapertura_evaluacion', 'evaluador', 'plazo_cambiado'],
+    ['plazo_por_vencer', 'evaluador', 'plazo_cambiado'],
   ])('%s que ya no aplica -> %s', (tipo, rol, motivo) => {
     expect(motivoCancelacion({ tipo, cuenta: activa(rol), avisoVigente: false })).toBe(motivo);
   });

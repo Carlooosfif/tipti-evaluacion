@@ -136,7 +136,11 @@ router.post('/asignaciones/formato-masiva', ...permitir('asignaciones.gestionar'
 // --- Períodos (RF-05) ---
 router.get('/periodos', ...permitir('periodos.ver'), periodos.listar);
 router.post('/periodos', ...permitir('periodos.gestionar'), periodos.crear);
+// Activar abre la DEFINICIÓN DE OBJETIVOS y genera las evaluaciones; iniciar la
+// evaluación exige { confirmar: true } si quedan objetivos sin confirmar (409 con
+// el desglose, el mismo patrón que cerrar).
 router.post('/periodos/:id/activar', ...permitir('periodos.gestionar'), periodos.activar);
+router.post('/periodos/:id/iniciar-evaluacion', ...permitir('periodos.gestionar'), periodos.iniciarEvaluacion);
 // Cerrar exige { confirmar: true } si quedan evaluaciones sin terminar; sin
 // ese campo responde 409 con el desglose. Reabrir exige motivo y que no haya
 // otro período activo (ver periodos.service.js).
@@ -160,6 +164,11 @@ router.get('/evaluaciones/:id', ...permitir('evaluaciones.ver'), evaluaciones.de
 router.patch('/evaluaciones/:id', ...permitir('evaluaciones.editar'), evaluaciones.guardarParcial);
 router.post('/evaluaciones/:id/marcar-lista', ...permitir('evaluaciones.editar'), evaluaciones.marcarLista);
 router.post('/evaluaciones/:id/reabrir', ...permitir('evaluaciones.reabrir'), evaluaciones.reabrir);
+router.post('/evaluaciones/:id/extender-plazo', ...permitir('evaluaciones.reabrir'), evaluaciones.extenderPlazo);
+// Definición de objetivos, separada de los resultados (plan 2026-11-07).
+router.put('/evaluaciones/:id/objetivos', ...permitir('evaluaciones.editar'), evaluaciones.guardarObjetivos);
+router.post('/evaluaciones/:id/objetivos/confirmar', ...permitir('evaluaciones.editar'), evaluaciones.confirmarObjetivos);
+router.post('/evaluaciones/:id/objetivos/desbloquear', ...permitir('objetivos.desbloquear'), evaluaciones.desbloquearObjetivos);
 
 // --- Sincronización con base maestra corporativa (RF-03) ---
 router.post('/sincronizacion', ...permitir('sincronizacion.ejecutar'), sincronizacion.ejecutar);

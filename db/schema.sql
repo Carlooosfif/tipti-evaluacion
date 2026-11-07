@@ -25,6 +25,9 @@ BEGIN;
 CREATE TYPE seccion_evaluacion AS ENUM ('objetivos', 'competencias');
 CREATE TYPE estado_evaluacion  AS ENUM ('en_progreso', 'lista', 'reabierta');
 CREATE TYPE estado_periodo     AS ENUM ('configuracion', 'activo', 'cerrado');
+-- Dentro de un período activo: primero se definen los objetivos y después se
+-- evalúa (plan docs/revisiones/2026-11-07-fases-periodo-plan.md).
+CREATE TYPE fase_periodo       AS ENUM ('definicion_objetivos', 'evaluacion');
 -- SEPARACIÓN DE FUNCIONES (ver backend/src/config/permisos.js):
 --   'superadministrador' = Sistemas: configura la INSTALACIÓN (marca, dominios
 --     de acceso, cuentas de administrador). No opera el proceso de evaluación
@@ -126,6 +129,13 @@ CREATE TABLE config_empresa (
     pct_supera_meta       NUMERIC(5,2) NOT NULL DEFAULT 120
                           CONSTRAINT config_empresa_pct_supera_meta_check
                           CHECK (pct_supera_meta > 100 AND pct_supera_meta <= 500),
+    -- Días que tiene el evaluador para editar una evaluación reabierta, si el
+    -- administrador no indica otros al reabrirla (2026-11-07). Cada reapertura
+    -- guarda su fecha en evaluaciones.plazo_edicion_hasta: cambiar este valor no
+    -- mueve ningún plazo ya fijado.
+    dias_plazo_reapertura SMALLINT NOT NULL DEFAULT 3
+                          CONSTRAINT config_empresa_dias_plazo_reapertura_check
+                          CHECK (dias_plazo_reapertura BETWEEN 1 AND 60),
     actualizado_en        TIMESTAMPTZ NOT NULL DEFAULT now(),
     actualizado_por       VARCHAR(160)
 );
@@ -465,6 +475,10 @@ CREATE TABLE config_periodo (
     fecha_inicio          DATE NOT NULL,
     fecha_fin             DATE NOT NULL,
     estado                estado_periodo NOT NULL DEFAULT 'configuracion',
+    -- Fase dentro del período (2026-11-07). Una columna y no más valores de
+    -- `estado`: 'activo' significa «el período en curso» en las dos fases, y es
+    -- lo que consultan ux_periodo_activo, la reasignación y la outbox.
+    fase                  fase_periodo,
     mensaje_lanzamiento   TEXT,
     mensaje_recordatorio  TEXT,
     es_muestra            BOOLEAN NOT NULL DEFAULT FALSE,
@@ -479,6 +493,41 @@ ALTER TABLE public.config_periodo ADD CONSTRAINT lote1_cadencia
     CHECK (periodos_por_anio = CASE frecuencia WHEN 'anual' THEN 1 WHEN 'semestral' THEN 2 WHEN 'cuatrimestral' THEN 3 WHEN 'trimestral' THEN 4 WHEN 'bimensual' THEN 6 WHEN 'mensual' THEN 12 END);
 -- Clave de referencia para impedir snapshots con año o número ajenos al período.
 ALTER TABLE public.config_periodo ADD CONSTRAINT lote1_periodo_identidad UNIQUE (id, anio, numero_periodo);
+
+-- Solo las combinaciones del ciclo de vida. El CHECK dice cuáles existen; el
+-- trigger de abajo, de cuál se puede pasar a cuál. FP-03 (revisión 2026-11-06):
+-- con `fase = 'evaluacion'`, cerrado/NULL daba NULL, y un CHECK acepta NULL; IS NOT
+-- DISTINCT FROM da siempre verdadero o falso.
+ALTER TABLE public.config_periodo ADD CONSTRAINT config_periodo_fase_check
+    CHECK ((estado = 'configuracion' AND fase IS NULL)
+        OR (estado = 'activo' AND fase IS NOT NULL)
+        OR (estado = 'cerrado' AND fase IS NOT DISTINCT FROM 'evaluacion'::fase_periodo));
+
+-- configuracion/NULL -> activo/definicion -> activo/evaluacion <-> cerrado/evaluacion.
+-- S1: nombres calificados y search_path propio con pg_temp explícito y al final.
+CREATE OR REPLACE FUNCTION public.fn_periodo_transicion() RETURNS TRIGGER
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, public, pg_temp
+AS $$
+BEGIN
+    IF NEW.estado IS NOT DISTINCT FROM OLD.estado AND NEW.fase IS NOT DISTINCT FROM OLD.fase THEN
+        RETURN NEW;
+    END IF;
+    IF (OLD.estado = 'configuracion' AND NEW.estado = 'activo' AND NEW.fase = 'definicion_objetivos')
+       OR (OLD.estado = 'activo' AND OLD.fase = 'definicion_objetivos'
+           AND NEW.estado = 'activo' AND NEW.fase = 'evaluacion')
+       OR (OLD.estado = 'activo' AND OLD.fase = 'evaluacion'
+           AND NEW.estado = 'cerrado' AND NEW.fase = 'evaluacion')
+       OR (OLD.estado = 'cerrado' AND NEW.estado = 'activo' AND NEW.fase = 'evaluacion') THEN
+        RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'Transición de período no válida: %/% -> %/%',
+        OLD.estado, OLD.fase, NEW.estado, NEW.fase USING ERRCODE = '23514';
+END;
+$$;
+
+CREATE TRIGGER trg_periodo_transicion BEFORE UPDATE ON public.config_periodo
+    FOR EACH ROW EXECUTE FUNCTION public.fn_periodo_transicion();
 
 -- Regla de negocio: solo un período activo a la vez
 CREATE UNIQUE INDEX ux_periodo_activo ON config_periodo ((TRUE)) WHERE estado = 'activo';
@@ -544,8 +593,19 @@ CREATE TABLE evaluaciones (
     -- TRUE si activar() la creó con los objetivos de la evaluación anterior de
     -- la persona: el formulario avisa de revisar metas y pesos.
     objetivos_precargados     BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Confirmación de los objetivos (2026-11-07). NULL = sin confirmar. Una vez
+    -- confirmados, su definición queda bloqueada (trg_detalle_objetivos_bloqueo)
+    -- y solo el administrador los desbloquea. 'migracion' en objetivos_confirmados_por
+    -- marca las que confirmó la migración 2026-11-07-fases-periodo.sql.
+    objetivos_confirmados_en  TIMESTAMPTZ,
+    objetivos_confirmados_por VARCHAR(160),
     -- ciclo de vida
     estado                    estado_evaluacion NOT NULL DEFAULT 'en_progreso',
+    -- Último día (inclusive, en America/Guayaquil) en que se puede editar una
+    -- evaluación reabierta. Es el SNAPSHOT del plazo: cambiar la configuración no
+    -- lo mueve. Un CHECK no puede depender del reloj: el vencimiento lo impone el
+    -- backend (periodo.util.js::plazoEdicion) bajo el FOR UPDATE de la evaluación.
+    plazo_edicion_hasta       DATE,
     fecha_creacion            TIMESTAMPTZ NOT NULL DEFAULT now(),
     fecha_ultima_edicion      TIMESTAMPTZ,
     editada_por               VARCHAR(160),
@@ -641,6 +701,47 @@ ALTER TABLE public.evaluaciones ADD CONSTRAINT lote1_textos
 -- El año y número duplicados deben pertenecer al período referenciado.
 ALTER TABLE public.evaluaciones ADD CONSTRAINT lote1_periodo_snapshot FOREIGN KEY (periodo_id, anio, numero_periodo) REFERENCES public.config_periodo (id, anio, numero_periodo);
 
+-- Confirmación y plazo de reapertura (2026-11-07): lo que se puede expresar sin reloj.
+ALTER TABLE public.evaluaciones ADD CONSTRAINT evaluaciones_confirmacion_check
+    CHECK ((objetivos_confirmados_en IS NULL) = (objetivos_confirmados_por IS NULL));
+ALTER TABLE public.evaluaciones ADD CONSTRAINT evaluaciones_confirmacion_aplica_check
+    CHECK (objetivos_confirmados_en IS NULL OR usa_objetivos);
+ALTER TABLE public.evaluaciones ADD CONSTRAINT evaluaciones_lista_confirmada_check
+    CHECK (estado <> 'lista' OR NOT usa_objetivos OR objetivos_confirmados_en IS NOT NULL);
+ALTER TABLE public.evaluaciones ADD CONSTRAINT evaluaciones_plazo_check
+    CHECK ((estado = 'reabierta') = (plazo_edicion_hasta IS NOT NULL));
+
+-- en_progreso -> lista <-> reabierta, y a 'lista' solo con el período en evaluación.
+CREATE OR REPLACE FUNCTION public.fn_evaluacion_transicion() RETURNS TRIGGER
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+    v_fase public.fase_periodo;
+BEGIN
+    IF NEW.estado IS NOT DISTINCT FROM OLD.estado THEN
+        RETURN NEW;
+    END IF;
+    IF NOT ((OLD.estado = 'en_progreso' AND NEW.estado = 'lista')
+         OR (OLD.estado = 'lista' AND NEW.estado = 'reabierta')
+         OR (OLD.estado = 'reabierta' AND NEW.estado = 'lista')) THEN
+        RAISE EXCEPTION 'Transición de evaluación no válida: % -> %', OLD.estado, NEW.estado
+            USING ERRCODE = '23514';
+    END IF;
+    IF NEW.estado = 'lista' THEN
+        SELECT p.fase INTO v_fase FROM public.config_periodo p WHERE p.id = NEW.periodo_id;
+        IF v_fase IS DISTINCT FROM 'evaluacion'::public.fase_periodo THEN
+            RAISE EXCEPTION 'Una evaluación solo se marca lista con el período en fase de evaluación'
+                USING ERRCODE = '23514';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_evaluacion_transicion BEFORE UPDATE OF estado ON public.evaluaciones
+    FOR EACH ROW EXECUTE FUNCTION public.fn_evaluacion_transicion();
+
 -- El filtrado "mis evaluaciones" del evaluador va por CÉDULA (ver la nota de
 -- identidad vs contacto más arriba); este es el índice que lo sirve.
 CREATE INDEX ix_eval_evaluador ON evaluaciones (cedula_evaluador_actual, estado);
@@ -718,6 +819,52 @@ ALTER TABLE public.detalle_objetivos ADD CONSTRAINT lote1_metas
         AND cumplimiento_minimo < cumplimiento_supera) OR (sentido = 'indirecta'
         AND cumplimiento_minimo > cumplimiento_supera)));
 
+
+-- Objetivos confirmados (2026-11-07): la DEFINICIÓN no cambia, y tampoco cuántos
+-- hay; el resultado, el puntaje y el comentario sí. Lo impone la base para que
+-- ningún camino nuevo pueda saltárselo. FOR SHARE espera a un confirmar o
+-- desbloquear en curso. Si la evaluación ya no existe (borrado en cascada) no hay
+-- nada que proteger.
+CREATE OR REPLACE FUNCTION public.fn_detalle_objetivos_bloqueo() RETURNS TRIGGER
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+    v_evaluacion INT;
+    v_confirmados TIMESTAMPTZ;
+BEGIN
+    -- FP-02 (revisión 2026-11-06): un objetivo no cambia de evaluación. Si pudiera,
+    -- moverlo DESDE una sin confirmar metería un objetivo en una confirmada.
+    IF TG_OP = 'UPDATE' AND NEW.evaluacion_id IS DISTINCT FROM OLD.evaluacion_id THEN
+        RAISE EXCEPTION 'Un objetivo no se traslada de una evaluación a otra' USING ERRCODE = '23514';
+    END IF;
+    IF TG_OP = 'UPDATE'
+       AND NEW.orden IS NOT DISTINCT FROM OLD.orden
+       AND NEW.objetivo IS NOT DISTINCT FROM OLD.objetivo
+       AND NEW.palanca IS NOT DISTINCT FROM OLD.palanca
+       AND NEW.cumplimiento_minimo IS NOT DISTINCT FROM OLD.cumplimiento_minimo
+       AND NEW.cumplimiento_meta IS NOT DISTINCT FROM OLD.cumplimiento_meta
+       AND NEW.cumplimiento_supera IS NOT DISTINCT FROM OLD.cumplimiento_supera
+       AND NEW.unidad IS NOT DISTINCT FROM OLD.unidad
+       AND NEW.sentido IS NOT DISTINCT FROM OLD.sentido
+       AND NEW.peso_objetivo IS NOT DISTINCT FROM OLD.peso_objetivo
+       AND NEW.umbrales_modo IS NOT DISTINCT FROM OLD.umbrales_modo THEN
+        RETURN NEW;
+    END IF;
+    IF TG_OP = 'INSERT' THEN v_evaluacion := NEW.evaluacion_id; ELSE v_evaluacion := OLD.evaluacion_id; END IF;
+    SELECT e.objetivos_confirmados_en INTO v_confirmados
+      FROM public.evaluaciones e WHERE e.id = v_evaluacion FOR SHARE;
+    IF v_confirmados IS NOT NULL THEN
+        RAISE EXCEPTION 'Los objetivos de la evaluación % están confirmados; solo el administrador puede desbloquearlos',
+            v_evaluacion USING ERRCODE = '23514';
+    END IF;
+    IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_detalle_objetivos_bloqueo BEFORE INSERT OR UPDATE OR DELETE ON public.detalle_objetivos
+    FOR EACH ROW EXECUTE FUNCTION public.fn_detalle_objetivos_bloqueo();
 
 CREATE TABLE detalle_competencias (
     id             SERIAL PRIMARY KEY,
@@ -798,7 +945,10 @@ CREATE TABLE notificaciones_outbox (
     id                 BIGSERIAL PRIMARY KEY,
     clave_idempotencia TEXT NOT NULL UNIQUE,   -- evita encolar dos veces lo mismo
     tipo               VARCHAR(30) NOT NULL
-                       CHECK (tipo IN ('lanzamiento','evaluacion_lista','recordatorio')),
+                       CONSTRAINT notificaciones_outbox_tipo_check
+                       CHECK (tipo IN ('lanzamiento','evaluacion_lista','recordatorio',
+                                       'inicio_evaluacion','objetivos_desbloqueados',
+                                       'reapertura_evaluacion','plazo_por_vencer')),
     -- H3 (revisión 2026-10-21): el destinatario es una CUENTA, no un buzón.
     -- `para` es el correo al encolar y, una vez enviado, el correo al que de
     -- verdad salió; el consumidor lo resuelve de nuevo por cédula al despachar
@@ -807,7 +957,8 @@ CREATE TABLE notificaciones_outbox (
     -- que todavía puede enviarse no puede carecer de ella (CHECK de abajo).
     cedula_destinatario VARCHAR(15) REFERENCES colaboradores(cedula) ON DELETE RESTRICT,
     -- Lo mínimo para decidir si el aviso SIGUE teniendo sentido al enviarlo:
-    -- {evaluacion_id} para evaluacion_lista, {periodo_id} para los demás.
+    -- {periodo_id} para los avisos de período; {evaluacion_id} (y {plazo} los de
+    -- reapertura) para los de una evaluación concreta.
     contexto           JSONB NOT NULL DEFAULT '{}'::jsonb,
     para               VARCHAR(160) NOT NULL,
     asunto             TEXT NOT NULL,
@@ -836,14 +987,16 @@ CREATE TABLE notificaciones_outbox (
                AND (motivo_cancelacion IS NULL OR motivo_cancelacion IN
                     ('cuenta_inexistente','cuenta_inactiva','sin_permiso','sin_pendientes',
                      'sin_asignaciones','ya_no_lista','plantilla_retirada','sin_destinatario',
-                     'destinatario_no_permitido'))),
+                     'destinatario_no_permitido','plazo_cambiado'))),
     -- Lo que todavía puede salir tiene destinatario y el contexto de su tipo:
     -- el consumidor nunca encuentra una fila que no sepa revalidar.
     CONSTRAINT notificaciones_outbox_enviable_check
         CHECK (estado NOT IN ('pendiente','enviando')
                OR (cedula_destinatario IS NOT NULL
-                   AND CASE tipo WHEN 'evaluacion_lista' THEN contexto ? 'evaluacion_id'
-                                 ELSE contexto ? 'periodo_id' END))
+                   AND CASE WHEN tipo IN ('evaluacion_lista','objetivos_desbloqueados',
+                                          'reapertura_evaluacion','plazo_por_vencer')
+                            THEN contexto ? 'evaluacion_id'
+                            ELSE contexto ? 'periodo_id' END))
 );
 CREATE INDEX ix_outbox_pendientes ON notificaciones_outbox (proximo_intento)
     WHERE estado = 'pendiente';

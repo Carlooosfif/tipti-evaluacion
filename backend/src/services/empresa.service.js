@@ -80,7 +80,8 @@ function validar(datos) {
 // pct_minimo_meta / pct_supera_meta: política del ciclo, como los días de
 // activación; los necesita la configuración del ciclo del panel del admin.
 const CAMPOS_PUBLICOS = ['nombre_empresa', 'nombre_sistema', 'color_primario', 'logo_texto',
-  'logo_imagen', 'frecuencia_evaluacion', 'dias_activacion_periodo', 'pct_minimo_meta', 'pct_supera_meta'];
+  'logo_imagen', 'frecuencia_evaluacion', 'dias_activacion_periodo', 'pct_minimo_meta', 'pct_supera_meta',
+  'dias_plazo_reapertura'];
 function publica(cfg) {
   const out = Object.fromEntries(CAMPOS_PUBLICOS.map((c) => [c, cfg[c] ?? null]));
   // metodo_acceso: con qué se entra ('google' o 'correo'). La interfaz lo lee
@@ -194,7 +195,7 @@ module.exports = {
   //     servidor.
   //   * dias_activacion_periodo: entero de 0 a 366 (también lo impone la base).
   actualizarCiclo: async ({ frecuencia_evaluacion, dias_activacion_periodo,
-                            pct_minimo_meta, pct_supera_meta } = {}, usuario) => {
+                            pct_minimo_meta, pct_supera_meta, dias_plazo_reapertura } = {}, usuario) => {
     const cambios = {};
     // Porcentajes de los umbrales automáticos (objetivos simplificados,
     // 2026-10-30): número con hasta 2 decimales, 0 < mínimo < 100 < supera ≤ 500
@@ -233,8 +234,19 @@ module.exports = {
       }
       cambios.dias_activacion_periodo = dias;
     }
+    // Días de plazo de una reapertura si el administrador no indica otros: solo
+    // afecta a las reaperturas futuras (cada una guarda su fecha).
+    if (dias_plazo_reapertura !== undefined) {
+      const esNumero = typeof dias_plazo_reapertura === 'number'
+        || (typeof dias_plazo_reapertura === 'string' && /^\s*\d+\s*$/.test(dias_plazo_reapertura));
+      const dias = esNumero ? Number(dias_plazo_reapertura) : NaN;
+      if (!Number.isInteger(dias) || dias < 1 || dias > 60) {
+        throw new AppError(400, 'Los días de plazo de una reapertura deben ser un número entero entre 1 y 60');
+      }
+      cambios.dias_plazo_reapertura = dias;
+    }
     if (!Object.keys(cambios).length) {
-      throw new AppError(400, 'Indica la frecuencia de evaluación, los días para activar un período o los porcentajes de los umbrales');
+      throw new AppError(400, 'Indica la frecuencia de evaluación, los días para activar un período, los porcentajes de los umbrales o los días de plazo de una reapertura');
     }
     // Todo en UNA transacción, con la fila bloqueada (VA-02, revisión
     // 2026-10-28-ventana-activacion): si la bitácora falla, el cambio se
@@ -267,6 +279,12 @@ module.exports = {
           `INSERT INTO bitacora (usuario, accion, detalle) VALUES ($1,'editar_dias_activacion_periodo',$2)`,
           [usuario, JSON.stringify({ anterior: actual.dias_activacion_periodo,
                                      nuevo: cambios.dias_activacion_periodo })]);
+      }
+      if (cambios.dias_plazo_reapertura !== undefined) {
+        await client.query(
+          `INSERT INTO bitacora (usuario, accion, detalle) VALUES ($1,'editar_dias_plazo_reapertura',$2)`,
+          [usuario, JSON.stringify({ anterior: actual.dias_plazo_reapertura,
+                                     nuevo: cambios.dias_plazo_reapertura })]);
       }
       if (cambios.pct_minimo_meta !== undefined || cambios.pct_supera_meta !== undefined) {
         await client.query(

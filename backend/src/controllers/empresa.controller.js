@@ -26,10 +26,11 @@ module.exports = {
   // frecuencia y/o días para activar un período. La ruta conserva su nombre
   // (/config-empresa/frecuencia) y su permiso ('ciclo.configurar').
   actualizarFrecuencia: async (req, res, next) => {
-    const { frecuencia_evaluacion, dias_activacion_periodo, pct_minimo_meta, pct_supera_meta } = req.body || {};
+    const { frecuencia_evaluacion, dias_activacion_periodo, pct_minimo_meta, pct_supera_meta,
+            dias_plazo_reapertura } = req.body || {};
     try {
       res.json(await svc.actualizarCiclo({ frecuencia_evaluacion, dias_activacion_periodo,
-        pct_minimo_meta, pct_supera_meta }, req.user.correo));
+        pct_minimo_meta, pct_supera_meta, dias_plazo_reapertura }, req.user.correo));
     }
     catch (e) { next(e); }
   },

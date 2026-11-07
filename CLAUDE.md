@@ -47,7 +47,7 @@ docker compose build backend frontend && docker compose --profile dev up -d
 docker compose --profile dev down -v && docker compose --profile dev up --build
 
 # Verificación obligatoria antes de cerrar cualquier tarea
-npm test          # backend  (1025/1025 al momento de escribir esto)
+npm test          # backend  (1685/1685 al momento de escribir esto)
 npm run build     # frontend
 
 # Si cambias permisos o rutas
@@ -366,7 +366,7 @@ y contradecía al enrutador, y la anterior a esta incluía al superadmin.
   ENTRADA automática se ignoran los umbrales del cliente; las filas guardadas
   conservan los suyos (OS-01: si no, sin puntaje y sin poder marcar lista).
   Los objetivos anteriores son `'manual'` y nunca se recalculan solos.
-- **Precarga de objetivos al activar** (2026-10-31): cada evaluación NUEVA nace
+- **Precarga de objetivos al activar** (2026-10-31; siempre sin confirmar): cada evaluación NUEVA nace
   con los objetivos de la evaluación MÁS RECIENTE de la persona en un período
   anterior (orden cronológico con la frecuencia de cada período, cualquier
   estado). Si esa no tiene objetivos, nace vacía: no se salta a una más vieja.
@@ -375,6 +375,38 @@ y contradecía al enrutador, y la anterior a esta incluía al superadmin.
   los porcentajes de la evaluación nueva (si colapsan, se conservan los
   anteriores y pasa a manual). Marca `evaluaciones.objetivos_precargados` solo si
   copió algo, y el formulario avisa. Reactivar no toca las evaluaciones en curso.
+- **Dos fases por período** (2026-11-07, `config_periodo.fase`; plan
+  `docs/revisiones/2026-11-07-fases-periodo-plan.md`). `activar` abre la
+  **definición de objetivos** y genera las evaluaciones; `POST /periodos/:id/
+  iniciar-evaluacion` pasa a **evaluación** (409 con desglose por evaluador si hay
+  objetivos sin confirmar; procede con `confirmar: true`). `estado = 'activo'`
+  sigue significando «en curso» en las dos. Sin vuelta atrás y sin cerrar en
+  definición (CHECK y `trg_periodo_transicion`). Reactivar no cambia la fase.
+  - **Objetivos:** se definen en `PUT /evaluaciones/:id/objetivos` (pantalla
+    `ObjetivosEvaluacion.jsx`) y se confirman por evaluación, no por fase: quien se
+    incorpora tarde, o lo que queda sin confirmar al iniciar, se confirma después.
+    Confirmados, su definición la protege también la base
+    (`trg_detalle_objetivos_bloqueo`); solo el admin los desbloquea, motivo ≥ 10 y
+    bitácora. El PATCH del formulario admite de cada objetivo solo `orden`,
+    `resultado_alcanzado` y `comentario` (400 con cualquier otro campo), y solo con
+    el período en evaluación y los objetivos confirmados. Las filas que sobreviven a
+    un guardado se ACTUALIZAN: conservan id, resultado y comentario. Quien inserte
+    objetivos de una evaluación ya `lista` o confirmada (seed, datos de muestra) debe
+    crearla `en_progreso` y confirmarla después de sus detalles.
+- **Una evaluación reabierta tiene plazo** (2026-11-07,
+  `evaluaciones.plazo_edicion_hasta`, snapshot de la fecha; `(estado = 'reabierta')
+  = (plazo IS NOT NULL)`). Días calendario, último día inclusive, «hoy» de
+  `config/zona.js`; 3 por defecto (`config_empresa.dias_plazo_reapertura`) o
+  `dias_plazo` al reabrir, de 1 a 60. Vencido, 409 **también para el admin**; la
+  salida es `extender-plazo` (motivo ≥ 10, solo hacia adelante). Nunca vuelve sola a
+  `lista`: **si estaba sin sellar y el período se cierra así, no recibe sello**, y
+  `cerrar` lo avisa (`reabiertas_plazo_vencido`). El vencimiento lo impone el backend
+  (`periodo.util.js::plazoEdicion`) bajo el `FOR UPDATE`: un CHECK no puede depender
+  del reloj. Un `DATE` de `SELECT *` llega como `Date` a medianoche local: usar
+  `fechaTexto()`.
+- **Un aviso se programa con `proximoIntento`, sin planificador** (`plazo_por_vencer`,
+  el día anterior a las 08:00 de Guayaquil): el consumidor no lo reclama antes y, al
+  llegar su hora, `VIGENCIA` lo cancela si la fecha cambió (`plazo_cambiado`).
 - **Un período solo se activa hasta su inicio + `dias_activacion_periodo`**
   (`config_empresa`, 30 por defecto, 0 a 366), con «hoy» en America/Guayaquil
   (`config/zona.js`, nunca el día del servidor). El inicio se **deriva** de
@@ -384,7 +416,7 @@ y contradecía al enrutador, y la anterior a esta incluía al superadmin.
   ignora las del cliente) y `activar` la aplican con 409 «El período X solo
   podía activarse hasta el DD/MM/AAAA.», también a un período ya activo:
   **quien se incorpore después del plazo entra en el período siguiente**.
-  Reabrir no la mira (no genera evaluaciones). `GET /periodos` expone
+  Reabrir e iniciar la evaluación no la miran (no generan evaluaciones). `GET /periodos` expone
   `activable_hasta`/`activable` y la interfaz no duplica la regla.
 - **Con una transacción abierta, nunca pedir otra conexión al pool** (VA-01,
   2026-10-28): `activar` leía la configuración con `db.query` reteniendo su

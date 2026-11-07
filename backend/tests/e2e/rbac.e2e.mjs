@@ -47,6 +47,7 @@ import { probarVentana } from './ventana.pg.mjs';
 import { probarCarga, prepararOrigenAntesDeSincronizar, comprobarOrigenTrasSincronizar } from './carga.pg.mjs';
 import { probarCambioCorreoEvaluador } from './evaluador.pg.mjs';
 import { probarLoginCorreo } from './correo.pg.mjs';
+import { probarFases } from './fases.pg.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const RAIZ = path.resolve(AQUI, '..', '..', '..');
@@ -83,11 +84,15 @@ const SIN_CUERPO = {
   'POST /api/analitica/entrenar': 'se ejecuta: volumen de modelos desechable',
   'POST /api/analitica/clasificar': 'se ejecuta: volumen de modelos desechable',
   'POST /api/periodos/:id/activar': 'ID inexistente: 404 antes de tocar nada',
+  'POST /api/periodos/:id/iniciar-evaluacion': 'ID inexistente: 404',
   'POST /api/periodos/:id/cerrar': 'ID inexistente: 404',
   'POST /api/periodos/:id/reabrir': 'ID inexistente (y sin motivo): 400/404',
   'POST /api/periodos/:id/recordatorio': 'ID inexistente: 404 antes de buscar destinatarios; además SMTP desactivado',
   'POST /api/evaluaciones/:id/marcar-lista': 'ID inexistente: 404',
   'POST /api/evaluaciones/:id/reabrir': 'ID inexistente (y sin motivo): 400/404',
+  'POST /api/evaluaciones/:id/extender-plazo': 'ID inexistente (y sin motivo): 400/404',
+  'POST /api/evaluaciones/:id/objetivos/confirmar': 'ID inexistente: 404',
+  'POST /api/evaluaciones/:id/objetivos/desbloquear': 'ID inexistente (y sin motivo): 400/404',
   'PATCH /api/usuarios/:cedula/estado': 'cédula inexistente: 404',
   'PATCH /api/administradores/:cedula/estado': 'cédula inexistente: 404',
 };
@@ -108,7 +113,7 @@ const CUERPO_VACIO_INOCUO = new Set([
   'PATCH /api/asignaciones/:cedula/datos', 'PATCH /api/asignaciones/:cedula/no-sujeto-evaluacion',
   'PUT /api/formatos/:codigo', 'PATCH /api/formatos/:codigo/estado',
   'PUT /api/formatos/:codigo/ponderaciones', 'PUT /api/formatos/:codigo/competencias',
-  'PATCH /api/evaluaciones/:id',
+  'PATCH /api/evaluaciones/:id', 'PUT /api/evaluaciones/:id/objetivos',
   // Carga CSV: con un cuerpo JSON vacío no hay archivo (400), y confirmar
   // además exige la huella de una vista previa.
   'POST /api/colaboradores/carga/vista-previa', 'POST /api/colaboradores/carga/confirmar',
@@ -284,6 +289,9 @@ async function main() {
     ok(per.status === 201, `período ${anio}/${numero} creado (${per.status})`, JSON.stringify(per.data));
     const act = await api(`/periodos/${per.data?.id}/activar`, { token: T.administrador, method: 'POST' });
     ok(act.status === 200, `período activo para la prueba (${act.data?.generadas} evaluaciones)`);
+    // Las pruebas de abajo editan, reasignan y cierran: en fase de evaluación.
+    const ini = await api(`/periodos/${per.data?.id}/iniciar-evaluacion`, { token: T.administrador, method: 'POST', body: { confirmar: true } });
+    ok(ini.status === 200, `evaluación iniciada para la prueba (${ini.status})`, JSON.stringify(ini.data));
   }
   const cuentas = (await api('/usuarios?limit=300', { token: T.administrador })).data || [];
   const evaluadorU = cuentas.find((u) => u.rol === 'evaluador' && u.activo_app);
@@ -459,6 +467,11 @@ async function main() {
   // informa (2026-10-29). Necesita el período activo; no toca las cuentas de T.
   await probarCambioCorreoEvaluador({ ok, api, abortar, puertoDb: PUERTO_DB, T,
     excluir: [evaluadorU.correo, lecturaU.correo, 'admin.do@tipti.market', 'superadmin@tipti.market'] });
+  // Fases del período y reapertura con plazo (2026-11-07): ciclo completo por HTTP,
+  // estados imposibles como app_rw y migración sobre el esquema anterior. Cierra el
+  // período activo y abre el siguiente, que queda activo en fase de evaluación.
+  await probarFases({ ok, api, abortar, puertoDb: PUERTO_DB, T, login,
+    excluir: [evaluadorU.correo, lecturaU.correo] });
   // Login por código de correo (2026-10-29): servicio real contra PostgreSQL y HTTP.
   await probarLoginCorreo({ ok, api, abortar, puertoDb: PUERTO_DB });
   // Origen csv frente a la sincronización real de los diferidos (ajuste 2026-10-29).

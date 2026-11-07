@@ -13,8 +13,9 @@ import { problemasCatalogo, describirProblema, MENSAJES, LARGO_MAXIMO_NOMBRE } f
 // y competencias — no existe una sección de comportamientos. Pantalla del
 // administrador: el superadministrador no opera el proceso (separación de
 // funciones); configura marca y dominios en "Configuración del negocio".
-// La configuración de frecuencia/días permanece en el backend, sin controles
-// de edición en esta interfaz. Las etiquetas conservan su cadencia original.
+// La configuración de frecuencia y días de activación permanece en el backend,
+// sin controles en esta interfaz; los días de plazo de una reapertura sí se
+// editan aquí. Las etiquetas conservan su cadencia original.
 // ============================================================================
 // Resumen de quién quedó FUERA de la generación al activar un período, por
 // motivo. Los cuatro van separados porque se arreglan en pantallas distintas:
@@ -55,6 +56,19 @@ function plazoActivacion(p) {
   return p.activable ? fecha : <span style={{ color: 'var(--rojo)' }}>vencido el {fecha}</span>;
 }
 
+// Fase del período (plan 2026-11-07-fases-periodo).
+const TEXTO_FASE = { definicion_objetivos: 'Definición de objetivos', evaluacion: 'Evaluación' };
+function fasePeriodo(p) {
+  if (p.estado !== 'activo') return '—';
+  const pendientes = Number(p.objetivos_sin_confirmar || 0);
+  return (
+    <>
+      {TEXTO_FASE[p.fase] || '—'}
+      {pendientes > 0 && <div style={{ color: 'var(--gris)', fontSize: 12 }}>{pendientes} sin confirmar</div>}
+    </>
+  );
+}
+
 export default function PanelAdmin() {
   const [periodos, setPeriodos] = useState([]);
   const [formatos, setFormatos] = useState([]);
@@ -63,6 +77,8 @@ export default function PanelAdmin() {
   // (periodos.service.js::crear) e ignora las que se le manden.
   const [nuevo, setNuevo] = useState({ anio: 2026, numero_periodo: 4 });
   const [msj, setMsj] = useState(null);
+  const [diasPlazo, setDiasPlazo] = useState(null);
+  const [avisoPlazo, setAvisoPlazo] = useState(null);
 
   const cargar = () => Promise.all([
     api('/periodos').then(setPeriodos),
@@ -77,6 +93,43 @@ export default function PanelAdmin() {
     setMsj(null);
     try { const r = await fn(); setMsj({ tipo: 'ok', texto: exito(r) }); await cargar(); }
     catch (e) { setMsj({ tipo: 'error', texto: e.data?.detalle ? `${e.message}: ${JSON.stringify(e.data.detalle)}` : e.message }); }
+  };
+
+  // Iniciar la evaluación con objetivos sin confirmar: el backend responde 409 con
+  // el desglose, y aquí se traduce en una confirmación que dice QUIÉNES faltan.
+  const iniciarEvaluacion = async (p) => {
+    const exito = (r) => `Evaluación de ${r.etiqueta} iniciada` +
+      (r.sin_confirmar ? ` con ${r.sin_confirmar} evaluaciones con objetivos sin confirmar` : '');
+    setMsj(null);
+    try {
+      const r = await api(`/periodos/${p.id}/iniciar-evaluacion`, { method: 'POST', body: {} });
+      setMsj({ tipo: 'ok', texto: exito(r) });
+      await cargar();
+    } catch (e) {
+      const d = e.data?.detalle;
+      if (!d?.requiere_confirmacion) return setMsj({ tipo: 'error', texto: e.message });
+      const quienes = d.por_evaluador.slice(0, 15).map((x) => `· ${x.nombre}: ${x.sin_confirmar}`).join('\n');
+      const ok = window.confirm(
+        `El período ${d.etiqueta} tiene ${d.sin_confirmar} de ${d.total} evaluaciones con objetivos sin confirmar:\n\n` +
+        `${quienes}${d.por_evaluador.length > 15 ? '\n· y más' : ''}\n\n` +
+        `Sus evaluadores podrán confirmarlos después, pero no ingresar resultados hasta hacerlo. ` +
+        `No se puede volver a la definición.\n\n¿Iniciar la evaluación de todas formas?`);
+      if (!ok) return setMsj({ tipo: 'ok', texto: 'Inicio cancelado: el período sigue en definición de objetivos.' });
+      await accion(() => api(`/periodos/${p.id}/iniciar-evaluacion`, { method: 'POST', body: { confirmar: true } }), exito);
+    }
+  };
+
+  // Un valor por defecto para reaperturas futuras: los plazos ya fijados no se mueven.
+  const guardarDiasPlazo = async () => {
+    setAvisoPlazo(null);
+    try {
+      const r = await api('/config-empresa/frecuencia', { method: 'PUT',
+        body: { dias_plazo_reapertura: diasPlazo ?? empresa?.dias_plazo_reapertura ?? 3 } });
+      setEmpresa((c) => ({ ...c, ...r }));
+      setDiasPlazo(null);
+      await cargarConfigEmpresa();
+      setAvisoPlazo({ tipo: 'ok', texto: `Guardado: ${r.dias_plazo_reapertura} días para las próximas reaperturas.` });
+    } catch (e) { setAvisoPlazo({ tipo: 'error', texto: e.message }); }
   };
 
   // Cerrar un período congela el ciclo para todos. El backend responde 409 con
@@ -94,6 +147,8 @@ export default function PanelAdmin() {
       const ok = window.confirm(
         `El período ${d.etiqueta} tiene ${d.sin_terminar} evaluación(es) sin terminar ` +
         `(${d.en_progreso} en progreso, ${d.reabiertas} reabiertas) y ${d.listas} listas.\n\n` +
+        (d.reabiertas_plazo_vencido ? `${d.reabiertas_plazo_vencido} reabierta(s) tienen el plazo vencido: al cerrar no ` +
+          `recibirán sello y dejarán de ser un resultado oficial, aunque antes estuvieran listas.\n\n` : '') +
         `Al cerrarlo quedarán congeladas y nadie podrá completarlas mientras siga cerrado.\n\n` +
         `¿Cerrar el período de todas formas?`);
       if (!ok) return setMsj({ tipo: 'ok', texto: 'Cierre cancelado: el período sigue activo.' });
@@ -136,12 +191,13 @@ export default function PanelAdmin() {
             (r) => `Período ${r.etiqueta} creado`)}>Crear período</button>
         </div>
         <table style={{ marginTop: 12 }}>
-          <thead><tr><th>Período</th><th>Estado</th><th>Activable hasta</th><th>Evaluaciones</th><th>Listas</th><th>Acciones</th></tr></thead>
+          <thead><tr><th>Período</th><th>Estado</th><th>Fase</th><th>Activable hasta</th><th>Evaluaciones</th><th>Listas</th><th>Acciones</th></tr></thead>
           <tbody>{periodos.map((p) => (
             <tr key={p.id}>
               <td>{p.etiqueta}{' '}
                 {p.es_muestra && <span className="chip manual" style={{ fontSize: 10 }}>muestra</span>}</td>
               <td><span className={`chip ${p.estado === 'activo' ? 'en_progreso' : p.estado === 'cerrado' ? 'lista' : 'reabierta'}`}>{p.estado}</span></td>
+              <td>{fasePeriodo(p)}</td>
               <td>{plazoActivacion(p)}</td>
               <td>{p.evaluaciones}</td><td>{p.listas}</td>
               <td style={{ display: 'flex', gap: 6 }}>
@@ -149,14 +205,17 @@ export default function PanelAdmin() {
                   <span style={{ color: 'var(--gris)', fontSize: 13 }}>Plazo de activación vencido</span>)}
                 {p.estado === 'configuracion' && p.activable && <button className="boton" onClick={() => accion(
                   () => api(`/periodos/${p.id}/activar`, { method: 'POST' }),
-                  (r) => `Período ${r.periodo} activado: ${r.generadas} evaluaciones generadas` +
-                    resumenNoEvaluables(r))}>Activar</button>}
+                  (r) => `Definición de objetivos de ${r.periodo} abierta: ${r.generadas} evaluaciones generadas` +
+                    resumenNoEvaluables(r))}>Abrir definición de objetivos</button>}
                 {p.estado === 'activo' && <>
                   <button className="boton secundario" onClick={() => accion(
                     () => api(`/periodos/${p.id}/recordatorio`, { method: 'POST' }),
                     (r) => `Recordatorio encolado para ${r.evaluadores_notificados} evaluadores (${r.total_pendientes} pendientes); se enviará en unos segundos`)}>Enviar recordatorio</button>
-                  <button className="boton peligro"
-                    onClick={() => cerrarPeriodo(p)}>Cerrar</button>
+                  {p.fase === 'definicion_objetivos' && (
+                    <button className="boton" onClick={() => iniciarEvaluacion(p)}>Iniciar evaluación</button>)}
+                  {p.fase === 'evaluacion' && (
+                    <button className="boton peligro"
+                      onClick={() => cerrarPeriodo(p)}>Cerrar</button>)}
                 </>}
                 {p.estado === 'cerrado' && (
                   <button className="boton secundario"
@@ -165,6 +224,24 @@ export default function PanelAdmin() {
             </tr>))}
           </tbody>
         </table>
+      </div>
+
+      <div className="tarjeta">
+        <h2>Plazo de reapertura</h2>
+        <p style={{ color: 'var(--gris)' }}>
+          Días que tiene el evaluador para editar una evaluación reabierta, si no indicas otros al
+          reabrirla. Los plazos ya fijados no cambian.
+        </p>
+        <div className="fila-form" style={{ alignItems: 'end' }}>
+          <div>
+            <label className="etiqueta" htmlFor="dias-plazo">Días (1 a 60)</label>
+            <input id="dias-plazo" type="number" min="1" max="60" step="1"
+              value={diasPlazo ?? empresa?.dias_plazo_reapertura ?? 3}
+              onChange={(e) => { setDiasPlazo(e.target.value); setAvisoPlazo(null); }} />
+          </div>
+          <button className="boton" onClick={guardarDiasPlazo}>Guardar</button>
+        </div>
+        {avisoPlazo && <div className={`aviso ${avisoPlazo.tipo}`} role="alert">{avisoPlazo.texto}</div>}
       </div>
 
       <div className="tarjeta">

@@ -155,8 +155,35 @@ function ventanaActivacion({ anio, numero_periodo: numero, periodos_por_anio: po
 // 'AAAA-MM-DD' -> 'DD/MM/AAAA', para los mensajes.
 const fechaLegible = (fecha) => fecha.split('-').reverse().join('/');
 
+// ----------------------------------------------------------------------------
+// Plazo de edición de una evaluación reabierta (2026-11-07)
+// ----------------------------------------------------------------------------
+// Días por defecto si config_empresa no dice otra cosa (mismo DEFAULT) y límites
+// de la base (config_empresa_dias_plazo_reapertura_check).
+const DIAS_PLAZO_DEFECTO = 3;
+const DIAS_PLAZO_MAXIMO = 60;
+
+// Un DATE que llega con `SELECT *` es un Date a medianoche LOCAL (node-pg): se
+// lee con los getters locales. Con UTC, un servidor en UTC−5 restaría un día.
+function fechaTexto(valor) {
+  if (valor === null || valor === undefined) return null;
+  if (valor instanceof Date) {
+    return `${valor.getFullYear()}-${pad(valor.getMonth() + 1)}-${pad(valor.getDate())}`;
+  }
+  return String(valor).slice(0, 10);
+}
+
+// `hoy` es 'AAAA-MM-DD' en la zona de la empresa (config/zona.js::hoy()). El
+// último día es inclusive. Solo una evaluación 'reabierta' tiene plazo; si
+// alguna llegara sin fecha (la base lo impide), se trata como vencida.
+function plazoEdicion({ estado, plazo_edicion_hasta: plazo }, hoy) {
+  if (estado !== 'reabierta') return { aplica: false, vigente: true, hasta: null };
+  const hasta = fechaTexto(plazo);
+  return { aplica: true, vigente: !!hasta && hoy <= hasta, hasta };
+}
+
 module.exports = { FRECUENCIAS, PERIODOS_POR_ANIO, FRECUENCIA_DEFECTO,
                    periodosPorAnio, etiquetaPeriodo, etiquetaDesdeSnapshot,
                    configDesdeSecciones,
                    fechaInicioPeriodo, fechaFinPeriodo, sumarDias, ventanaActivacion, fechaLegible,
-                   DIAS_ACTIVACION_DEFECTO };
+                   DIAS_ACTIVACION_DEFECTO, DIAS_PLAZO_DEFECTO, DIAS_PLAZO_MAXIMO, fechaTexto, plazoEdicion };

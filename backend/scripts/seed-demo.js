@@ -264,13 +264,16 @@ function construirDemo() {
         fecha_lista: fechaLista,
         puntaje_objetivos: p.puntaje_objetivos, puntaje_competencias: p.puntaje_competencias,
         puntaje_final: p.puntaje_final,
+        // Definición confirmada al arrancar el período, como en el ciclo real.
+        objetivos_confirmados_en: ev.usa_objetivos ? fechaHora(sumarDias(inicio, 6), '10:00:00') : null,
+        objetivos_confirmados_por: ev.usa_objetivos ? EVALUADOR.correo : null,
         // Sello de cierre, como lo deja periodos.service::cerrar.
         cerrada_en: cerradoEn, puntaje_al_cierre: p.puntaje_final,
         objetivos, competencias,
       };
     });
     return { anio, numero_periodo: numero, frecuencia: FRECUENCIA, periodos_por_anio: POR_ANIO,
-      etiqueta: etiquetaPeriodo(anio, numero, FRECUENCIA), fecha_inicio: inicio, fecha_fin: fin,
+      etiqueta: etiquetaPeriodo(anio, numero, FRECUENCIA), fase: 'evaluacion', fecha_inicio: inicio, fecha_fin: fin,
       creado_en: fechaHora(inicio, '08:00:00'), cerrado_en: cerradoEn, evaluaciones };
   });
 
