@@ -20,6 +20,7 @@ const db = require('../config/db');
 const auth = require('../controllers/auth.controller');
 const colaboradores = require('../controllers/colaboradores.controller');
 const cargaColaboradores = require('../controllers/cargaColaboradores.controller');
+const cargaHistorial = require('../controllers/cargaHistorial.controller');
 const evaluaciones = require('../controllers/evaluaciones.controller');
 const periodos = require('../controllers/periodos.controller');
 const formatos = require('../controllers/formatos.controller');
@@ -117,6 +118,18 @@ router.post('/colaboradores/carga/vista-previa', ...permitir('colaboradores.carg
   ...cargaColaboradores.cuerpoCsv, cargaColaboradores.vistaPrevia);
 router.post('/colaboradores/carga/confirmar', ...permitir('colaboradores.cargar'),
   ...cargaColaboradores.cuerpoCsv, cargaColaboradores.confirmar);
+// Historial importado (2026-11-09): resultados de períodos anteriores al
+// sistema, en lotes, con el mismo patrón de vista previa y huella. Borrar un
+// lote exige motivo y deja todas sus filas en la bitácora
+// (ver services/cargaHistorial.service.js).
+router.get('/colaboradores/historial/plantilla', ...permitir('historial.cargar'), cargaHistorial.plantilla);
+router.get('/colaboradores/historial/demo', ...permitir('historial.cargar'), cargaHistorial.demo);
+router.post('/colaboradores/historial/vista-previa', ...permitir('historial.cargar'),
+  ...cargaHistorial.cuerpoCsv, cargaHistorial.vistaPrevia);
+router.post('/colaboradores/historial/confirmar', ...permitir('historial.cargar'),
+  ...cargaHistorial.cuerpoCsv, cargaHistorial.confirmar);
+router.get('/colaboradores/historial/lotes', ...permitir('historial.cargar'), cargaHistorial.lotes);
+router.delete('/colaboradores/historial/lotes/:id', ...permitir('historial.eliminar'), cargaHistorial.eliminarLote);
 
 // --- Asignaciones (Fase 4): qué formato le toca a cada colaborador y quién lo
 // evalúa. El evaluador reutiliza la propagación de reasignaciones (RF-03); el

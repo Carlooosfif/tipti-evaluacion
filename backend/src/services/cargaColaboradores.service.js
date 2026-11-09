@@ -25,8 +25,8 @@ const db = require('../config/db');
 const { AppError } = require('../middleware/error');
 const sesion = require('./sesion.service');
 const replica = require('./replica.service');
-const { leerCsv, campoCsv, LIMITE_BYTES, LIMITE_FILAS } = require('../utils/csv.util');
-const { COLUMNAS, CLAVES, mapearCabecera, crudoDesdeCampos, celdasSobrantes, planificar, huellaDelPlan } =
+const { leerCsv, LIMITE_BYTES, LIMITE_FILAS } = require('../utils/csv.util');
+const { CLAVES, mapearCabecera, crudoDesdeCampos, celdasSobrantes, planificar, huellaDelPlan } =
   require('../utils/cargaColaboradores.util');
 
 // origen 'csv': lo que entra por aquí no es de la fuente corporativa, y sus
@@ -55,13 +55,13 @@ function calcular(contexto, lectura) {
 const nombreSeguro = (n) => String(n || 'colaboradores.csv').replace(/[\r\n]/g, ' ').slice(0, 200);
 
 module.exports = {
+  nombreSeguro,
+
   // La plantilla: UTF-8 con BOM y ';' (lo que Excel en español abre sin
-  // preguntar), las columnas en su orden y una fila de ejemplo.
-  plantilla: () => {
-    const sep = ';';
-    const lineas = [CLAVES.join(sep), COLUMNAS.map((c) => campoCsv(c.ejemplo, sep)).join(sep)];
-    return `﻿${lineas.join('\r\n')}\r\n`;
-  },
+  // preguntar) y SOLO los encabezados, en su orden (2026-11-09): los mismos
+  // CLAVES con los que mapearCabecera valida la carga. Sin fila de ejemplo,
+  // que había que borrar antes de cargar.
+  plantilla: () => `﻿${CLAVES.join(';')}\r\n`,
 
   limites: { bytes: LIMITE_BYTES, filas: LIMITE_FILAS },
 

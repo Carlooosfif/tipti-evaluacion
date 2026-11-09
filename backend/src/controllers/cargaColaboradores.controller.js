@@ -28,6 +28,8 @@ function nombreDe(req) {
 
 module.exports = {
   cuerpoCsv,
+  archivoDe,
+  nombreDe,
   plantilla: (_req, res) => {
     res.set('Content-Type', 'text/csv; charset=utf-8');
     res.set('Content-Disposition', 'attachment; filename="plantilla-colaboradores.csv"');

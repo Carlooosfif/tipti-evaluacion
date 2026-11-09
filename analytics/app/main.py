@@ -11,6 +11,7 @@ from fastapi import FastAPI, HTTPException, Header, Depends
 from pydantic import BaseModel
 
 from . import db, modelo, periodo, recomendador
+from .serie import preparar_detalle, serie_cambio
 
 SERVICE_TOKEN = os.environ.get("SERVICE_TOKEN", "dev-service-token")
 
@@ -85,24 +86,32 @@ def tendencia_detalle(cedula: str):
          ORDER BY ct.generado_en DESC LIMIT 1""", (cedula,), fetch=True)
     if not filas:
         raise HTTPException(404, "Sin clasificación para este colaborador")
-    # ORDER BY anio, numero_periodo ya es cronológicamente correcto sin importar
-    # la frecuencia (numero_periodo siempre cae en [1, periodos_por_anio] de
-    # SU año, así que ordenar por año y luego por número dentro del año es
-    # syntácticamente correcto); el JOIN a config_periodo es solo para poder
-    # construir la etiqueta REAL de cada punto (Q/M/S/C/B), no para el orden.
-    # `corregida_tras_cierre` y `puntaje_al_cierre` (H8) acompañan a cada punto:
-    # si la serie que sustenta una clasificación contiene un resultado editado
-    # después de cerrarse, quien la mire debe poder verlo en el propio punto.
-    serie = db.ejecutar("""
-        SELECT e.anio, e.numero_periodo, p.frecuencia, e.puntaje_final::float,
-               e.corregida_tras_cierre, e.puntaje_al_cierre::float
+    # La serie une las evaluaciones 'lista' y el historial importado
+    # (2026-11-09), y la ordena app/serie.py con el periodos_por_anio de CADA
+    # punto. Antes se ordenaba con ORDER BY anio, numero_periodo, que falla con
+    # dos frecuencias en un mismo año (2024-M03 quedaba después de 2024-Q2).
+    # `corregida_tras_cierre` y `puntaje_al_cierre` (H8) e `importado` acompañan
+    # a cada punto: quien mire la serie debe ver en el propio punto que el dato
+    # se editó tras el cierre o que no lo generó el sistema.
+    # `serie_cambio`: la clasificación guardada se calculó con otra serie (se
+    # cargó o se borró un lote después); hay que reclasificar.
+    filas_serie = db.ejecutar("""
+        SELECT e.anio, e.numero_periodo, p.frecuencia::text AS frecuencia, p.periodos_por_anio,
+               e.puntaje_final::float AS puntaje_final,
+               e.corregida_tras_cierre, e.puntaje_al_cierre::float AS puntaje_al_cierre,
+               FALSE AS importado
           FROM evaluaciones e JOIN config_periodo p ON p.id = e.periodo_id
          WHERE e.cedula=%s AND e.estado='lista'
-         ORDER BY e.anio, e.numero_periodo""", (cedula,), fetch=True)
-    for fila in serie:
-        fila["etiqueta"] = periodo.etiqueta_periodo(fila["anio"], fila["numero_periodo"], fila["frecuencia"])
+        UNION ALL
+        SELECT h.anio, h.numero_periodo, h.frecuencia::text, h.periodos_por_anio,
+               h.puntaje_final::float, FALSE, NULL::float, TRUE
+          FROM historial_importado h
+         WHERE h.cedula=%s""", (cedula, cedula), fetch=True)
+    serie, importados = preparar_detalle(filas_serie)
     return {**filas[0], "serie": serie,
-            "corregidas_tras_cierre": sum(1 for f in serie if f["corregida_tras_cierre"])}
+            "corregidas_tras_cierre": sum(1 for f in serie if f["corregida_tras_cierre"]),
+            "periodos_importados": importados,
+            "serie_cambio": serie_cambio(filas[0].get("features") or {}, serie)}
 
 
 @app.get("/pdi/{cedula}", dependencies=[Depends(autenticar)])

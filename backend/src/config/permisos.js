@@ -81,6 +81,16 @@ const PERMISOS = {
     roles: [ADMIN],
     descripcion: 'Cargar la base de colaboradores desde un CSV (vista previa y confirmación)',
   },
+  // Historial importado (2026-11-09): son resultados de desempeño, así que es
+  // de RRHH y no de Sistemas (separación de funciones).
+  'historial.cargar': {
+    roles: [ADMIN],
+    descripcion: 'Importar resultados de períodos anteriores desde un CSV y consultar los lotes',
+  },
+  'historial.eliminar': {
+    roles: [ADMIN],
+    descripcion: 'Borrar un lote de historial importado, con motivo',
+  },
   'asignaciones.excluir': {
     roles: [ADMIN],
     descripcion: 'Marcar personas no sujetas a evaluación con bitácora',

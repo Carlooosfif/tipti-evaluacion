@@ -80,29 +80,35 @@ const ORIGENES_CARGA = ['csv', 'sincronizado'];
 const normalizarClave = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '')
   .trim().toLowerCase().replace(/[\s_\-.]+/g, '_').replace(/^_|_$/g, '');
 
-const POR_NOMBRE = new Map();
-for (const c of COLUMNAS) for (const n of [c.clave, ...c.alias]) POR_NOMBRE.set(normalizarClave(n), c.clave);
-
 // Cabecera del archivo -> { indices: { clave: posición } }. Una cabecera
 // desconocida rechaza el ARCHIVO: una errata («corre») se leería como columna
-// ausente y conservaría el valor sin avisar.
-function mapearCabecera(cabecera) {
-  const indices = {};
-  const desconocidas = [];
-  const repetidas = [];
-  cabecera.forEach((titulo, i) => {
-    if (normalizarClave(titulo) === '') return;   // columna sin título (Excel deja alguna al final)
-    const clave = POR_NOMBRE.get(normalizarClave(titulo));
-    if (!clave) desconocidas.push(String(titulo).trim());
-    else if (clave in indices) repetidas.push(String(titulo).trim());
-    else indices[clave] = i;
-  });
-  const errores = [];
-  if (desconocidas.length) errores.push(`columnas desconocidas: ${desconocidas.join(', ')}`);
-  if (repetidas.length) errores.push(`columnas repetidas: ${repetidas.join(', ')}`);
-  if (!('cedula' in indices)) errores.push('falta la columna «cedula», que identifica a cada colaborador');
-  return { indices, errores };
+// ausente y conservaría el valor sin avisar. `obligatorias`: [clave, motivo].
+// La usan también la carga de historial (cargaHistorial.util.js), con sus
+// propias columnas: una sola forma de leer una cabecera.
+function mapeadorDeCabecera(columnas, obligatorias) {
+  const porNombre = new Map();
+  for (const c of columnas) for (const n of [c.clave, ...c.alias]) porNombre.set(normalizarClave(n), c.clave);
+  return (cabecera) => {
+    const indices = {};
+    const desconocidas = [];
+    const repetidas = [];
+    cabecera.forEach((titulo, i) => {
+      if (normalizarClave(titulo) === '') return;   // columna sin título (Excel deja alguna al final)
+      const clave = porNombre.get(normalizarClave(titulo));
+      if (!clave) desconocidas.push(String(titulo).trim());
+      else if (clave in indices) repetidas.push(String(titulo).trim());
+      else indices[clave] = i;
+    });
+    const errores = [];
+    if (desconocidas.length) errores.push(`columnas desconocidas: ${desconocidas.join(', ')}`);
+    if (repetidas.length) errores.push(`columnas repetidas: ${repetidas.join(', ')}`);
+    for (const [clave, motivo] of obligatorias) if (!(clave in indices)) errores.push(motivo);
+    return { indices, errores };
+  };
 }
+
+const mapearCabecera = mapeadorDeCabecera(COLUMNAS,
+  [['cedula', 'falta la columna «cedula», que identifica a cada colaborador']]);
 
 function crudoDesdeCampos(campos, indices) {
   const crudo = {};
@@ -581,6 +587,6 @@ function huellaDelPlan(plan, shaArchivo) {
 
 module.exports = {
   COLUMNAS, CLAVES, TITULOS, CAMPOS_PERSONA, ROLES_CARGABLES, ORIGENES_CARGA, VERSION_PLAN,
-  normalizarClave, mapearCabecera, crudoDesdeCampos, celdasSobrantes, interpretarFila,
+  normalizarClave, mapeadorDeCabecera, mapearCabecera, crudoDesdeCampos, celdasSobrantes, interpretarFila,
   verificadorEcuatorianoValido, planificar, huellaDelPlan,
 };

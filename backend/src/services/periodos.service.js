@@ -36,6 +36,12 @@ const { rolesCon } = require('../config/permisos');
 const { APP_URL_PUBLICA } = require('../config/env');
 const zona = require('../config/zona');
 
+// ¿Tiene `alias` un resultado importado (historial_importado) para el período
+// dado por esos parámetros? Misma regla que el trigger trg_evaluacion_sin_historial.
+const conHistorialImportado = (alias, anio, numero, porAnio) =>
+  `EXISTS (SELECT 1 FROM historial_importado h WHERE h.cedula = ${alias}.cedula
+             AND h.anio = ${anio} AND h.numero_periodo = ${numero} AND h.periodos_por_anio = ${porAnio})`;
+
 // VENTANA DE ACTIVACIÓN (regla de negocio, bitácora 2026-10-29). Un período
 // solo se activa —genera sus evaluaciones— hasta su inicio + N días
 // (config_empresa.dias_activacion_periodo), con «hoy» en la zona de la empresa
@@ -261,10 +267,12 @@ module.exports = {
              JOIN colaboradores ev ON ${condicionEvaluadorValido('ev', 'c', '$7')}
             WHERE ${SUJETO_EVALUACION} AND c.formato_codigo = $6
               AND c.correo_evaluador IS NOT NULL
+              AND NOT ${conHistorialImportado('c', '$2', '$3', '$10')}
            ON CONFLICT (anio, numero_periodo, cedula) DO NOTHING
            RETURNING id`,
           [id, periodo.anio, periodo.numero_periodo,
-           cfg.objetivos, cfg.competencias, codigo, ROLES_QUE_PUEDEN_EVALUAR, pctMinimo, pctSupera]);
+           cfg.objetivos, cfg.competencias, codigo, ROLES_QUE_PUEDEN_EVALUAR, pctMinimo, pctSupera,
+           periodo.periodos_por_anio]);
         insertadas += rowCount;
         nuevas.push(...(creadas || []).map((r) => r.id));
       }
@@ -294,7 +302,21 @@ module.exports = {
           WHERE ${SUJETO_EVALUACION}
             AND (c.formato_codigo IS NULL OR f.activo IS NOT TRUE OR c.correo_evaluador IS NULL
                  OR NOT ${valido})
-          ORDER BY c.area, c.nombre_completo`, [ROLES_QUE_PUEDEN_EVALUAR]);
+            AND NOT ${conHistorialImportado('c', '$2', '$3', '$4')}
+          ORDER BY c.area, c.nombre_completo`,
+        [ROLES_QUE_PUEDEN_EVALUAR, periodo.anio, periodo.numero_periodo, periodo.periodos_por_anio]);
+
+      // D2 (historial importado, 2026-11-09): quien ya tiene un resultado
+      // importado de ESTE período no recibe evaluación (el trigger
+      // trg_evaluacion_sin_historial lo impediría y haría fallar la activación
+      // entera). No es una carencia que corregir, así que va aparte y no en
+      // no_evaluables, aunque además le falte formato o evaluador.
+      const { rows: conHistorial } = await client.query(
+        `SELECT c.cedula, c.nombre_completo, c.area
+           FROM colaboradores c
+          WHERE ${SUJETO_EVALUACION} AND ${conHistorialImportado('c', '$1', '$2', '$3')}
+          ORDER BY c.area, c.nombre_completo`,
+        [periodo.anio, periodo.numero_periodo, periodo.periodos_por_anio]);
 
       const porMotivo = (motivo) => {
         const colaboradores = noEvaluables.filter((c) => c.motivo === motivo);
@@ -398,6 +420,7 @@ module.exports = {
                                     formato_inactivo: formatoInactivo.total,
                                     sin_evaluador: sinEvaluador.total,
                                     evaluador_no_valido: evaluadorNoValido.total,
+                                    con_historial_importado: conHistorial.length,
                                     notificaciones_encoladas: encoladas,
                                     evaluaciones_precargadas: precarga.evaluaciones,
                                     objetivos_precargados: precarga.objetivos })]);
@@ -413,6 +436,7 @@ module.exports = {
           sin_evaluador: sinEvaluador,
           evaluador_no_valido: evaluadorNoValido,
         },
+        con_historial_importado: { total: conHistorial.length, colaboradores: conHistorial },
         // Se conserva en la raíz por compatibilidad con consumidores previos
         // de la respuesta de activar (ver PanelAdmin.jsx).
         sin_evaluador: sinEvaluador,

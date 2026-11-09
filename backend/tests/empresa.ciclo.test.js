@@ -72,27 +72,45 @@ describe('dias_activacion_periodo', () => {
   });
 });
 
-describe('frecuencia', () => {
-  test('cambiarla con períodos en el año en curso (de Guayaquil): 409', async () => {
+describe('frecuencia: solo trimestral (2026-11-09)', () => {
+  test.each(['mensual', 'semestral', 'anual', 'cuatrimestral', 'bimensual'])(
+    "'%s' existe en el sistema pero no se puede configurar: 400 sin tocar nada", async (f) => {
+      const err = await errorDe(empresa.actualizarCiclo({ frecuencia_evaluacion: f }, 'admin@x'));
+      expect(err.status).toBe(400);
+      expect(err.message).toMatch(/solo trimestralmente/);
+      expect(db.tx).not.toHaveBeenCalled();
+      expect(empresaRepo.actualizar).not.toHaveBeenCalled();
+    });
+
+  test('frecuencia inexistente: 400', async () => {
+    const err = await errorDe(empresa.actualizarCiclo({ frecuencia_evaluacion: 'quincenal' }, 'admin@x'));
+    expect(err.status).toBe(400);
+    expect(err.message).toMatch(/única admitida es 'trimestral'/);
+  });
+
+  test('trimestral sobre una base trimestral: se acepta y se audita', async () => {
+    await empresa.actualizarCiclo({ frecuencia_evaluacion: 'trimestral' }, 'admin@x');
+    expect(empresaRepo.actualizar).toHaveBeenCalledWith({ frecuencia_evaluacion: 'trimestral' }, 'admin@x', CLIENT);
+    expect(bitacora().map((b) => b.accion)).toEqual(['editar_frecuencia_evaluacion']);
+  });
+
+  test('volver a trimestral desde otra frecuencia con períodos en el año en curso (de Guayaquil): 409', async () => {
+    empresaRepo.obtener.mockResolvedValue({ ...ACTUAL, frecuencia_evaluacion: 'mensual' });
     db.query = jest.fn(async () => ({ rows: [{ 1: 1 }] }));
-    const err = await errorDe(empresa.actualizarCiclo({ frecuencia_evaluacion: 'mensual' }, 'admin@x'));
+    const err = await errorDe(empresa.actualizarCiclo({ frecuencia_evaluacion: 'trimestral' }, 'admin@x'));
     expect(err.status).toBe(409);
     expect(db.query.mock.calls[0][1]).toEqual([2026]);
   });
 
   test('el 31/12 a las 20:00 de Guayaquil (ya 2027 en UTC) sigue siendo 2026', async () => {
+    empresaRepo.obtener.mockResolvedValue({ ...ACTUAL, frecuencia_evaluacion: 'mensual' });
     zona.hoy.mockReturnValue('2026-12-31');
-    await empresa.actualizarCiclo({ frecuencia_evaluacion: 'mensual' }, 'admin@x');
+    await empresa.actualizarCiclo({ frecuencia_evaluacion: 'trimestral' }, 'admin@x');
     expect(db.query.mock.calls[0][1]).toEqual([2026]);
   });
 
-  test('frecuencia inválida: 400', async () => {
-    const err = await errorDe(empresa.actualizarCiclo({ frecuencia_evaluacion: 'quincenal' }, 'admin@x'));
-    expect(err.status).toBe(400);
-  });
-
-  test('ambos campos a la vez: un solo UPDATE y dos entradas de bitácora', async () => {
-    await empresa.actualizarCiclo({ frecuencia_evaluacion: 'semestral', dias_activacion_periodo: 20 }, 'admin@x');
+  test('frecuencia y días a la vez: un solo UPDATE y dos entradas de bitácora', async () => {
+    await empresa.actualizarCiclo({ frecuencia_evaluacion: 'trimestral', dias_activacion_periodo: 20 }, 'admin@x');
     expect(empresaRepo.actualizar).toHaveBeenCalledTimes(1);
     expect(bitacora().map((b) => b.accion))
       .toEqual(['editar_frecuencia_evaluacion', 'editar_dias_activacion_periodo']);

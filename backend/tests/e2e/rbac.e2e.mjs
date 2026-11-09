@@ -48,6 +48,7 @@ import { probarCarga, prepararOrigenAntesDeSincronizar, comprobarOrigenTrasSincr
 import { probarCambioCorreoEvaluador } from './evaluador.pg.mjs';
 import { probarLoginCorreo } from './correo.pg.mjs';
 import { probarFases } from './fases.pg.mjs';
+import { probarHistorial } from './historial.pg.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const RAIZ = path.resolve(AQUI, '..', '..', '..');
@@ -117,6 +118,10 @@ const CUERPO_VACIO_INOCUO = new Set([
   // Carga CSV: con un cuerpo JSON vacío no hay archivo (400), y confirmar
   // además exige la huella de una vista previa.
   'POST /api/colaboradores/carga/vista-previa', 'POST /api/colaboradores/carga/confirmar',
+  // Historial (2026-11-09): igual que la carga de personal; borrar un lote sin
+  // motivo es un 400 antes de abrir la transacción.
+  'POST /api/colaboradores/historial/vista-previa', 'POST /api/colaboradores/historial/confirmar',
+  'DELETE /api/colaboradores/historial/lotes/:id',
 ]);
 const DIFERIDOS = new Set(['POST /api/sincronizacion']);
 
@@ -472,6 +477,9 @@ async function main() {
   // período activo y abre el siguiente, que queda activo en fase de evaluación.
   await probarFases({ ok, api, abortar, puertoDb: PUERTO_DB, T, login,
     excluir: [evaluadorU.correo, lecturaU.correo] });
+  // Historial importado (2026-11-09): carga por HTTP, reglas de la base como
+  // app_rw y analytics_ro, borrado del lote y solo trimestral. Deja la base como estaba.
+  await probarHistorial({ ok, api, abortar, puertoDb: PUERTO_DB, T });
   // Login por código de correo (2026-10-29): servicio real contra PostgreSQL y HTTP.
   await probarLoginCorreo({ ok, api, abortar, puertoDb: PUERTO_DB });
   // Origen csv frente a la sincronización real de los diferidos (ajuste 2026-10-29).
