@@ -12,4 +12,6 @@ backend/tests/fixtures/csv/** binary
 # que genera backend/scripts/seed-demo.js (el CSV lleva BOM y CRLF, como la
 # plantilla de la carga, para que Excel lo abra sin preguntar).
 db/seed/demo-colaboradores.csv binary
+# El CSV demo de historial (2026-11-09), con la misma regla: BOM y CRLF byte a byte.
+backend/src/recursos/demo-historial.csv binary
 db/seed/demo.json -text
