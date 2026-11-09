@@ -3,14 +3,13 @@ import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
          ReferenceLine } from 'recharts';
 import { api, sesion } from '../api.js';
 import { etiquetaDesdeSnapshot } from '../periodos.js';
+import { ExplicacionEstadistica, CorregirClasificacion, PlanDesarrollo } from '../components/RevisionAnalitica.jsx';
 
 // ============================================================================
 // Dashboard analítico (RF-08): tendencias por colaborador con filtro de
 // atención, serie graficada, plan de desarrollo individual y el botón de
 // "Corregir clasificación" que cierra el ciclo human-in-the-loop.
 // ============================================================================
-const ETIQUETAS = ['mejora_sostenida', 'estable', 'declive', 'volatil'];
-
 export default function Dashboard() {
   const u = sesion.usuario();
   const esAdmin = u.rol === 'administrador'; // 'lectura': solo consulta, sin reentrenar/corregir
@@ -21,6 +20,7 @@ export default function Dashboard() {
   const [pdi, setPdi] = useState(null);
   const [msj, setMsj] = useState(null);
   const [modelo, setModelo] = useState(null); // versión activa (con qué se clasificó)
+  const [ocupado, setOcupado] = useState(false);
 
   const cargar = () => api(`/analitica/tendencias${filtro ? `?atencion=${filtro}` : ''}`)
     .then(setFilas).catch((e) => setMsj({ tipo: 'error', texto: e.message }));
@@ -33,33 +33,28 @@ export default function Dashboard() {
 
   const elegir = async (cedula) => {
     const [det, plan] = await Promise.all([
-      api(`/analitica/tendencias/${cedula}`),
+      api(`/analitica/tendencias/${cedula}`).catch(() => null),
       api(`/analitica/pdi/${cedula}`).catch(() => null),
     ]);
     setSel(det); setPdi(plan);
   };
 
-  const corregir = async (etiqueta) => {
+  const pipeline = async (entrenar = false) => {
+    setOcupado(true);
+    setMsj({ tipo: 'ok', texto: entrenar ? 'Reentrenando…' : 'Analizando; la explicación tiene un presupuesto de 60 segundos…' });
     try {
-      await api('/analitica/correccion', { method: 'POST',
-        body: { cedula: sel.cedula, hasta_periodo: sel.hasta_periodo, etiqueta } });
-      setMsj({ tipo: 'ok',
-        texto: `Clasificación corregida a "${etiqueta}". La corrección se usará como verdad de referencia en el próximo reentrenamiento.` });
-      await cargar(); await elegir(sel.cedula);
-    } catch (e) { setMsj({ tipo: 'error', texto: e.message }); }
-  };
-
-  const pipeline = async () => {
-    setMsj({ tipo: 'ok', texto: 'Entrenando y clasificando…' });
-    try {
-      const ent = await api('/analitica/entrenar', { method: 'POST' });
-      const cls = await api('/analitica/clasificar', { method: 'POST' });
-      setMsj({ tipo: 'ok',
-        texto: `Modelo v${ent.modelo_version_id} (accuracy ${ent.metricas.accuracy}, ` +
-               `${ent.metricas.correcciones_hitl_usadas} correcciones humanas) · ` +
-               `${cls.clasificados} colaboradores clasificados` });
+      if (entrenar) {
+        const ent = await api('/analitica/entrenar', { method: 'POST' });
+        setMsj({ tipo: ent.apto_para_produccion ? 'ok' : 'error', texto: ent.apto_para_produccion
+          ? `Modelo v${ent.modelo_version_id} activado. Ejecuta un análisis para actualizar resultados.`
+          : 'El candidato no cumple la calidad mínima. Se conserva el modelo activo.' });
+      } else {
+        const cls = await api('/analitica/clasificar', { method: 'POST' });
+        setMsj({ tipo: 'ok', texto: `${cls.clasificados} colaboradores clasificados · ${cls.recomendaciones} recomendaciones guardadas para revisión humana.` });
+      }
       await cargar(); await cargarModelo();
-    } catch (e) { setMsj({ tipo: 'error', texto: e.message }); }
+      if (sel) await elegir(sel.cedula);
+    } catch (e) { setMsj({ tipo: 'error', texto: e.message }); } finally { setOcupado(false); }
   };
 
   const conteo = (a) => visibles.filter((f) => f.atencion === a).length;
@@ -73,7 +68,7 @@ export default function Dashboard() {
           sintética (base de demo), se dice aquí: no describe a personas reales. */}
       {modelo && (
         <div className={`aviso ${modelo.datos_entrenamiento === 'sinteticos' ? 'error' : ''}`} role="note">
-          <strong>Modelo v{modelo.id}</strong> · accuracy {modelo.accuracy} en validación cruzada ·{' '}
+          <strong>Modelo v{modelo.id}</strong> · accuracy {modelo.accuracy} · F1 macro {modelo.f1_macro ?? 'no registrado'} en validación cruzada ·{' '}
           {modelo.n_registros} registros · entrenado el {new Date(modelo.entrenado_en).toLocaleDateString('es-EC')}
           {modelo.datos_entrenamiento === 'sinteticos' && (
             <><br /><strong>Entrenado con datos sintéticos.</strong> {modelo.nota}</>
@@ -98,7 +93,8 @@ export default function Dashboard() {
           <option value="monitoreo">Monitoreo</option>
           <option value="sin_alerta">Sin alerta</option>
         </select>
-        {esAdmin && <button className="boton secundario" onClick={pipeline}>Reentrenar y clasificar</button>}
+        {esAdmin && <><button className="boton" disabled={ocupado} onClick={()=>pipeline()}>Ejecutar análisis</button>
+          <button className="boton secundario" disabled={ocupado} onClick={()=>pipeline(true)}>Reentrenar modelo</button></>}
       </div>
 
       <div className="grid-2">
@@ -145,33 +141,11 @@ export default function Dashboard() {
                   pendiente {sel.features.slope} · MK tau {sel.features.mk_tau} (p={sel.features.mk_pvalue}) ·
                   z {sel.features.zscore} · varianza {sel.features.varianza}
                 </div>
-                {esAdmin && (
-                  <>
-                    <p className="etiqueta" style={{ marginBottom: 4 }}>Corregir clasificación (human-in-the-loop)</p>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {ETIQUETAS.map((e) => (
-                        <button key={e} className="boton secundario" style={{ padding: '5px 10px', fontSize: 12.5 }}
-                          onClick={() => corregir(e)}>{e.replace('_', ' ')}</button>))}
-                    </div>
-                  </>
-                )}
+                <ExplicacionEstadistica sel={sel} />
+                {esAdmin && <CorregirClasificacion key={sel.id} sel={sel} alGuardar={async()=>{await cargar();await elegir(sel.cedula);}} />}
               </div>
               <div className="tarjeta">
-                <h3 style={{ marginTop: 0 }}>Plan de desarrollo individual sugerido</h3>
-                {!pdi && <p style={{ color: 'var(--gris)' }}>Sin período cerrado con competencias.</p>}
-                {pdi && !pdi.brechas.length && <p className="aviso ok">Sin brechas frente a su cohorte.</p>}
-                {pdi && pdi.brechas.slice(0, 4).map((b) => (
-                  <div key={b.competencia} style={{ fontSize: 13.5, marginBottom: 4 }}>
-                    <strong>{b.competencia}</strong>: {b.puntaje} vs cohorte {b.promedio_cohorte}
-                    <span style={{ color: 'var(--rojo)' }}> ({b.brecha})</span>
-                  </div>))}
-                {pdi?.recomendaciones.map((r) => (
-                  <div key={r.codigo} className="tarjeta" style={{ background: 'var(--fondo)', padding: '10px 12px', marginBottom: 8 }}>
-                    <span className="chip en_progreso" style={{ marginRight: 6 }}>{r.tipo}</span>
-                    <strong style={{ fontSize: 13.5 }}>{r.nombre}</strong>
-                    <div style={{ fontSize: 12, color: 'var(--gris)' }}>
-                      Aborda: {r.competencias_cubiertas.join(', ')}</div>
-                  </div>))}
+                <PlanDesarrollo pdi={pdi} admin={esAdmin} alGuardar={()=>elegir(sel.cedula)} />
               </div>
             </>
           )}

@@ -14,6 +14,9 @@ Ciclo de entrenamiento (subsección 4.4 del anteproyecto):
 """
 import json
 import os
+import uuid
+import hashlib
+import time
 import joblib
 import numpy as np
 import pandas as pd
@@ -23,6 +26,7 @@ from sklearn.metrics import (accuracy_score, precision_recall_fscore_support,
                              confusion_matrix)
 
 from . import db, periodo
+from .atencion import calcular as calcular_atencion
 from .features import (features_por_colaborador, etiquetas_debiles,
                        FEATURE_COLS, MIN_PERIODOS)
 
@@ -82,8 +86,6 @@ def entrenar_con(X, y, n_corr=0, origen="weak_labeling", metricas_extra=None):
     clf.fit(X[FEATURE_COLS], y)
     importancias = dict(zip(FEATURE_COLS,
                             np.round(clf.feature_importances_, 4).tolist()))
-    os.makedirs(os.path.dirname(RUTA_MODELO), exist_ok=True)
-    joblib.dump(clf, RUTA_MODELO)
 
     metricas = {
         "accuracy": round(acc, 4), "precision_macro": round(prec, 4),
@@ -95,61 +97,90 @@ def entrenar_con(X, y, n_corr=0, origen="weak_labeling", metricas_extra=None):
     }
     apto = acc >= UMBRAL_ACCURACY
 
-    # Registro de la versión (desactivando la anterior si esta queda activa)
+    # A01/A02: archivo inmutable publicado antes de la transacción de activación.
+    ruta, sha = None, None
     if apto:
-        db.ejecutar("UPDATE modelo_versiones SET activo = FALSE WHERE activo")
-    filas = db.ejecutar(
-        """INSERT INTO modelo_versiones
-             (n_registros, metricas, hiperparams, origen, activo)
-           VALUES (%s, %s, %s, %s, %s) RETURNING id""",
-        (len(X), json.dumps(metricas), json.dumps(HIPERPARAMS), origen, apto),
-        fetch=True)
-    return {"modelo_version_id": filas[0]["id"], "n_registros": len(X),
+        os.makedirs(os.path.dirname(RUTA_MODELO), exist_ok=True)
+        ruta = os.path.join(os.path.dirname(RUTA_MODELO), f'rf_{uuid.uuid4().hex}.joblib')
+        temporal = ruta + '.tmp'
+        joblib.dump(clf, temporal)
+        with open(temporal, 'rb') as archivo:
+            sha = hashlib.sha256(archivo.read()).hexdigest()
+            os.fsync(archivo.fileno())
+        os.replace(temporal, ruta)
+    with db.conexion() as conn, conn.cursor() as cur:
+        cur.execute('SELECT pg_advisory_xact_lock(9031109)')
+        if apto:
+            cur.execute('UPDATE modelo_versiones SET activo=FALSE WHERE activo')
+        cur.execute('''INSERT INTO modelo_versiones
+          (n_registros,metricas,hiperparams,origen,activo,artefacto,artefacto_sha256)
+          VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id''',
+          (len(X),json.dumps(metricas),json.dumps(HIPERPARAMS),origen,apto,ruta,sha))
+        version_id = cur.fetchone()[0]
+    return {"modelo_version_id": version_id, "n_registros": len(X),
             "apto_para_produccion": apto, "umbral_accuracy": UMBRAL_ACCURACY,
             "metricas": metricas}
 
 
-def clasificar_todos():
+def clasificar_todos(deadline=None):
     """Aplica el modelo ACTIVO a todos los colaboradores con histórico
     suficiente y hace upsert de los resultados en clasificaciones_tendencia."""
     version = db.ejecutar(
-        "SELECT id FROM modelo_versiones WHERE activo", fetch=True)
+        "SELECT id,artefacto,artefacto_sha256 FROM modelo_versiones WHERE activo", fetch=True)
     if not version:
         raise ValueError("No hay modelo activo: entrene primero (accuracy >= 0.80)")
-    clf = joblib.load(RUTA_MODELO)
+    ruta = version[0]['artefacto']
+    if not ruta:
+        raise ValueError('Modelo legado sin artefacto verificable: requiere regeneración')
+    with open(ruta, 'rb') as archivo:
+        if hashlib.sha256(archivo.read()).hexdigest() != version[0]['artefacto_sha256']:
+            raise ValueError('Artefacto del modelo no coincide con su versión')
+    clf = joblib.load(ruta)
 
     hist = db.historico_evaluaciones()
     X = features_por_colaborador(hist, periodo.min_periodos(db.frecuencia_vigente()))
-    pred = clf.predict(X[FEATURE_COLS])
-    proba = clf.predict_proba(X[FEATURE_COLS]).max(axis=1)
-
-    # Etiqueta REAL del último período de cada colaborador, según la
-    # frecuencia con la que SE GENERÓ (frecuencia por fila, no la vigente
-    # hoy): '2026-Q3' (trimestral), '2026-M07' (mensual), etc. — ya no un
-    # formato "-Q" cableado.
-    ultimo = hist.sort_values("orden_periodo").groupby("cedula").tail(1)
-    hasta = ultimo.set_index("cedula").apply(
-        lambda r: periodo.etiqueta_periodo(r.anio, r.numero_periodo, r.frecuencia), axis=1)
+    # A03/CH-02: sin candidatos no se invoca predict (sklearn falla con cero
+    # muestras), pero la corrida SÍ se publica: retira la vigencia anterior.
+    pred, proba, hasta = [], [], {}
+    if not X.empty:
+        pred = clf.predict(X[FEATURE_COLS])
+        proba = clf.predict_proba(X[FEATURE_COLS]).max(axis=1)
+        # Etiqueta REAL del último período de cada colaborador, según la
+        # frecuencia con la que SE GENERÓ (frecuencia por fila, no la vigente
+        # hoy): '2026-Q3' (trimestral), '2026-M07' (mensual), etc.
+        ultimo = hist.sort_values("orden_periodo").groupby("cedula").tail(1)
+        hasta = ultimo.set_index("cedula").apply(
+            lambda r: periodo.etiqueta_periodo(r.anio, r.numero_periodo, r.frecuencia), axis=1)
 
     # Detección de atención: combinación de Z-score y salida del clasificador
     n = {"atencion_prioritaria": 0, "monitoreo": 0, "sin_alerta": 0}
-    for i, (cedula, f) in enumerate(X.iterrows()):
+    with db.conexion() as conn, conn.cursor() as cur:
+      cur.execute('SELECT pg_advisory_xact_lock(9031110)')
+      # CH-02: la corrida es la única fuente de vigencia. Se retira toda la
+      # anterior y solo quien tiene serie suficiente HOY vuelve a ser vigente,
+      # en su horizonte actual (aunque haya retrocedido tras borrar datos).
+      # Las filas anteriores se conservan como historial (HITL, auditoría).
+      # ux_clasificacion_vigente impide dos vigentes por persona.
+      cur.execute('UPDATE clasificaciones_tendencia SET vigente=FALSE WHERE vigente RETURNING cedula')
+      antes = {fila[0] for fila in cur.fetchall()}
+      for i, (cedula, f) in enumerate(X.iterrows()):
+        if deadline is not None and time.monotonic() > deadline:
+            raise ValueError('Clasificación excedió el presupuesto de cálculo; lote revertido')
         etiqueta = pred[i]
-        if f.zscore <= -1.5 or (etiqueta == "declive" and f.declives >= 2):
-            atencion, razon = "atencion_prioritaria", (
-                f"outlier estadístico (z={f.zscore:.2f})" if f.zscore <= -1.5
-                else f"declive sostenido ({int(f.declives)} períodos)")
-        elif etiqueta == "declive" or f.zscore <= -1.0:
-            atencion, razon = "monitoreo", f"tendencia {etiqueta}, z={f.zscore:.2f}"
-        else:
-            atencion, razon = "sin_alerta", "sin alerta"
+        cur.execute('''SELECT etiqueta_corregida FROM clasificaciones_tendencia
+            WHERE cedula=%s AND hasta_periodo=%s FOR UPDATE''', (cedula,hasta.loc[cedula]))
+        existente = cur.fetchone()
+        vigente = existente[0] if existente and existente[0] else etiqueta
+        atencion, razon = calcular_atencion(vigente, f)
         n[atencion] += 1
 
-        db.ejecutar(
+        # generado_en se renueva siempre: es la revisión que la corrección
+        # HITL compara (409 si la fila se reescribió mientras estaba abierta).
+        cur.execute(
             """INSERT INTO clasificaciones_tendencia
                  (cedula, modelo_version_id, hasta_periodo, etiqueta_modelo,
-                  probabilidad, features, atencion, razon_atencion)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+                  probabilidad, features, atencion, razon_atencion, vigente)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,TRUE)
                ON CONFLICT (cedula, hasta_periodo) DO UPDATE
                  SET modelo_version_id = EXCLUDED.modelo_version_id,
                      etiqueta_modelo = EXCLUDED.etiqueta_modelo,
@@ -157,10 +188,17 @@ def clasificar_todos():
                      features = EXCLUDED.features,
                      atencion = EXCLUDED.atencion,
                      razon_atencion = EXCLUDED.razon_atencion,
+                     vigente = TRUE,
                      generado_en = now()""",
             (cedula, version[0]["id"], hasta.loc[cedula], etiqueta,
              round(float(proba[i]), 3), json.dumps(f.to_dict()),
              atencion, razon))
-    dist = pd.Series(pred).value_counts().to_dict()
-    return {"clasificados": len(X), "distribucion_tendencia": dist,
-            "distribucion_atencion": n}
+    resultado = {"clasificados": len(X),
+                 "distribucion_tendencia": pd.Series(pred, dtype=object).value_counts().to_dict(),
+                 "distribucion_atencion": n, 'modelo_version_id': version[0]['id'],
+                 # Personas que tenían clasificación vigente y ya no tienen serie
+                 # suficiente: dejan de mostrarse, su historial se conserva.
+                 'vigencias_retiradas': len(antes - set(X.index))}
+    if X.empty:
+        resultado['motivo'] = 'Histórico insuficiente'
+    return resultado

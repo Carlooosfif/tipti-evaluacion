@@ -46,7 +46,10 @@ Separación de funciones y mínimo privilegio: ningún rol hereda de otro.
 | `datosMuestra.generar` | Cargar los datos de muestra (solo fuera de producción) | — | ✅ | — | — |
 | `reportes.exportar` | Descargar el PDF individual y el consolidado en Excel | — | ✅ | — | — |
 | `analitica.ver` | Consultar tendencias y planes de desarrollo | — | ✅ | — | ✅ |
-| `analitica.gestionar` | Entrenar, clasificar y corregir el modelo | — | ✅ | — | — |
+| `analitica.gestionar` | Entrenar el modelo y ejecutar análisis de recomendaciones | — | ✅ | — | — |
+| `analitica.corregir` | Corregir clasificaciones con motivo auditado | — | ✅ | — | — |
+| `catalogo_cursos.gestionar` | Importar y consultar catálogo semántico de cursos | — | ✅ | — | — |
+| `pdi.decidir` | Aprobar o descartar cursos y formar el plan de desarrollo | — | ✅ | — | — |
 | `bitacora.ver` | Consultar la bitácora de auditoría | — | ✅ | — | — |
 | `sesion.ver` | Consultar la propia sesión | ✅ | ✅ | ✅ | ✅ |
 
@@ -128,7 +131,13 @@ alguien puede editar una evaluación que no tiene asignada).
 | GET | `/api/analitica/modelo` | `analitica.ver` | — | ✅ | — | ✅ |
 | POST | `/api/analitica/entrenar` | `analitica.gestionar` | — | ✅ | — | — |
 | POST | `/api/analitica/clasificar` | `analitica.gestionar` | — | ✅ | — | — |
-| POST | `/api/analitica/correccion` | `analitica.gestionar` | — | ✅ | — | — |
+| POST | `/api/analitica/correccion` | `analitica.corregir` | — | ✅ | — | — |
+| POST | `/api/analitica/recomendaciones/:id/decision` | `pdi.decidir` | — | ✅ | — | — |
+| GET | `/api/analitica/catalogo` | `catalogo_cursos.gestionar` | — | ✅ | — | — |
+| GET | `/api/analitica/catalogo/plantilla` | `catalogo_cursos.gestionar` | — | ✅ | — | — |
+| GET | `/api/analitica/catalogo/demo` | `catalogo_cursos.gestionar` | — | ✅ | — | — |
+| POST | `/api/analitica/catalogo/vista-previa` | `catalogo_cursos.gestionar` | — | ✅ | — | — |
+| POST | `/api/analitica/catalogo/confirmar` | `catalogo_cursos.gestionar` | — | ✅ | — | — |
 | GET | `/api/bitacora` | `bitacora.ver` | — | ✅ | — | — |
 
 ✅ permitido · — denegado (403) · 🌐 público, sin sesión. Sin sesión, toda

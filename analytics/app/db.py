@@ -20,7 +20,8 @@ DSN = os.environ.get(
 
 
 def conexion():
-    return psycopg2.connect(DSN)
+    return psycopg2.connect(DSN, connect_timeout=5,
+                           options='-c statement_timeout=10000 -c lock_timeout=5000')
 
 
 def df(sql, params=None):

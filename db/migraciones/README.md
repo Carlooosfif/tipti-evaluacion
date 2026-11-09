@@ -1,5 +1,17 @@
 # Migraciones
 
+`2026-11-09-ia-recomendaciones.sql` añade el bloque independiente de catálogo
+semántico, fórmula fija v1, análisis/recomendaciones, decisiones/plan y eventos
+HITL. Amplía versiones RF con ruta/huella de artefacto y corrige permisos de
+escritura humana. Idempotente, sin borrar datos ni exigir `down -v`; equivalente
+al bloque IA de `schema.sql`. Un RF legado sin artefacto verificable requiere
+regeneración técnica dirigida antes de analizar. Revisión 2026-11-09: añade
+`clasificaciones_tendencia.vigente` (CH-02; al crearla marca el horizonte más
+reciente de cada persona y el próximo análisis lo recalcula), restringe el
+INSERT de `analytics_ro` a sus columnas de salida y exige por triggers que el
+plan solo contenga aprobaciones vigentes. Ver `docs/analitica-cursos.md`
+y el informe de pruebas en `docs/revisiones/2026-11-09-ia-recomendaciones-resultado.md`.
+
 Cambios de esquema para **bases que ya existen**, sin borrarlas (`down -v`).
 
 - **`schema.sql` sigue siendo el estado completo** y es lo único que necesita

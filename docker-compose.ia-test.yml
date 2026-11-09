@@ -1,0 +1,59 @@
+# Pila exclusiva y desechable. No incluye ninguna pila de desarrollo/producción.
+name: tipti-ia-reco-test
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: tipti_ia_reco_test
+      POSTGRES_PASSWORD: ia_test_only
+    ports: ["127.0.0.1:55443:5432"]
+    volumes:
+      - ia_pg:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./db/migraciones/2026-11-09-ia-recomendaciones.sql:/migration.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U postgres -d tipti_ia_reco_test"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  analytics:
+    image: tipti-ia-reco-analytics:test
+    environment:
+      ANALYTICS_DATABASE_URL: postgresql://analytics_ro:analytics_ro_dev@db:5432/tipti_ia_reco_test
+      SERVICE_TOKEN: ia-test-service
+      LLM_PROVIDER: ninguno
+      ANALYTICS_DEMO: "1"
+    volumes:
+      - ./analytics/app:/app/app:ro
+      - ia_modelos:/app/modelos
+    depends_on:
+      db: {condition: service_healthy}
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql://app_rw:app_rw_dev@db:5432/tipti_ia_reco_test
+      NODE_ENV: test
+      AUTH_MODE: correo
+      JWT_SECRET: ia-test-secret-aislado-no-produccion
+      SERVICE_TOKEN: ia-test-service
+      ANALYTICS_URL: http://analytics:8000
+      LOGIN_MAX_INTENTOS: "1000"
+      SMTP_HOST: ""
+    ports: ["127.0.0.1:55444:4000"]
+    depends_on:
+      analytics: {condition: service_healthy}
+  fixtures:
+    profiles: [fixtures]
+    image: tipti-ia-reco-analytics:test
+    command: [python, /seed/seed.py]
+    environment:
+      DATABASE_URL: postgresql://postgres:ia_test_only@db:5432/tipti_ia_reco_test
+      ANALYTICS_DATABASE_URL: postgresql://analytics_ro:analytics_ro_dev@db:5432/tipti_ia_reco_test
+      SEED_PERFIL: demo
+    volumes:
+      - ./db/seed:/seed:ro
+      - ./analytics/app:/app/app:ro
+      - ia_modelos:/app/modelos
+volumes:
+  ia_pg:
+  ia_modelos:

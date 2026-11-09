@@ -7,10 +7,10 @@ nunca habla directo con este servicio). Autenticación entre servicios por
 token compartido en cabecera X-Service-Token.
 """
 import os
-from fastapi import FastAPI, HTTPException, Header, Depends
+from fastapi import FastAPI, HTTPException, Header, Depends, Query
 from pydantic import BaseModel
 
-from . import db, modelo, periodo, recomendador
+from . import db, modelo, periodo, recomendador, semantica
 
 SERVICE_TOKEN = os.environ.get("SERVICE_TOKEN", "dev-service-token")
 
@@ -39,7 +39,7 @@ def entrenar():
 @app.post("/clasificar", dependencies=[Depends(autenticar)])
 def clasificar():
     try:
-        return modelo.clasificar_todos()
+        return recomendador.ejecutar_analisis()
     except ValueError as e:
         raise HTTPException(409, str(e))
 
@@ -52,6 +52,7 @@ def modelo_activo():
     filas = db.ejecutar("""
         SELECT id, entrenado_en, n_registros, origen,
                (metricas->>'accuracy')::float AS accuracy,
+               (metricas->>'f1_macro')::float AS f1_macro,
                metricas->>'datos_entrenamiento' AS datos_entrenamiento,
                metricas->>'nota' AS nota
           FROM modelo_versiones WHERE activo""", fetch=True)
@@ -60,6 +61,8 @@ def modelo_activo():
 
 @app.get("/tendencias", dependencies=[Depends(autenticar)])
 def tendencias(atencion: str | None = None):
+    if atencion not in (None, 'monitoreo', 'sin_alerta', 'atencion_prioritaria'):
+        raise HTTPException(422, 'Filtro de atención inválido')
     filtro = "AND ct.atencion = %s::nivel_atencion" if atencion else ""
     filas = db.ejecutar(f"""
         SELECT ct.cedula, c.nombre_completo, c.area, c.nivel,
@@ -69,7 +72,9 @@ def tendencias(atencion: str | None = None):
                ct.features
           FROM clasificaciones_tendencia ct
           JOIN colaboradores c ON c.cedula = ct.cedula
-         WHERE c.activo_app {filtro}
+         -- A04/CH-02: solo la clasificación VIGENTE (a lo sumo una por
+         -- persona, índice único parcial), publicada por la última corrida.
+         WHERE ct.vigente AND c.activo_app {filtro}
          ORDER BY ct.atencion, ct.probabilidad DESC""",
         (atencion,) if atencion else None, fetch=True)
     return filas
@@ -106,34 +111,22 @@ def tendencia_detalle(cedula: str):
 
 
 @app.get("/pdi/{cedula}", dependencies=[Depends(autenticar)])
-def pdi(cedula: str, k: int = 3):
-    plan = recomendador.plan_para(cedula, k)
+def pdi(cedula: str, k: str = Query(default='3', pattern=r'^(?:[1-9]|10)$')):
+    # A07: texto exacto 1..10. Con `int`, Pydantic aceptaba '3.0' como 3
+    # (reinterpretar un decimal es lo que el plan prohíbe).
+    plan = recomendador.plan_para(cedula, int(k))
     if plan is None:
         raise HTTPException(404,
             "El colaborador no tiene período cerrado con competencias")
     return plan
 
 
-class Correccion(BaseModel):
-    cedula: str
-    hasta_periodo: str
-    etiqueta: str
-    usuario: str
+class Cursos(BaseModel):
+    cursos: list[dict]
 
 
-@app.post("/correccion", dependencies=[Depends(autenticar)])
-def corregir(c: Correccion):
-    """Human-in-the-loop: la administradora corrige la clasificación del
-    modelo; la corrección se vuelve ground truth del próximo reentrenamiento."""
-    if c.etiqueta not in modelo.ETIQUETAS:
-        raise HTTPException(422, f"Etiqueta inválida; use una de {modelo.ETIQUETAS}")
-    filas = db.ejecutar("""
-        UPDATE clasificaciones_tendencia
-           SET etiqueta_corregida = %s::etiqueta_tendencia,
-               corregido_por = %s, corregido_en = now()
-         WHERE cedula = %s AND hasta_periodo = %s
-        RETURNING id""",
-        (c.etiqueta, c.usuario, c.cedula, c.hasta_periodo), fetch=True)
-    if not filas:
-        raise HTTPException(404, "No existe clasificación para ese colaborador/período")
-    return {"ok": True, "id": filas[0]["id"], "correccion": c.model_dump()}
+@app.post('/catalogo/embeddings', dependencies=[Depends(autenticar)])
+def embeddings(c: Cursos):
+    if not c.cursos or len(c.cursos) > 5000:
+        raise HTTPException(422, 'Catálogo vacío o demasiado grande')
+    return semantica.preparar(c.cursos)

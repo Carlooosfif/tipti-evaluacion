@@ -8,6 +8,7 @@
 const db = require('../config/db');
 const { ANALYTICS_URL, SERVICE_TOKEN } = require('../config/env');
 const { AppError } = require('../middleware/error');
+const ia = require('../services/ia.service');
 
 // H3: antes se leía aquí con su propio valor por defecto
 // (`process.env.SERVICE_TOKEN || 'dev-service-token'`), fuera de config/env.js
@@ -22,31 +23,44 @@ async function llamar(metodo, ruta, body) {
       method: metodo,
       headers: { 'X-Service-Token': TOKEN, 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(ruta === '/clasificar' ? 110000 : ruta === '/entrenar' ? 180000 : 90000),
     });
   } catch {
     throw new AppError(503, 'Microservicio analítico no disponible');
   }
   const data = await resp.json().catch(() => ({}));
-  if (!resp.ok) throw new AppError(resp.status, data.detail || 'Error analítico');
+  if (!resp.ok) throw new AppError(resp.status, typeof data.detail === 'string' ? data.detail : 'Solicitud analítica inválida');
   return data;
 }
 
 module.exports = {
   tendencias: async (req, res, next) => {
     try {
-      const q = req.query.atencion ? `?atencion=${req.query.atencion}` : '';
+      const q = req.query.atencion ? `?atencion=${encodeURIComponent(req.query.atencion)}` : '';
       res.json(await llamar('GET', `/tendencias${q}`));
     } catch (e) { next(e); }
   },
   tendenciaDetalle: async (req, res, next) => {
-    try { res.json(await llamar('GET', `/tendencias/${req.params.cedula}`)); }
+    try {
+      // A04: alinear la clasificación con el listado cronológico, sin tocar la
+      // serie ni tendencia_detalle (reservadas a feat/historial).
+      // CH-02: la ficha muestra la clasificación VIGENTE (la misma del
+      // listado). Sin vigente, la persona ya no tiene serie suficiente: 404,
+      // nunca una conclusión vieja sin respaldo.
+      const detalle = await llamar('GET', `/tendencias/${encodeURIComponent(req.params.cedula)}`);
+      const { rows } = await db.query(`SELECT * FROM clasificaciones_tendencia
+        WHERE cedula=$1 AND vigente`,[req.params.cedula]);
+      if (!rows[0]) throw new AppError(404, 'Sin clasificación vigente para este colaborador');
+      res.json({ ...detalle, ...(rows[0] || {}),
+        probabilidad: rows[0]?.probabilidad == null ? detalle.probabilidad : Number(rows[0].probabilidad) });
+    }
     catch (e) { next(e); }
   },
   modelo: async (_req, res, next) => {
     try { res.json(await llamar('GET', '/modelo')); } catch (e) { next(e); }
   },
   pdi: async (req, res, next) => {
-    try { res.json(await llamar('GET', `/pdi/${req.params.cedula}?k=${req.query.k || 3}`)); }
+    try { res.json(await llamar('GET', `/pdi/${encodeURIComponent(req.params.cedula)}?k=${ia.kDe(req.query.k)}`)); }
     catch (e) { next(e); }
   },
   entrenar: async (req, res, next) => {
@@ -60,16 +74,20 @@ module.exports = {
     } catch (e) { next(e); }
   },
   clasificar: async (req, res, next) => {
-    try { res.json(await llamar('POST', '/clasificar')); } catch (e) { next(e); }
-  },
-  corregir: async (req, res, next) => {
     try {
-      const r = await llamar('POST', '/correccion',
-        { ...req.body, usuario: req.user.correo });
-      await db.query(`INSERT INTO bitacora (usuario, accion, detalle)
-                      VALUES ($1,'corregir_clasificacion',$2)`,
-        [req.user.correo, JSON.stringify(req.body)]);
+      const r = await llamar('POST', '/clasificar');
+      await db.query(`INSERT INTO bitacora(usuario,accion,detalle) VALUES ($1,'analisis_recomendaciones',$2)`,
+        [req.user.correo,JSON.stringify({...r,pendientes:ia.PENDIENTES})]);
       res.json(r);
     } catch (e) { next(e); }
   },
+  corregir: async (req, res, next) => {
+    try {
+      res.json(await ia.corregir(req.body,req.user.correo));
+    } catch (e) { next(e); }
+  },
+  decidir: async (req,res,next) => {
+    try { res.json(await ia.decidir(req.params.id,req.body,req.user.correo)); } catch(e) { next(e); }
+  },
+  llamar,
 };
