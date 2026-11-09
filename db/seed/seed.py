@@ -49,7 +49,10 @@ DSN = os.environ.get("DATABASE_URL", "dbname=tipti_eval")
 PERFIL = (os.environ.get("SEED_PERFIL") or "").strip().lower()
 DEMO_JSON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "demo.json")
 
+# historial_importado e historial_lotes (2026-11-09) van antes que colaboradores:
+# sin ellas, resembrar una base a la que se le cargó historial fallaría por la FK.
 TABLAS = ["clasificaciones_tendencia", "modelo_versiones", "historial_reasignacion",
+          "historial_importado", "historial_lotes",
           "bitacora", "notificaciones_outbox", "codigos_acceso", "detalle_competencias",
           "detalle_objetivos", "evaluaciones", "config_periodo", "colaboradores",
           "intervencion_competencias", "catalogo_intervenciones",
@@ -61,10 +64,16 @@ TABLAS = ["clasificaciones_tendencia", "modelo_versiones", "historial_reasignaci
 def limpiar(cur):
     cur.execute("ALTER TABLE bitacora DISABLE TRIGGER trg_bitacora_no_delete;")
     cur.execute("ALTER TABLE detalle_objetivos DISABLE TRIGGER trg_detalle_objetivos_bloqueo;")
+    # El historial importado solo se borra por el camino auditado (lote completo
+    # con su evento de bitácora): el seed lo vacía entero, como a la bitácora.
+    cur.execute("ALTER TABLE historial_importado DISABLE TRIGGER trg_historial_fila_borrada_con_lote;")
+    cur.execute("ALTER TABLE historial_lotes DISABLE TRIGGER trg_historial_lote_borrado_auditado;")
     for t in TABLAS:
         cur.execute(f"DELETE FROM {t};")
     cur.execute("ALTER TABLE bitacora ENABLE TRIGGER trg_bitacora_no_delete;")
     cur.execute("ALTER TABLE detalle_objetivos ENABLE TRIGGER trg_detalle_objetivos_bloqueo;")
+    cur.execute("ALTER TABLE historial_importado ENABLE TRIGGER trg_historial_fila_borrada_con_lote;")
+    cur.execute("ALTER TABLE historial_lotes ENABLE TRIGGER trg_historial_lote_borrado_auditado;")
 
 
 def dev_admin():

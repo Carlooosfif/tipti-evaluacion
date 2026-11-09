@@ -51,8 +51,12 @@ module.exports = {
       const { rows } = await db.query(`SELECT * FROM clasificaciones_tendencia
         WHERE cedula=$1 AND vigente`,[req.params.cedula]);
       if (!rows[0]) throw new AppError(404, 'Sin clasificación vigente para este colaborador');
-      res.json({ ...detalle, ...(rows[0] || {}),
-        probabilidad: rows[0]?.probabilidad == null ? detalle.probabilidad : Number(rows[0].probabilidad) });
+      // serie_cambio (feat/historial) se recalcula con la fila VIGENTE, la que se
+      // muestra: la analítica lo calcula con la última por fecha de generación.
+      const n = Number(rows[0].features?.n_periodos);
+      res.json({ ...detalle, ...rows[0],
+        probabilidad: rows[0].probabilidad == null ? detalle.probabilidad : Number(rows[0].probabilidad),
+        serie_cambio: Array.isArray(detalle.serie) && Number.isInteger(n) ? n !== detalle.serie.length : !!detalle.serie_cambio });
     }
     catch (e) { next(e); }
   },

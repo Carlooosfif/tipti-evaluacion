@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { api, enviarArchivo, descargarAutenticado } from '../api.js';
+import { api, enviarArchivo } from '../api.js';
+import CargaHistorial, { descargarCsv } from '../components/CargaHistorial.jsx';
 
 // ============================================================================
 // Carga de la base desde un CSV, en dos pasos (2026-10-29):
@@ -32,12 +33,9 @@ function CargaCsv({ onCargado }) {
   const entrada = useRef(null);
 
   const descargarPlantilla = async () => {
-    const resp = await descargarAutenticado('/colaboradores/carga/plantilla');
-    if (!resp) return;
-    if (!resp.ok) return setAviso({ tipo: 'error', texto: 'No se pudo descargar la plantilla' });
-    const url = URL.createObjectURL(await resp.blob());
-    const a = Object.assign(document.createElement('a'), { href: url, download: 'plantilla-colaboradores.csv' });
-    a.click(); URL.revokeObjectURL(url);
+    if (!(await descargarCsv('/colaboradores/carga/plantilla', 'plantilla-colaboradores.csv'))) {
+      setAviso({ tipo: 'error', texto: 'No se pudo descargar la plantilla' });
+    }
   };
 
   const verPrevia = async (f = archivo) => {
@@ -74,10 +72,10 @@ function CargaCsv({ onCargado }) {
     || (filtro === 'avisos' && f.avisos.length));
 
   return (
-    <div className="tarjeta">
-      <h2>Cargar desde CSV</h2>
+    <>
       <p style={{ color: 'var(--gris)', marginTop: 0, fontSize: 13 }}>
-        Cada fila se identifica por su <strong>cédula</strong>. Una celda vacía o una columna que no esté en el
+        Datos de las <strong>personas</strong> que trabajan hoy en la empresa, sin resultados de períodos
+        (esos van en «Historial»). Cada fila se identifica por su <strong>cédula</strong>. Una celda vacía o una columna que no esté en el
         archivo <strong>no borra</strong> el dato actual, y quien no aparezca en el archivo <strong>no</strong> se da
         de baja: para eso, <code>activo = no</code>. Separador «;» o «,», en UTF-8 o en el formato de Excel.
         Primero verás qué va a pasar; nada se guarda hasta que confirmes.{' '}
@@ -145,6 +143,43 @@ function CargaCsv({ onCargado }) {
       <AvisoCarga aviso={aviso} />
       {repetir && <button type="button" className="boton" style={{ marginTop: 6 }} disabled={ocupado}
         onClick={() => verPrevia()}>Repetir vista previa</button>}
+    </>
+  );
+}
+
+// La tarjeta «Cargar desde CSV», con dos pestañas (2026-11-09): Personal (la
+// base de colaboradores) e Historial (resultados de trimestres anteriores).
+// Patrón de pestañas de WAI-ARIA (CH-04, revisión 2026-11-08): solo la pestaña
+// seleccionada entra en el orden de Tab; flechas, Inicio y Fin cambian de
+// pestaña y llevan el foco. Los dos paneles quedan montados (el oculto, con
+// `hidden`): sus id existen siempre y no se pierde lo que se estaba cargando.
+const PESTANAS = [['personal', 'Personal'], ['historial', 'Historial']];
+function TarjetaCarga({ onCargado }) {
+  const [pestana, setPestana] = useState('personal');
+  const botones = useRef({});
+  const elegir = (k) => { setPestana(k); botones.current[k]?.focus(); };
+  const teclado = (e) => {
+    const i = PESTANAS.findIndex(([k]) => k === pestana);
+    const destino = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: PESTANAS.length - 1 }[e.key];
+    if (destino === undefined) return;
+    e.preventDefault();
+    elegir(PESTANAS[(destino + PESTANAS.length) % PESTANAS.length][0]);
+  };
+  return (
+    <div className="tarjeta">
+      <h2>Cargar desde CSV</h2>
+      <div className="pestanas" role="tablist" aria-label="Qué cargar" onKeyDown={teclado}>
+        {PESTANAS.map(([k, t]) => (
+          <button key={k} type="button" role="tab" id={`pestana-${k}`} aria-selected={pestana === k}
+            aria-controls={`panel-${k}`} tabIndex={pestana === k ? 0 : -1}
+            ref={(b) => { botones.current[k] = b; }} className={pestana === k ? 'activa' : ''}
+            onClick={() => setPestana(k)}>{t}</button>))}
+      </div>
+      {PESTANAS.map(([k]) => (
+        <div key={k} role="tabpanel" id={`panel-${k}`} aria-labelledby={`pestana-${k}`} tabIndex={0}
+          hidden={pestana !== k} style={{ marginTop: 10 }}>
+          {k === 'personal' ? <CargaCsv onCargado={onCargado} /> : <CargaHistorial />}
+        </div>))}
     </div>
   );
 }
@@ -193,7 +228,7 @@ export default function Colaboradores() {
   return (
     <>
       <h1>Colaboradores</h1>
-      <CargaCsv onCargado={() => { setFiltros({ area: '', formato: '', rol: '', nivel: '' }); recargar(); }} />
+      <TarjetaCarga onCargado={() => { setFiltros({ area: '', formato: '', rol: '', nivel: '' }); recargar(); }} />
       <div className="tarjeta" style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
         <div style={{ flex: 1 }}>
           <strong>{visibles.length}</strong> colaboradores {hayFiltro ? 'con estos filtros' : 'en la base maestra'}

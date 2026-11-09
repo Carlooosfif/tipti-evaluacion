@@ -216,3 +216,73 @@ describe('demo-colaboradores.csv con la carga real', () => {
     expect(r.filas.filter(f => f.motivos.length).every((f) => f.motivos.some((m) => /no existe ese formato|evaluador/.test(m.motivo)))).toBe(true);
   });
 });
+
+// ----------------------------------------------------------------------------
+// Historial importado de demo (2026-11-09): src/recursos/demo-historial.csv, para
+// «Descargar CSV demo». La instalación publicada tiene a los 7 empleados de la
+// demo, así que debe cargarse SIN RECHAZOS sobre la base sembrada (D8).
+describe('demo-historial.csv', () => {
+  const { historialDemo, csvHistorialDemo, seriesCompletas, RUTA_CSV_HISTORIAL,
+          PERIODOS_HISTORIA, EMPLEADOS } = require('../scripts/seed-demo');
+  const { planificarHistorial } = require('../src/utils/cargaHistorial.util');
+  const { leerCsv } = require('../src/utils/csv.util');
+  const { crudoDesdeCampos } = require('../src/utils/cargaColaboradores.util');
+  const { mapearCabeceraHistorial } = require('../src/utils/cargaHistorial.util');
+  const zona = require('../src/config/zona');
+  const historial = historialDemo(demo);
+
+  test('el archivo versionado es el que genera el script', () => {
+    expect(fs.readFileSync(RUTA_CSV_HISTORIAL, 'utf8')).toBe(csvHistorialDemo(demo));
+  });
+
+  test('2024-Q3 a 2025-Q2 para los 7 empleados: 28 filas, anteriores a la base sembrada', () => {
+    expect(PERIODOS_HISTORIA).toEqual([[2024, 3], [2024, 4], [2025, 1], [2025, 2]]);
+    expect(historial).toHaveLength(28);
+    expect(new Set(historial.map((h) => h.cedula))).toEqual(new Set(EMPLEADOS.map((e) => e.cedula)));
+    const primero = demo.periodos[0];
+    for (const h of historial) expect(h.anio * 10 + h.trimestre).toBeLessThan(primero.anio * 10 + primero.numero_periodo);
+  });
+
+  test('puntajes en [0,5] con 2 decimales, y el final es la ponderación del formato de ese trimestre', () => {
+    const porCodigo = new Map(demo.formatos.map((f) => [f.codigo, f]));
+    for (const h of historial) {
+      const e = EMPLEADOS.find((x) => x.cedula === h.cedula);
+      const pesos = { objetivos: 0, competencias: 0 };
+      for (const m of porCodigo.get(e.formato).matriz) if (m.numero_periodo === h.trimestre && m.aplica) pesos[m.seccion] = m.peso;
+      for (const v of [h.puntaje_objetivos, h.puntaje_competencias, h.puntaje_final].filter((x) => x !== null)) {
+        expect(v).toBeGreaterThanOrEqual(0);
+        expect(v).toBeLessThanOrEqual(5);
+        expect(centesimas(v) / 100).toBe(v);
+      }
+      expect(h.puntaje_objetivos === null).toBe(pesos.objetivos === 0);
+      expect(h.puntaje_competencias === null).toBe(pesos.competencias === 0);
+      expect(h.puntaje_final).toBe(motor.round2(((h.puntaje_objetivos ?? 0) * pesos.objetivos
+        + (h.puntaje_competencias ?? 0) * pesos.competencias) / 100));
+    }
+  });
+
+  test('cada serie de 9 puntos (4 importados + 5 reales) da la etiqueta prevista', () => {
+    for (const t of seriesCompletas(demo)) {
+      expect(t.serie).toHaveLength(9);
+      expect(t.etiqueta_debil).toBe(t.prevista);
+    }
+  });
+
+  test('D8: sobre la base demo sembrada se carga SIN rechazos, con el planificador real y el «hoy» real', () => {
+    const archivo = leerCsv(fs.readFileSync(RUTA_CSV_HISTORIAL));
+    const { indices, errores } = mapearCabeceraHistorial(archivo.cabecera);
+    expect(errores).toEqual([]);
+    const entradas = archivo.filas.map((f) => ({ fila: f.numero, crudo: crudoDesdeCampos(f.campos, indices) }));
+    const contexto = {
+      personas: [...demo.cuentas.map((c) => ({ ...c, no_sujeto_evaluacion: false, activo_app: true })),
+        ...demo.colaboradores.map((c) => ({ ...c, no_sujeto_evaluacion: !!c.no_sujeto_evaluacion, activo_app: true }))],
+      evaluaciones: demo.periodos.flatMap((p) => p.evaluaciones.map((e) => ({ cedula: e.cedula, anio: p.anio,
+        numero_periodo: p.numero_periodo }))),
+      importados: [],
+    };
+    const plan = planificarHistorial(entradas, contexto, { hoy: zona.hoy() });
+    expect(plan.filas.filter((f) => f.accion === 'rechazada')).toEqual([]);
+    expect(plan.resumen).toEqual({ total: 28, validas: 28, rechazadas: 0, con_avisos: 0, personas: 7 });
+    expect(plan.aplicable).toBe(true);
+  });
+});

@@ -5,8 +5,7 @@ import { etiquetaPeriodo, periodosPorAnio } from '../periodos.js';
 import { problemasCatalogo, describirProblema, MENSAJES, LARGO_MAXIMO_NOMBRE } from '../competencias.js';
 
 // ============================================================================
-// Panel del administrador: creación y operación de períodos,
-// sincronización (RF-03), el
+// Panel del administrador: creación y operación de períodos, el
 // editor de SECCIONES POR PERÍODO por formato (edición versionada; la
 // validación suma=100 por período vive en la base de datos y aquí solo se
 // previsualiza) y el catálogo de competencias. El modelo usa solo objetivos
@@ -22,6 +21,14 @@ import { problemasCatalogo, describirProblema, MENSAJES, LARGO_MAXIMO_NOMBRE } f
 // formato y evaluador en "Asignaciones", formato desactivado en "Formatos"
 // (reactivándolo) — ver periodos.service.js::activar.
 function resumenNoEvaluables(r) {
+  // Quien ya tiene ese trimestre en el historial importado no recibe evaluación
+  // (2026-11-09, D2). No es una carencia que arreglar: va aparte.
+  const h = r.con_historial_importado;
+  const historial = h?.total ? ` · ${h.total} no recibieron evaluación porque ya tienen ese período en el historial importado` : '';
+  return resumenCarencias(r) + historial;
+}
+
+function resumenCarencias(r) {
   const n = r.no_evaluables;
   if (!n || !n.total) return '';
   const partes = [];
@@ -244,24 +251,9 @@ export default function PanelAdmin() {
         {avisoPlazo && <div className={`aviso ${avisoPlazo.tipo}`} role="alert">{avisoPlazo.texto}</div>}
       </div>
 
-      <div className="tarjeta">
-        <h2>Base maestra corporativa</h2>
-        <p style={{ color: 'var(--gris)' }}>
-          Sincroniza la réplica local con la base corporativa (solo lectura).
-          Las reasignaciones de evaluador se propagan únicamente a las evaluaciones
-          del período activo; las históricas no se modifican.
-        </p>
-        <button className="boton" onClick={() => accion(
-          () => api('/sincronizacion', { method: 'POST' }),
-          (r) => `Sincronización: ${r.resumen.altas} altas, ${r.resumen.bajas} bajas, ` +
-                 `${r.resumen.reasignaciones} reasignaciones (${r.resumen.evaluaciones_actualizadas} evaluaciones actualizadas)` +
-                 (r.resumen.rechazados
-                   ? `; ${r.resumen.rechazados} registros rechazados: ${r.rechazadas.slice(0, 5).map((x) =>
-                       `${x.cedula} (${x.motivos.map((m) => `${m.columna}: ${m.motivo}`).join('; ')})`).join(', ')}` +
-                     (r.rechazadas.length > 5 ? ' y más (ver Auditoría)' : '')
-                   : ''))}>
-          Sincronizar ahora</button>
-      </div>
+      {/* «Base maestra corporativa» salió de la interfaz (2026-11-09): la base
+          se carga por CSV desde Colaboradores. La sincronización (RF-03) sigue
+          en el backend, sin pantalla: POST /api/sincronizacion (admin). */}
 
       {/* «Generar datos de muestra» salió de la interfaz (plan del seed
           2026-10-29): el desarrollo arranca con la base de demo

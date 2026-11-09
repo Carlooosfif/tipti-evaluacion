@@ -47,7 +47,7 @@ docker compose build backend frontend && docker compose --profile dev up -d
 docker compose --profile dev down -v && docker compose --profile dev up --build
 
 # Verificación obligatoria antes de cerrar cualquier tarea
-npm test          # backend  (1685/1685 al momento de escribir esto)
+npm test          # backend  (1818/1818 al momento de escribir esto)
 npm run build     # frontend
 
 # Si cambias permisos o rutas
@@ -202,6 +202,15 @@ nada. `docs/matriz-rbac.md` se **genera** (`npm run docs:rbac`) desde
 editarlo a mano. La gestión de cuentas es un solo núcleo con dos **políticas**
 (`usuarios.service.js::POLITICAS`): el rol actual y el destino de una cuenta
 deben estar en la política de quien actúa.
+
+**El sistema evalúa solo trimestralmente (2026-11-09).** Alineado con el
+anteproyecto (evaluaciones trimestrales). `PUT /config-empresa/frecuencia`
+responde 400 a cualquier frecuencia distinta de `'trimestral'`
+(`empresa.service.js::FRECUENCIA_UNICA`) y la interfaz no la ofrece. **Solo se
+impide CONFIGURAR otra:** el soporte interno se conserva a propósito
+(`periodos_por_anio` snapshoteado, `FRECUENCIAS`, `etiquetaDesdeSnapshot`, la
+analítica adaptativa y su test de no-regresión), y un período creado con otra
+frecuencia se sigue describiendo con la suya. No borrarlo «porque ya no se usa».
 
 **Una instalación por empresa**, no multi-tenancy. Decisión consciente por
 simplicidad y por alcance de Capstone.
@@ -393,6 +402,48 @@ y contradecía al enrutador, y la anterior a esta incluía al superadmin.
     un guardado se ACTUALIZAN: conservan id, resultado y comentario. Quien inserte
     objetivos de una evaluación ya `lista` o confirmada (seed, datos de muestra) debe
     crearla `en_progreso` y confirmarla después de sus detalles.
+- **Historial importado** (2026-11-09; plan
+  `docs/revisiones/2026-11-09-csv-historial-plan.md`). Resultados de trimestres
+  ANTERIORES al sistema, por CSV desde Colaboradores → «Cargar desde CSV» →
+  pestaña Historial, en **lotes**, con el mismo patrón de vista previa y huella
+  que la carga de personal. Tablas propias (`historial_lotes`,
+  `historial_importado`), **nunca filas en `evaluaciones`**: lo importado no
+  tuvo formato, evaluador ni sello. Una fila es `(cédula, año, trimestre)` con
+  `puntaje_final` obligatorio y los parciales opcionales, en [0,5] con 2
+  decimales (punto o coma, sin redondear); se guarda con `frecuencia =
+  'trimestral'` y `periodos_por_anio = 4` (snapshot por fila, fijado por CHECK).
+  - **Reglas** (`utils/cargaHistorial.util.js::planificarHistorial`, puro): la
+    cédula existe, no es cuenta de sistema ni no sujeto (una inactiva se
+    importa con aviso); el trimestre terminó (su último día es anterior a
+    `zona.hoy()`); ni evaluación real ni importado previo de esa persona en ese
+    (año, trimestre); repetido en el archivo, se rechazan todas esas filas.
+    **Todo o nada:** con una fila rechazada no se confirma (422).
+  - **La base lo impone también** (`trg_historial_importado_valido`): una fila
+    importada no se modifica (y `app_rw` no tiene UPDATE: por eso el borrado no
+    usa `FOR UPDATE`), no se importa para una cuenta de sistema, un no sujeto o
+    un trimestre con evaluación; y `trg_evaluacion_sin_historial` impide la
+    evaluación en un trimestre ya importado. Por eso **`activar()` excluye a
+    quien ya tiene ese trimestre importado** y lo informa aparte
+    (`con_historial_importado`), no como una carencia de `no_evaluables`.
+  - **Borrar un lote** (`historial.eliminar`, solo admin): motivo de 10 a 1000
+    caracteres, bitácora `eliminar_lote_historial` con TODAS las filas (con su
+    frecuencia), y borrado físico. Un dato mal importado se corrige así, nunca
+    editándolo. **La base impone el camino auditado:** una fila solo se borra
+    con su lote completo (constraint trigger diferido
+    `trg_historial_fila_borrada_con_lote`) y el lote solo con su evento de
+    bitácora en la misma transacción (`trg_historial_lote_borrado_auditado`).
+    Por eso `eliminarLote` escribe la bitácora ANTES de borrar, y el seed
+    desactiva esos dos triggers para vaciar las tablas.
+  - **Límite asumido:** «el trimestre ya terminó» lo impone el backend
+    (`zona.hoy()` en el planificador), no la base, como el plazo de reapertura:
+    un CHECK no puede depender del reloj. Un INSERT directo por SQL de un
+    trimestre futuro se acepta.
+  - Bloqueos: el consultivo de sujetos primero (como `activar` y el marcado de
+    no sujeto) y, al confirmar, `replica.bloquearColaboradores`.
+  - CSV demo: `backend/src/recursos/demo-historial.csv` (2024-Q3 a 2025-Q2 de
+    los 7 empleados), generado por `npm run seed:demo`, que exige que cada serie
+    de 9 puntos dé la etiqueta prevista; un test exige que se cargue sin
+    rechazos sobre la base demo. Vive en `src/` porque la imagen solo copia `src/`.
 - **Una evaluación reabierta tiene plazo** (2026-11-07,
   `evaluaciones.plazo_edicion_hasta`, snapshot de la fecha; `(estado = 'reabierta')
   = (plazo IS NOT NULL)`). Días calendario, último día inclusive, «hoy» de
@@ -439,6 +490,17 @@ compara el orden nuevo contra la fórmula trimestral vieja: **no debe romperse**
 El módulo nunca decide sobre el desempeño de nadie; solo provee insumos
 analíticos para decisiones humanas.
 
+**El historial importado entra en la serie, marcado** (2026-11-09), con el
+mismo criterio que las correcciones tras el cierre: `db.py::historico_evaluaciones`
+y `main.py::tendencia_detalle` unen `historial_importado` (con su propio
+`periodos_por_anio` y el nivel actual de la persona), cada punto lleva
+`importado` y el detalle devuelve `periodos_importados` y `serie_cambio` (la
+clasificación guardada se calculó con otra serie). **No es una feature:**
+`FEATURE_COLS` no cambia, y el PDI sigue leyendo solo `evaluaciones`. El orden
+lo pone `app/serie.py` con `orden_cronologico`, también en el detalle (antes un
+`ORDER BY anio, numero_periodo` que fallaba con dos frecuencias en un año).
+Tras importar o borrar un lote, la interfaz reclasifica sin reentrenar.
+
 ---
 
 ## Convenciones de trabajo
@@ -478,7 +540,18 @@ analíticos para decisiones humanas.
 
 ## Estado actual
 
-Sistema funcionalmente completo. Último trabajo: **endurecimiento de la
+Sistema funcionalmente completo. Último trabajo (2026-11-09): **carga CSV en
+dos pestañas e historial importado** (ver la regla de dominio y el componente
+analítico), y **solo trimestral** (ver la decisión de arquitectura). La
+plantilla de la pestaña Personal es ahora solo los encabezados.
+
+**RF-03 (sincronización con la base maestra corporativa) queda SIN INTERFAZ
+desde 2026-11-09.** Se quitó la tarjeta «Base maestra corporativa» de
+PanelAdmin: la base se carga por CSV. El backend, el permiso
+`sincronizacion.ejecutar`, la ruta `POST /api/sincronizacion` (admin) y sus
+tests se conservan.
+
+Antes: **endurecimiento de la
 outbox** (H3, H6 y H7 de `docs/revisiones/2026-10-21-outbox-oauth.md`, con
 lo que esa revisión queda cerrada):
 - **H3:** cada notificación guarda la CÉDULA del destinatario y el contexto

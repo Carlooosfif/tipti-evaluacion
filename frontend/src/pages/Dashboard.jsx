@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
-         ReferenceLine } from 'recharts';
 import { api, sesion } from '../api.js';
-import { etiquetaDesdeSnapshot } from '../periodos.js';
+import SerieDesempeno from '../components/SerieDesempeno.jsx';
 import { ExplicacionEstadistica, CorregirClasificacion, PlanDesarrollo } from '../components/RevisionAnalitica.jsx';
 
 // ============================================================================
@@ -121,26 +119,9 @@ export default function Dashboard() {
           {sel && (
             <>
               <div className="tarjeta">
-                <h3 style={{ marginTop: 0 }}>Serie de desempeño</h3>
-                <ResponsiveContainer width="100%" height={170}>
-                  <LineChart data={sel.serie.map((s) => ({
-                    // La analítica ya manda `etiqueta` calculada con la frecuencia
-                    // snapshoteada del período. El respaldo la recalcula a partir
-                    // de la misma frecuencia que viene en la fila; antes tenía la
-                    // 'Q' cableada y habría mentido en cualquier cadencia no
-                    // trimestral.
-                    periodo: s.etiqueta || etiquetaDesdeSnapshot(s), puntaje: s.puntaje_final }))}>
-                    <XAxis dataKey="periodo" fontSize={11} />
-                    <YAxis domain={[1, 5]} fontSize={11} width={26} />
-                    <Tooltip />
-                    <ReferenceLine y={3} stroke="#E6E2DD" />
-                    <Line dataKey="puntaje" stroke="#F26A21" strokeWidth={2.5} dot={{ r: 4 }} />
-                  </LineChart>
-                </ResponsiveContainer>
-                <div style={{ fontSize: 12.5, color: 'var(--gris)' }}>
-                  pendiente {sel.features.slope} · MK tau {sel.features.mk_tau} (p={sel.features.mk_pvalue}) ·
-                  z {sel.features.zscore} · varianza {sel.features.varianza}
-                </div>
+                {/* Serie (con historial importado): de feat/historial. Explicación
+                    y corrección con motivo: de la revisión humana de la IA. */}
+                <SerieDesempeno sel={sel} />
                 <ExplicacionEstadistica sel={sel} />
                 {esAdmin && <CorregirClasificacion key={sel.id} sel={sel} alGuardar={async()=>{await cargar();await elegir(sel.cedula);}} />}
               </div>

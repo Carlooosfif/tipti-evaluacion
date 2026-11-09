@@ -2450,6 +2450,93 @@ El único Compose era el de desarrollo: publica PostgreSQL y su perfil `dev` cor
 ### Esquema
 Esta tarea no cambia `db/schema.sql` ni `db/migraciones/`. El merge trae `2026-11-07-fases-periodo.sql` de `main`, que sí cambia el esquema (ver su entrada).
 
+## 2026-11-09 — Carga CSV en dos pestañas, historial importado y solo trimestral
+
+### Problema
+La base solo se podía cargar con datos de personas; los resultados de trimestres anteriores al sistema no tenían entrada, así que la analítica arrancaba con series cortas aunque RRHH tuviera la historia. La tarjeta «Base maestra corporativa» de PanelAdmin seguía visible aunque la base se carga por CSV. Y la frecuencia se podía configurar a cualquier cadencia, aunque el anteproyecto define evaluaciones trimestrales.
+
+### Decisiones tomadas (plan `docs/revisiones/2026-11-09-csv-historial-plan.md`, D1–D11 y sección 0)
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Frecuencia | Solo `'trimestral'` en `PUT /config-empresa/frecuencia` (400 a las demás); el soporte interno se conserva | Alineado con el anteproyecto, sin borrar el snapshot ni la analítica adaptativa |
+| Dónde vive lo importado | Tablas propias `historial_lotes` e `historial_importado`, nunca filas en `evaluaciones` | Lo importado no tuvo formato, evaluador ni sello |
+| Identidad del período (D1) | Igualdad `(cédula, año, trimestre)`; frecuencia y `periodos_por_anio` guardados por fila y fijados por CHECK | Sistema solo trimestral: no hay solapes entre cadencias que resolver |
+| Reglas | Cédula existente, no cuenta de sistema ni no sujeto; trimestre terminado según `zona.hoy()` (D4); sin evaluación real ni importado previo; duplicados del archivo, todos rechazados | Rechazo por fila con columna y motivo, como la carga de personal |
+| Puntajes (D3) | Final obligatorio, parciales opcionales, [0,5] con 2 decimales, punto o coma, sin redondeo ni exigencia de ponderación | Se desconocen los pesos históricos |
+| Todo o nada (D5) | Con una fila rechazada, 422 y nada escrito | Un lote es un archivo completo y se borra completo |
+| Borrado (D6) | Borrado físico, motivo de 10 a 1000 caracteres, todas las filas en la bitácora | La trazabilidad está en la bitácora append-only |
+| `activar` (D2) | Excluye a quien ya tiene el trimestre importado y lo informa en `con_historial_importado`, no en `no_evaluables` | Sin esto, el trigger haría fallar la activación entera |
+| Base de datos | `trg_historial_importado_valido` (inmutable, sin cuentas de sistema ni no sujetos, sin trimestre con evaluación), `trg_evaluacion_sin_historial` y el borrado solo por lote auditado (tras la verificación manual); `app_rw` sin UPDATE | Estados inválidos imposibles también por SQL |
+| Concurrencia entre las dos fuentes (CH-01) | Consultivo por cédula `(173027, hashtext(cédula))` común a los dos triggers, y 0A000 fuera de READ COMMITTED | Cada trigger consulta la otra tabla y no veía lo no confirmado |
+| Analítica | La serie une el historial, marcado `importado`; `periodos_importados` y `serie_cambio` en el detalle; orden con `orden_cronologico` también en el detalle; no es una feature | Mismo criterio que H8 |
+| Reclasificar (D10) | La interfaz llama a `POST /analitica/clasificar` tras importar o borrar, sin reentrenar | En la demo entrenar falla (menos de 100 personas) |
+| CSV demo (D8) | `backend/src/recursos/demo-historial.csv`, 2024-Q3 a 2025-Q2 de los 7 empleados, desde `seed:demo` | La imagen solo copia `src/`; las 7 personas existen en la instalación publicada |
+| Plantilla de Personal | Solo encabezados | Pedido explícito |
+| RF-03 | Sin interfaz; backend, permiso, ruta y tests se conservan | La base se carga por CSV |
+
+### Alternativas descartadas
+- **Filas falsas en `evaluaciones`:** habrían aparentado formato, evaluador y sello.
+- **Solape de fechas entre frecuencias (D1 original):** innecesario con el sistema solo trimestral.
+- **`FOR UPDATE` sobre el lote al borrar:** exige el privilegio UPDATE, retirado a `app_rw`; lo serializa el consultivo de sujetos.
+- **Anular lotes en vez de borrarlos:** filas muertas que la UNIQUE y los triggers tendrían que ignorar.
+
+### Contrapartidas
+- **Límite asumido:** «el trimestre ya terminó» lo impone el backend, no la base; un INSERT directo por SQL de un trimestre futuro se acepta.
+- Lo importado usa el nivel ACTUAL de la persona para el Z-score: no hay snapshot.
+- Si una persona pasa a no sujeto o a cuenta de sistema después de importar, su historial se queda.
+- `activar()` toma un consultivo por cada persona que intenta insertar (unas 292 en Tipti): ocupa la tabla de bloqueos compartida; no se midió con plantillas mucho mayores.
+- Dos escritores SQL directos que tomen cédulas en órdenes cruzados pueden interbloquearse (PostgreSQL aborta uno); los caminos de la API están serializados por el consultivo de sujetos.
+- `serie_cambio` compara solo el largo de la serie con el que se clasificó.
+- Los dos paneles de la carga quedan montados: la lista de lotes no se refresca al cambiar de pestaña.
+
+### Verificación
+- **`npm test`: 1816/1816 en 54 suites.** Nuevos: `cargaHistorial.util.test.js` (50), `cargaHistorial.service.test.js` (21), `cargaHistorial.rutas.test.js` (5), `historialImportado.test.js` (10: activar, paridad esquema–migración, seed, permisos), 5 de `seedDemo.test.js` (incluido D8 con el planificador real) y los de solo trimestral en `empresa.ciclo.test.js`.
+- **`npm run test:rbac`: 706/706** (355 de matriz sobre 74 rutas y 351 de reglas). La sonda nueva `historial.pg.mjs` recorre la carga por HTTP, los CHECK y triggers como `app_rw`, la lectura de `analytics_ro`, la carrera de CH-01 con dos conexiones y una barrera sobre `pg_locks`, el rechazo en REPEATABLE READ, el borrado del lote y el 400 de frecuencia mensual. La primera ejecución dio 699/702: el borrado usaba `FOR UPDATE`, sin privilegio UPDATE.
+- **Analítica (pytest dentro de la imagen, sin Python local):** 41/41, 8 nuevos en `test_historial_importado.py`; `test_periodo.py` sin cambios.
+- **D8 sobre PostgreSQL real con el perfil demo** (proyecto Docker aislado `tipti-d8`, destruido después): vista previa 28/28 válidas y 0 rechazadas; confirmación aplicada (lote 1); 9 puntos por empleado. Reclasificar sin reentrenar: 7 clasificados, 2 mejora, 2 estable, 2 declive y 1 volátil, iguales a lo previsto; `periodos_importados` 4 y `serie_cambio` falso.
+- **`npm run build`:** correcto. `npm run docs:rbac` y `npm run seed:demo` regenerados (`demo.json` y `demo-colaboradores.csv` sin cambios).
+
+### Revisión independiente (Codex, `2026-11-08-csv-historial.md` y `2026-11-09-csv-historial.md`)
+| Hallazgo | Veredicto | Corrección | Test |
+|---|---|---|---|
+| CH-01 (media): los triggers admitían historial y evaluación del mismo trimestre con escritores concurrentes | Confirmado en la e2e | Consultivo por cédula común y READ COMMITTED obligatorio | `historial.pg.mjs`: espera observada en `pg_locks`, 23514 y cero coincidencias; 0A000 en REPEATABLE READ |
+| CH-02 (media): tras borrar un lote y reclasificar pueden quedar dos clasificaciones de la misma persona, o una sin respaldo; `predict` sin candidatos falla | Confirmado por inspección | **Pendiente de decisión**: toca `modelo.py` y `tendencias()`, de la rama `feat/ia-recomendaciones` | — |
+| CH-03 (baja): id de lote fuera de INTEGER daba 500 | Confirmado | Decimal canónico y tope INTEGER antes de abrir la transacción | `cargaHistorial.service.test.js` |
+| CH-04 (baja): pestañas sin navegación por teclado | Confirmado | `tabIndex` itinerante, flechas, Inicio y Fin; paneles montados con `hidden` | Verificado por Codex en la segunda pasada (manejador ejecutado) |
+| CH2-01 (baja): la sonda de CH-01 podía aprobar con una pausa fija sin carrera real | Confirmado | Barrera sobre `pg_locks` y `pg_blocking_pids` antes del COMMIT | La propia sonda en `test:rbac` |
+
+### Verificación manual en PostgreSQL (Codex, `docs/revisiones/2026-11-09-csv-historial-pg.md`)
+PostgreSQL 16.15 desechable (tmpfs, solo `127.0.0.1:58826`). Esquema de `HEAD` con el perfil demo y la migración aplicada encima; escenarios SQL como `app_rw` y HTTP con la aplicación Express real.
+
+| Grupo | Cifras |
+|---|---|
+| Migración | Dos aplicaciones sin error. 19/19 tablas preexistentes con conteo y MD5 idénticos (11 colaboradores, 35 evaluaciones, 105 objetivos, 336 competencias, 5 períodos); tras la segunda, 21/21 tablas y 147 entradas de catálogo iguales |
+| Migrada frente a `schema.sql` | 147/147 entradas iguales en tablas, restricciones, índices, triggers, funciones y concesiones de tabla. **4 diferencias** en las secuencias nuevas para `analytics_ro` |
+| Reglas por SQL | Cédula inexistente 23503; cuenta de sistema 23514; trimestre con evaluación 23514; duplicado 23505; 5,01 23514; frecuencia mensual 23514; UPDATE como `app_rw` 42501; lote con hijos 23503 |
+| Límites observados | Trimestre futuro (2100-Q4) **aceptado por SQL**; la vista previa lo rechaza. DELETE directo de una fila **aceptado** sin evento de bitácora |
+| `activar` con historial | 7 evaluaciones generadas, 0 para la persona con 2024-Q2 importado, `con_historial_importado.total = 1`, `no_evaluables.total = 0` |
+| Importar y borrar el CSV demo por HTTP | 28 válidas, 0 rechazadas; borrado con 28/28 filas y sus tres puntajes en la bitácora, **sin la clave `frecuencia`**; reimportar el mismo archivo, 28 de nuevo |
+| Solo trimestral | 6/6 respuestas 400; 21/21 tablas y secuencias sin cambios |
+| S1 | `app_rw` no crea temporales (42501). Con 4 tablas, 1 tipo y 3 funciones señuelo en `pg_temp` y `search_path` hostil: el INSERT válido pasa y 3 inválidos dan 23514; `proconfig` correcto en 2/2 funciones |
+
+**Decisiones sobre lo observado (2026-11-09):**
+| Observación | Decisión | Corrección | Test |
+|---|---|---|---|
+| DELETE directo de una fila sin bitácora | Corregir | `trg_historial_fila_borrada_con_lote` (constraint trigger diferido: la fila solo se va con su lote) y `trg_historial_lote_borrado_auditado` (el lote solo con su evento `eliminar_lote_historial` de la misma transacción); el seed los desactiva para vaciar | `historial.pg.mjs`: fila suelta, todas las filas sin lote, filas y lote sin bitácora, y superusuario, los cuatro 23514 sin borrar nada; el borrado por HTTP sigue funcionando |
+| Falta la clave `frecuencia` en la bitácora del borrado | Corregir | Cada fila del evento lleva `frecuencia` | `cargaHistorial.service.test.js` y `historial.pg.mjs` |
+| Secuencias de `analytics_ro` distintas entre la base migrada y `schema.sql` | Corregir | La migración concede USAGE y SELECT de las dos secuencias | `historialImportado.test.js` (texto) y `historial.pg.mjs` (`has_sequence_privilege`) |
+| Trimestre futuro aceptado por SQL | **Se acepta como límite** | Lo impone el backend con `zona.hoy()`, como el plazo de reapertura: un CHECK no puede depender del reloj | — |
+
+**Cifras tras las correcciones:** `npm test` 1818/1818 en 54 suites; `npm run test:rbac` **711/711** (355 de matriz sobre 74 rutas y 356 de reglas); `npm run build` correcto.
+
+### Hallazgos no buscados
+- La serie del detalle de tendencias se ordenaba con `ORDER BY anio, numero_periodo`, incorrecto con dos frecuencias en un año: corregido de paso.
+- `seed.py` vacía las tablas en orden: sin las dos nuevas en su lista, resembrar una base con historial fallaba por la FK.
+- `leerCsv` rechaza un archivo con solo la cabecera: cargar la plantilla vacía da 400, como debe.
+
+### Esquema
+**Cambian `db/schema.sql` y `db/seed/seed.py`.** Migración nueva `2026-11-09-historial-importado.sql`, idempotente y sin datos, sin detener el backend. La base de desarrollo debe aplicarla o reconstruirse con `-v`.
+
 ## 2026-11-09 — IA en analítica: recomendación de cursos, catálogo CSV y revisión humana
 
 ### Problema
@@ -2507,5 +2594,16 @@ Pendiente: la revisión Codex de estas correcciones y la verificación manual de
 - El REVOKE por columnas de la implementación cerraba el UPDATE pero no el INSERT de tabla: PostgreSQL no restringe columnas de un privilegio concedido a nivel de tabla.
 - La prueba de migración partía de un esquema anterior vacío: el respaldo de datos nunca se había ejercitado.
 
+### Verificación tras el merge con el historial importado (`main` 510835e)
+- **Conflictos:** `analytics/app/main.py` (importaciones de las dos ramas), `Dashboard.jsx` (la serie es `SerieDesempeno` de la otra rama; explicación y corrección con motivo, de esta) y esta bitácora (las dos entradas, en orden). `historico_evaluaciones` (de `main`) ya une `historial_importado`, así que la clasificación y su vigencia (CH-02) cubren el historial sin más cambios. Las brechas de cursos siguen saliendo solo de evaluaciones con competencias: el historial importado no las tiene y no las fabrica.
+- **Ajustes del merge:** el backend recalcula `serie_cambio` (de la otra rama) con la clasificación VIGENTE que muestra la ficha, no con la última por fecha de generación. `ia.migracion.pg.mjs` toma el esquema anterior de `510835e` (con historial, sin IA): con `HEAD`, después del commit de la rama, el «anterior» ya traía el bloque IA.
+- **Cifras:** `npm test` **1872/1872** (55 suites); build **860 módulos**; `docs:rbac` sin diferencias; `npm run test:rbac` **741/741** (385 de matriz sobre 80 rutas, 356 de reglas; incluye `historial.pg.mjs`); pytest **85** (80 sin red + 5 sobre PostgreSQL); `ia.pg.mjs` **44**; migración ×2 sobre `510835e` con datos, equivalente al esquema nuevo; `deploy/test_operaciones.py` 15 unitarias.
+- **Ensayo real sobre `tipti-prod-prueba`** (la instalación del 2026-11-07, con demo y `deploy_control`). Su `.env.prod.test` ya no existía: se creó otro con secretos aleatorios y se alinearon las claves de `postgres`, `app_rw` y `analytics_ro` por el socket local del contenedor (solo credenciales de prueba, ningún dato). Para la API, con `AUTH_MODE=correo` y un SMTP ficticio, se firmó una sesión de administrador con el `JWT_SECRET` de esa prueba y el mismo payload que `emitirSesion`.
+  - `update`: respaldo de 123 631 bytes; «14 verificadas, **2 aplicadas**» (historial e IA); control 13 → 15. Conteos 11/35/5/105/336 (colaboradores, evaluaciones, períodos, objetivos, competencias) y MD5 de sellos, objetivos, competencias, períodos, colaboradores, bitácora previa y modelo base **idénticos**. Respaldo de vigencia: 7. Con el modelo heredado, `clasificar` → 409 «requiere regeneración».
+  - `regenerar-modelo`: 0 migraciones aplicadas, modelo v2 (accuracy 0,9933), 7 clasificados, constancia en `deploy_control.operations` y en la bitácora. El archivo nuevo tiene **el mismo SHA-256** que el `rf_tendencia.joblib` heredado (misma semilla y datos), y el heredado queda intacto. Una segunda ejecución no hizo nada.
+  - Análisis IA sin clave Azure: catálogo demo con 24 altas, 7 clasificados, **21 recomendaciones**, todas con `plantilla` (`sin_configuracion`).
+  - Historial demo: 28 filas importadas; tras reclasificar, series de 9 puntos (4 importados) y 7 vigentes. Tras borrar el lote y reclasificar: 0 filas, series de 5 y 7 vigentes, nunca dos por persona. Se volvió a importar: 28 filas, 21 recomendaciones. Al final, los mismos MD5 de evaluaciones, sellos y objetivos que antes del ensayo. Pila apagada con `down`, volúmenes conservados.
+- **Observación:** la pestaña de historial reclasifica llamando a `/analitica/clasificar`, que ahora es el análisis completo (clasificación + recomendaciones y, con clave, hasta 60 s de redacción). Funciona y queda auditado, pero con Azure configurado cada carga o borrado de un lote gasta tokens. Separar «reclasificar» de «analizar» sería otra decisión.
+
 ### Esquema
-**Cambia `db/schema.sql`** (bloque IA) y se añade la migración idempotente `2026-11-09-ia-recomendaciones.sql`. Una base existente aplica la migración (`ejecutar.ps1 update`, y `regenerar-modelo` si tiene la demo); la de desarrollo, con `-v`. No cambia `db/seed/`.
+**Cambia `db/schema.sql`** (bloque IA) y se añade la migración idempotente `2026-11-09-ia-recomendaciones.sql`. Una base existente aplica la migración (`ejecutar.ps1 update`, y `regenerar-modelo` si tiene la demo); la de desarrollo, con `-v`. Esta rama no cambia `db/seed/`; el merge trae de `main` `2026-11-09-historial-importado.sql` y un cambio en `db/seed/seed.py` (ver su entrada). Orden de aplicación por nombre: historial, después IA (ensayado).

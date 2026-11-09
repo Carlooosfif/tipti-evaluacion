@@ -27,6 +27,7 @@ const { catalogos } = require('../src/services/datosMuestra.service');
 const { ESCALA_DEFECTO } = require('../src/repositories/config.repo');
 const { fechaInicioPeriodo, fechaFinPeriodo, sumarDias, etiquetaPeriodo } = require('../src/utils/periodo.util');
 const { CLAVES } = require('../src/utils/cargaColaboradores.util');
+const { CLAVES_HISTORIAL } = require('../src/utils/cargaHistorial.util');
 
 const VERSION = 'seed-demo-v1';
 const DOMINIO = 'tipti-evaluacion.com';
@@ -67,31 +68,31 @@ const EVALUADOR = { cedula: '0912345600', nombre_completo: 'Daniela Paredes Sala
 const EMPLEADOS = [
   { n: 1, cedula: '0912355732', nombre: 'Andrés Cevallos Vega', formato: 'ED-1A2', nivel: 'Operativo',
     cargo: 'Operador Logístico', area: 'Operaciones', ciudad: 'Guayaquil', region: 'Costa', ingreso: '2022-03-14',
-    trayectoria: 'mejora_sostenida', serie: [2.4, 2.9, 3.3, 3.8, 4.3],
+    trayectoria: 'mejora_sostenida', serie: [2.4, 2.9, 3.3, 3.8, 4.3], historia: [1.6, 1.8, 2.0, 2.2],
     kpis: [[1, 'directa'], [2, 'indirecta'], [4, 'directa']], pesos: [40, 30, 30] },
   { n: 2, cedula: '0912365863', nombre: 'Gabriela Torres Andrade', formato: 'ED-3A4', nivel: 'Supervisor',
     cargo: 'Supervisor de Zona', area: 'Operaciones', ciudad: 'Quito', region: 'Sierra', ingreso: '2021-09-01',
-    trayectoria: 'mejora_sostenida', serie: [3.0, 3.2, 3.6, 3.9, 4.4],
+    trayectoria: 'mejora_sostenida', serie: [3.0, 3.2, 3.6, 3.9, 4.4], historia: [2.2, 2.4, 2.6, 2.8],
     kpis: [[3, 'directa'], [1, 'indirecta'], [4, 'directa']], pesos: [50, 30, 20] },
   { n: 3, cedula: '0912375995', nombre: 'Javier Morales Ríos', formato: 'ED-1A2', nivel: 'Operativo',
     cargo: 'Shopper Coordinador', area: 'Operaciones', ciudad: 'Quito', region: 'Sierra', ingreso: '2020-06-15',
-    trayectoria: 'estable', serie: [3.6, 3.5, 3.7, 3.6, 3.6],
+    trayectoria: 'estable', serie: [3.6, 3.5, 3.7, 3.6, 3.6], historia: [3.5, 3.7, 3.6, 3.5],
     kpis: [[4, 'directa'], [3, 'indirecta'], [1, 'directa']], pesos: [40, 40, 20] },
   { n: 4, cedula: '0912386125', nombre: 'Valeria Salazar Bravo', formato: 'ED-5A6', nivel: 'Leader',
     cargo: 'Team Leader', area: 'Operaciones', ciudad: 'Guayaquil', region: 'Costa', ingreso: '2019-11-04',
-    trayectoria: 'estable', serie: [4.0, 4.1, 3.9, 4.0, 4.1],
+    trayectoria: 'estable', serie: [4.0, 4.1, 3.9, 4.0, 4.1], historia: [4.1, 3.9, 4.0, 4.1],
     kpis: [[0, 'directa'], [2, 'indirecta'], [1, 'directa']], pesos: [60, 20, 20] },
   { n: 5, cedula: '0912396256', nombre: 'Luis Herrera Castro', formato: 'ED-1A2', nivel: 'Operativo',
     cargo: 'Auxiliar de Bodega', area: 'Operaciones', ciudad: 'Cuenca', region: 'Sierra', ingreso: '2021-01-18',
-    trayectoria: 'declive', serie: [4.4, 3.9, 3.5, 3.0, 2.5],
+    trayectoria: 'declive', serie: [4.4, 3.9, 3.5, 3.0, 2.5], historia: [4.9, 4.8, 4.7, 4.6],
     kpis: [[1, 'directa'], [0, 'indirecta'], [4, 'directa']], pesos: [40, 30, 30] },
   { n: 6, cedula: '0912406386', nombre: 'Paola Jiménez Guerrero', formato: 'ED-3A4', nivel: 'Supervisor',
     cargo: 'Supervisor de Turno', area: 'Care Team', ciudad: 'Quito', region: 'Sierra', ingreso: '2020-08-24',
-    trayectoria: 'declive', serie: [3.8, 3.5, 3.1, 2.8, 2.4],
+    trayectoria: 'declive', serie: [3.8, 3.5, 3.1, 2.8, 2.4], historia: [4.6, 4.4, 4.2, 4.0],
     kpis: [[3, 'directa'], [1, 'indirecta'], [2, 'indirecta']], pesos: [50, 30, 20] },
   { n: 7, cedula: '0912416518', nombre: 'Esteban Vallejo Naranjo', formato: 'ED-7A8', nivel: 'Director',
     cargo: 'Director de Área', area: 'Marketing', ciudad: 'Quito', region: 'Sierra', ingreso: '2018-04-02',
-    trayectoria: 'volatil', serie: [2.6, 4.3, 2.8, 4.4, 2.9],
+    trayectoria: 'volatil', serie: [2.6, 4.3, 2.8, 4.4, 2.9], historia: [4.2, 2.7, 4.4, 2.5],
     kpis: [[0, 'directa'], [4, 'indirecta'], [2, 'directa']], pesos: [40, 30, 30] },
 ];
 
@@ -317,22 +318,78 @@ function csvDemo(demo = construirDemo()) {
   return `﻿${lineas.join('\r\n')}\r\n`;
 }
 
+// --- Historial importado de demo (2026-11-09) ---------------------------------
+// Los cuatro trimestres ANTERIORES a la base de demo (2024-Q3 a 2025-Q2) de los 7
+// empleados, para «Descargar CSV demo» de la pestaña Historial. No entra en
+// demo.json: la demo arranca sin historial y la carga se muestra en vivo.
+// Coherente con cada trayectoria: la serie de 9 puntos (4 importados + 5 reales)
+// debe dar la MISMA etiqueta débil prevista que la de 5 (el script falla si no).
+// Los parciales usan los pesos del formato de ESE trimestre (pesosDe): el final es
+// exactamente su ponderación, redondeada como la redondea el motor.
+const PERIODOS_HISTORIA = [[2024, 3], [2024, 4], [2025, 1], [2025, 2]];
+
+function historialDemo(demo = construirDemo()) {
+  const porCodigo = new Map(demo.formatos.map((f) => [f.codigo, f]));
+  return EMPLEADOS.flatMap((e) => PERIODOS_HISTORIA.map(([anio, trimestre], i) => {
+    const pesos = pesosDe(porCodigo.get(e.formato), trimestre);
+    const meta = e.historia[i];
+    let objetivos = null;
+    let competencias = null;
+    if (pesos.objetivos > 0 && pesos.competencias > 0) {
+      objetivos = Math.min(5, r2(meta + 0.2));
+      competencias = r2((meta * 100 - objetivos * pesos.objetivos) / pesos.competencias);
+    } else if (pesos.objetivos > 0) {
+      objetivos = meta;
+    } else {
+      competencias = meta;
+    }
+    const final = r2(((objetivos ?? 0) * pesos.objetivos + (competencias ?? 0) * pesos.competencias) / 100);
+    return { cedula: e.cedula, anio, trimestre, puntaje_objetivos: objetivos,
+             puntaje_competencias: competencias, puntaje_final: final };
+  }));
+}
+
+// Coma decimal, como lo escribe Excel en español con ';'. La carga acepta las dos.
+const decimal = (v) => (v === null ? '' : v.toFixed(2).replace('.', ','));
+
+function csvHistorialDemo(demo = construirDemo()) {
+  const lineas = [CLAVES_HISTORIAL.join(';'), ...historialDemo(demo).map((h) =>
+    [h.cedula, h.anio, h.trimestre, decimal(h.puntaje_objetivos), decimal(h.puntaje_competencias),
+     decimal(h.puntaje_final)].join(';'))];
+  return `﻿${lineas.join('\r\n')}\r\n`;
+}
+
+// Serie de 9 puntos por empleado: historia importada y después la real.
+function seriesCompletas(demo = construirDemo()) {
+  const historial = historialDemo(demo);
+  return demo.trayectorias.map((t) => {
+    const serie = [...historial.filter((h) => h.cedula === t.cedula).map((h) => h.puntaje_final), ...t.serie];
+    return { ...t, serie, etiqueta_debil: etiquetaDebil(serie) };
+  });
+}
+
 const RUTA_JSON = path.join(__dirname, '..', '..', 'db', 'seed', 'demo.json');
 const RUTA_CSV = path.join(__dirname, '..', '..', 'db', 'seed', 'demo-colaboradores.csv');
+// En src/: la imagen del backend solo copia src/, y la ruta de descarga lo sirve.
+const RUTA_CSV_HISTORIAL = path.join(__dirname, '..', 'src', 'recursos', 'demo-historial.csv');
 const serializar = (demo) => `${JSON.stringify(demo, null, 2)}\n`;
 
 module.exports = { construirDemo, csvDemo, serializar, etiquetaDebil, RUTA_JSON, RUTA_CSV,
+                   historialDemo, csvHistorialDemo, seriesCompletas, RUTA_CSV_HISTORIAL, PERIODOS_HISTORIA,
                    DOMINIO, EMPLEADOS, EVALUADOR, DIAS_ACTIVACION_DEMO };
 
 if (require.main === module) {
   const demo = construirDemo();
-  const malas = demo.trayectorias.filter((t) => t.etiqueta_debil !== t.prevista);
+  const completas = seriesCompletas(demo);
+  const malas = [...demo.trayectorias, ...completas].filter((t) => t.etiqueta_debil !== t.prevista);
   if (malas.length) {
     console.error('Trayectorias que no dan la etiqueta prevista:', JSON.stringify(malas));
     process.exit(1);
   }
   fs.writeFileSync(RUTA_JSON, serializar(demo));
   fs.writeFileSync(RUTA_CSV, csvDemo(demo));
-  for (const t of demo.trayectorias) console.log(`${t.correo}: ${t.serie.join(' · ')} -> ${t.etiqueta_debil}`);
-  console.log(`Escritos ${path.relative(process.cwd(), RUTA_JSON)} y ${path.relative(process.cwd(), RUTA_CSV)}`);
+  fs.mkdirSync(path.dirname(RUTA_CSV_HISTORIAL), { recursive: true });
+  fs.writeFileSync(RUTA_CSV_HISTORIAL, csvHistorialDemo(demo));
+  for (const t of completas) console.log(`${t.correo}: ${t.serie.join(' · ')} -> ${t.etiqueta_debil}`);
+  console.log(`Escritos ${[RUTA_JSON, RUTA_CSV, RUTA_CSV_HISTORIAL].map((r) => path.relative(process.cwd(), r)).join(', ')}`);
 }

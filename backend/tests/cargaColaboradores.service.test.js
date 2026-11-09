@@ -302,13 +302,13 @@ describe('confirmar', () => {
   });
 });
 
-test('la plantilla: UTF-8 con BOM, «;», las columnas en orden y una fila de ejemplo que se lee sin errores', () => {
-  const buffer = Buffer.from(carga.plantilla(), 'utf8');
-  expect(buffer.subarray(0, 3).toString('hex')).toBe('efbbbf');
-  const archivo = leerCsv(buffer);
-  expect(archivo).toMatchObject({ codificacion: 'UTF-8 con BOM', separador: ';', cabecera: CLAVES });
-  expect(mapearCabecera(archivo.cabecera).errores).toEqual([]);
-  expect(archivo.filas).toHaveLength(1);
+test('la plantilla: UTF-8 con BOM, «;» y SOLO los encabezados, de la misma definición que valida la carga (2026-11-09)', () => {
+  const texto = carga.plantilla();
+  expect(Buffer.from(texto, 'utf8').subarray(0, 3).toString('hex')).toBe('efbbbf');
+  expect(texto).toBe(`﻿${CLAVES.join(';')}\r\n`);
+  expect(mapearCabecera(texto.replace(/^﻿/, '').trim().split(';')).errores).toEqual([]);
+  // Cargarla tal cual no aplica nada: el lector la rechaza por no traer filas.
+  expect(() => leerCsv(Buffer.from(texto, 'utf8'))).toThrow(/solo tiene la cabecera/);
 });
 
 // ----------------------------------------------------------------------------

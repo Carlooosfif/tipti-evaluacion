@@ -30,6 +30,8 @@ Separación de funciones y mínimo privilegio: ningún rol hereda de otro.
 | `usuarios.gestionar` | Crear, editar y desactivar cuentas de evaluador y de lectura | — | ✅ | — | — |
 | `colaboradores.ver` | Consultar la base maestra de colaboradores | — | ✅ | — | — |
 | `colaboradores.cargar` | Cargar la base de colaboradores desde un CSV (vista previa y confirmación) | — | ✅ | — | — |
+| `historial.cargar` | Importar resultados de períodos anteriores desde un CSV y consultar los lotes | — | ✅ | — | — |
+| `historial.eliminar` | Borrar un lote de historial importado, con motivo | — | ✅ | — | — |
 | `asignaciones.excluir` | Marcar personas no sujetas a evaluación con bitácora | — | ✅ | — | — |
 | `asignaciones.gestionar` | Asignar formato y evaluador a cada colaborador | — | ✅ | — | — |
 | `periodos.gestionar` | Crear, abrir la definición de objetivos, iniciar la evaluación, cerrar y reabrir períodos; enviar recordatorios | — | ✅ | — | — |
@@ -86,6 +88,12 @@ alguien puede editar una evaluación que no tiene asignada).
 | GET | `/api/colaboradores/carga/plantilla` | `colaboradores.cargar` | — | ✅ | — | — |
 | POST | `/api/colaboradores/carga/vista-previa` | `colaboradores.cargar` | — | ✅ | — | — |
 | POST | `/api/colaboradores/carga/confirmar` | `colaboradores.cargar` | — | ✅ | — | — |
+| GET | `/api/colaboradores/historial/plantilla` | `historial.cargar` | — | ✅ | — | — |
+| GET | `/api/colaboradores/historial/demo` | `historial.cargar` | — | ✅ | — | — |
+| POST | `/api/colaboradores/historial/vista-previa` | `historial.cargar` | — | ✅ | — | — |
+| POST | `/api/colaboradores/historial/confirmar` | `historial.cargar` | — | ✅ | — | — |
+| GET | `/api/colaboradores/historial/lotes` | `historial.cargar` | — | ✅ | — | — |
+| DELETE | `/api/colaboradores/historial/lotes/:id` | `historial.eliminar` | — | ✅ | — | — |
 | GET | `/api/asignaciones` | `asignaciones.gestionar` | — | ✅ | — | — |
 | GET | `/api/asignaciones/evaluadores` | `asignaciones.gestionar` | — | ✅ | — | — |
 | GET | `/api/asignaciones/sin-evaluador` | `asignaciones.gestionar` | — | ✅ | — | — |

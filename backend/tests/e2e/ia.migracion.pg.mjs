@@ -17,7 +17,10 @@ try{
  await admin.connect();assert.equal((await admin.query('SELECT current_database() AS db')).rows[0].db,'tipti_ia_reco_test');
  assert.equal((await admin.query('SELECT 1 FROM pg_database WHERE datname=$1',[nombre])).rowCount,0,'no sobrescribir bases existentes');
  await admin.query('CREATE DATABASE '+nombre);creada=true;await old.connect();
- const schema=execFileSync('git',['show','HEAD:db/schema.sql'],{encoding:'utf8'});
+ // Esquema ANTERIOR a la IA, fijado por commit (510835e: main con el historial
+ // importado, antes del merge de la IA). Con HEAD, tras el commit de la rama,
+ // el «anterior» ya traía el bloque IA y la prueba no probaba nada.
+ const schema=execFileSync('git',['show',(process.env.IA_SCHEMA_ANTERIOR||'510835e')+':db/schema.sql'],{encoding:'utf8'});
  await old.query(schema);
  // CH-02 (revisión 2026-11-09): base anterior CON datos. El respaldo marca una
  // sola vigente por persona (su horizonte más reciente) y una segunda pasada no

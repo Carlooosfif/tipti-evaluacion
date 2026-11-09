@@ -29,6 +29,9 @@ const db = require('../config/db');
 const { AppError } = require('../middleware/error');
 const repo = require('../repositories/empresa.repo');
 const { FRECUENCIAS, periodosPorAnio } = require('../utils/periodo.util');
+
+// La única frecuencia que se puede configurar (2026-11-09). Ver actualizarCiclo.
+const FRECUENCIA_UNICA = 'trimestral';
 const zona = require('../config/zona');
 const { AUTH_MODE } = require('../config/env');
 const { normalizarDominios, dominioDe, correoPermitido, soloDominios, soloCorreos } = require('../utils/dominios.util');
@@ -217,9 +220,16 @@ module.exports = {
       cambios.pct_supera_meta = porcentaje(pct_supera_meta, 'El supera (% de la meta)', (n) => n > 100 && n <= 500,
         'debe ser mayor que 100 y como máximo 500, con hasta 2 decimales');
     }
+    // SOLO TRIMESTRAL (decisión 2026-11-09, alineada con el anteproyecto: las
+    // evaluaciones son trimestrales). Solo se impide CONFIGURAR otra frecuencia:
+    // el soporte interno (periodos_por_anio snapshoteado, analítica adaptativa,
+    // FRECUENCIAS) se conserva, y los períodos ya creados con otra frecuencia se
+    // siguen describiendo con la suya.
     if (frecuencia_evaluacion !== undefined) {
-      if (!FRECUENCIAS.includes(frecuencia_evaluacion)) {
-        throw new AppError(400, `Frecuencia inválida: debe ser una de ${FRECUENCIAS.join(', ')}`);
+      if (frecuencia_evaluacion !== FRECUENCIA_UNICA) {
+        throw new AppError(400, FRECUENCIAS.includes(frecuencia_evaluacion)
+          ? `El sistema evalúa solo trimestralmente: la frecuencia '${frecuencia_evaluacion}' no se puede configurar`
+          : `Frecuencia inválida: la única admitida es '${FRECUENCIA_UNICA}'`);
       }
       cambios.frecuencia_evaluacion = frecuencia_evaluacion;
     }

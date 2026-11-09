@@ -12,7 +12,7 @@ import psycopg2
 import psycopg2.extras
 import pandas as pd
 
-from . import periodo
+from . import periodo, serie
 
 DSN = os.environ.get(
     "ANALYTICS_DATABASE_URL",
@@ -54,20 +54,31 @@ def historico_evaluaciones():
     tendencia en silencio, y el valor corregido es el bueno— pero el hecho de
     que el dato se editó a posteriori tiene que ser auditable. NO es una feature
     del modelo: cambiar el vector de entrada del clasificador es otra decisión.
-    Aquí solo se transporta para poder informarlo."""
+    Aquí solo se transporta para poder informarlo.
+
+    `importado` (2026-11-09): la serie une también historial_importado
+    (resultados de períodos anteriores cargados por CSV), con su propio
+    periodos_por_anio y el nivel ACTUAL de la persona (no hay snapshot). Mismo
+    criterio que H8: entra, marcado, y no es una feature. Ver app/serie.py."""
     hist = df("""
         SELECT e.cedula, e.nivel, e.anio, e.numero_periodo,
                p.periodos_por_anio, p.frecuencia,
-               e.corregida_tras_cierre,
+               e.corregida_tras_cierre, FALSE AS importado,
                e.puntaje_final::float AS puntaje_final
           FROM evaluaciones e
           JOIN colaboradores c ON c.cedula = e.cedula
           JOIN config_periodo p ON p.id = e.periodo_id
          WHERE e.estado = 'lista' AND e.puntaje_final IS NOT NULL
-           AND c.activo_app""")
-    hist["orden_periodo"] = periodo.orden_cronologico(
-        hist["anio"], hist["numero_periodo"], hist["periodos_por_anio"])
-    return hist.sort_values(["cedula", "orden_periodo"]).reset_index(drop=True)
+           AND c.activo_app
+        UNION ALL
+        SELECT h.cedula, c.nivel, h.anio, h.numero_periodo,
+               h.periodos_por_anio, h.frecuencia,
+               FALSE, TRUE,
+               h.puntaje_final::float
+          FROM historial_importado h
+          JOIN colaboradores c ON c.cedula = h.cedula
+         WHERE c.activo_app""")
+    return serie.ordenar_historico(hist)
 
 
 def frecuencia_vigente():
