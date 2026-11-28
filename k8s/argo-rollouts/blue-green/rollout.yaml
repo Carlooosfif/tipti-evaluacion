@@ -1,0 +1,81 @@
+# ============================================================================
+# Estrategia BLUE-GREEN — Argo Rollouts
+# Namespace propio (rollouts-bluegreen), separado del ejemplo Canary.
+#
+#   tipti-frontend-activo  (NodePort 30081): lo que ven los usuarios (blue)
+#   tipti-frontend-preview (NodePort 30082): la version nueva (green), aislada
+#
+# Una imagen nueva se levanta completa detras del preview, sin trafico real.
+# autoPromotionEnabled: false -> nada pasa al activo hasta la PROMOCION MANUAL.
+# Tras promover, la version anterior se conserva 2 min (scaleDownDelaySeconds)
+# para poder volver al instante si algo sale mal.
+# ============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rollouts-bluegreen
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout                     # Rollout en lugar de Deployment
+metadata:
+  name: tipti-frontend
+  namespace: rollouts-bluegreen
+spec:
+  replicas: 3
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: tipti-frontend-bg
+  template:
+    metadata:
+      labels:
+        app: tipti-frontend-bg
+    spec:
+      containers:
+        - name: frontend
+          image: tipti-frontend:v1          # v1 -> v2 -> v3-falla
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet: { path: /healthz, port: 80 }
+            periodSeconds: 3
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits:   { cpu: 200m, memory: 128Mi }
+  strategy:
+    blueGreen:
+      activeService: tipti-frontend-activo
+      previewService: tipti-frontend-preview
+      autoPromotionEnabled: false   # manual: kubectl argo rollouts promote
+      scaleDownDelaySeconds: 120
+---
+# Argo Rollouts agrega a cada Service el selector del ReplicaSet que le toca
+# (rollouts-pod-template-hash); aqui solo se declara la etiqueta de la app.
+apiVersion: v1
+kind: Service
+metadata:
+  name: tipti-frontend-activo
+  namespace: rollouts-bluegreen
+spec:
+  type: NodePort
+  selector:
+    app: tipti-frontend-bg
+  ports:
+    - port: 80
+      targetPort: 80
+      nodePort: 30081
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tipti-frontend-preview
+  namespace: rollouts-bluegreen
+spec:
+  type: NodePort
+  selector:
+    app: tipti-frontend-bg
+  ports:
+    - port: 80
+      targetPort: 80
+      nodePort: 30082

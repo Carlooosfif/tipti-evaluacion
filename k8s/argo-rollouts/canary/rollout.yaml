@@ -1,0 +1,75 @@
+# ============================================================================
+# Estrategia CANARY — Argo Rollouts
+# Namespace propio (rollouts-canary), separado del ejemplo Blue-Green.
+#
+# Reparto de trafico SIN service mesh: con 5 replicas, cada 20% es un pod.
+# Argo Rollouts escala el ReplicaSet canary y reduce el estable en la misma
+# proporcion, y el Service unico reparte entre todos los pods listos.
+#
+# Etapas (incrementos de 20%):
+#   20%  -> pausa indefinida  : validacion y PROMOCION MANUAL obligatoria
+#   40%  -> pausa de 2 min    : ventana de validacion; se puede promover antes
+#   60%  -> pausa de 2 min    : idem
+#   80%  -> pausa indefinida  : ultima validacion manual antes del 100%
+#   100% -> la version canary pasa a ser la estable
+# ============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rollouts-canary
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout                     # Rollout en lugar de Deployment
+metadata:
+  name: tipti-frontend
+  namespace: rollouts-canary
+spec:
+  replicas: 5
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: tipti-frontend
+  template:
+    metadata:
+      labels:
+        app: tipti-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: tipti-frontend:v1          # v1 -> v2 -> v3-falla
+          imagePullPolicy: IfNotPresent     # imagenes cargadas con kind load
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet: { path: /healthz, port: 80 }
+            periodSeconds: 3
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits:   { cpu: 200m, memory: 128Mi }
+  strategy:
+    canary:
+      maxSurge: 1
+      maxUnavailable: 0
+      steps:
+        - setWeight: 20
+        - pause: {}                 # manual: kubectl argo rollouts promote
+        - setWeight: 40
+        - pause: { duration: 2m }
+        - setWeight: 60
+        - pause: { duration: 2m }
+        - setWeight: 80
+        - pause: {}                 # manual
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tipti-frontend
+  namespace: rollouts-canary
+spec:
+  type: NodePort
+  selector:
+    app: tipti-frontend             # estable + canary: el reparto lo dan las replicas
+  ports:
+    - port: 80
+      targetPort: 80
+      nodePort: 30080

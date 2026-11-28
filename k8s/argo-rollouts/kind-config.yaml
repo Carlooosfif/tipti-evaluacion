@@ -1,0 +1,14 @@
+# Cluster local del taller (kind). Expone los NodePort de los dos ejemplos
+# en el host (Codespaces los reenvia como puertos 30080-30082).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: rollouts
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30080   # Canary: servicio unico
+        hostPort: 30080
+      - containerPort: 30081   # Blue-Green: servicio activo
+        hostPort: 30081
+      - containerPort: 30082   # Blue-Green: servicio preview
+        hostPort: 30082
