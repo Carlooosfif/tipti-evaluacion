@@ -12,7 +12,9 @@ export PATH="$HOME/.local/bin:$PATH"
 NS="${1:?namespace}"; SVC="${2:?servicio}"; N="${3:-50}"
 
 # Dentro del pod: una linea por peticion, "v1", "v2"... o "ERROR-500".
-SCRIPT='for i in $(seq 1 '"$N"'); do
+# El sleep inicial da tiempo a que kubectl se conecte a la salida del pod:
+# sin el, las primeras lineas se perdian.
+SCRIPT='sleep 3; for i in $(seq 1 '"$N"'); do
   cuerpo=$(curl -s -m 3 -w "|%{http_code}" http://'"$SVC"'/version.json | tr -d "\n")
   codigo=${cuerpo##*|}
   if [ "$codigo" = "200" ]; then
