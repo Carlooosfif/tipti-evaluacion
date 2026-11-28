@@ -9,7 +9,9 @@ if ! kind get clusters | grep -qx rollouts; then
 fi
 
 kubectl create namespace argo-rollouts --dry-run=client -o yaml | kubectl apply -f -
-kubectl apply -n argo-rollouts \
+# --server-side: los CRD de Argo Rollouts superan el limite de 262144 bytes
+# de la anotacion que usa el apply normal ("metadata.annotations: Too long").
+kubectl apply --server-side --force-conflicts -n argo-rollouts \
   -f https://github.com/argoproj/argo-rollouts/releases/latest/download/install.yaml
 kubectl -n argo-rollouts rollout status deployment/argo-rollouts --timeout=180s
 
