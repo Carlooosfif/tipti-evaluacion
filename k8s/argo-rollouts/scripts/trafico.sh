@@ -2,14 +2,14 @@
 # Envia N peticiones a un servicio DESDE DENTRO del cluster y cuenta que
 # version respondio. Sirve para ver el reparto de trafico de cada etapa.
 #
-#   ./scripts/trafico.sh rollouts-canary    tipti-frontend          [50]
-#   ./scripts/trafico.sh rollouts-bluegreen tipti-frontend-activo   [50]
-#   ./scripts/trafico.sh rollouts-bluegreen tipti-frontend-preview  [50]
+#   ./scripts/trafico.sh rollouts-canary    tipti-frontend          [200]
+#   ./scripts/trafico.sh rollouts-bluegreen tipti-frontend-activo   [200]
+#   ./scripts/trafico.sh rollouts-bluegreen tipti-frontend-preview  [200]
 #
 # (kubectl port-forward no sirve para esto: se pega a un solo pod.)
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
-NS="${1:?namespace}"; SVC="${2:?servicio}"; N="${3:-50}"
+NS="${1:?namespace}"; SVC="${2:?servicio}"; N="${3:-200}"
 
 # Dentro del pod: una linea por peticion, "v1", "v2"... o "ERROR-500".
 # El sleep inicial da tiempo a que kubectl se conecte a la salida del pod:
