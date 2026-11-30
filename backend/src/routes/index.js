@@ -200,6 +200,7 @@ if (!esProduccion && DATOS_MUESTRA_HABILITADOS) {
 // --- Reportes (RF-06) ---
 router.get('/evaluaciones/:id/pdf', ...permitir('reportes.exportar'), reportes.pdf);
 router.get('/reportes/consolidado', ...permitir('reportes.exportar'), reportes.consolidado);
+router.get('/reportes/analitica', ...permitir('reportes.exportar'), reportes.analitica);
 
 // --- Analítica (RF-08): proxy al microservicio ---
 router.get('/analitica/tendencias', ...permitir('analitica.ver'), analitica.tendencias);

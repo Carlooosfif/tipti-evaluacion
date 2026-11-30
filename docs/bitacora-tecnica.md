@@ -2656,3 +2656,8 @@ La rama del 9/11 (KAN-102 y lote 3 parcial: A01, A04, A05, A07; A02 y A03 parcia
 **Qué cambia.** `Dashboard.jsx` suma los filtros de nivel organizacional (la cohorte contra la que se calcula el Z-score) y de tendencia a los de área y atención; los contadores de atención reflejan lo filtrado. El de atención pasa a decir «Toda la atención» para no confundirse con el nivel organizacional.
 **Decisión.** Filtrado en cliente, como el de área: el listado ya trae una fila vigente por persona (A04) y el volumen es de cientos.
 **Test.** `dashboardFiltros.test.js` (2): ejecuta el filtro real extraído de la página.
+
+## 2026-11-30 — Exportar el consolidado analítico a Excel (RF-08)
+**Qué cambia.** `GET /api/reportes/analitica` (permiso `reportes.exportar`, solo administrador) y botón «Exportar a Excel» en el tablero. Una fila por persona activa con clasificación vigente: tendencia (la corregida por RRHH manda), si fue corregida, confianza del modelo, atención con su razón, horizonte analizado, cursos aprobados de su plan y fecha del análisis; ordenado por atención. Cédula como texto.
+**Decisión.** El backend lee directo de la base (rol `app_rw` ya puede leer esas tablas) en vez de pedirlo al microservicio: el Excel no necesita cálculo, y así no depende de que analytics esté arriba.
+**Test.** `reportesAnalitica.test.js` (2): consulta, encabezado de descarga y contenido del libro. `docs/matriz-rbac.md` regenerada.

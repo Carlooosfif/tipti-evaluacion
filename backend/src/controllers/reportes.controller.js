@@ -7,4 +7,7 @@ module.exports = {
   consolidado: async (req, res, next) => {
     try { await svc.consolidadoXLSX(req.query, res); } catch (e) { next(e); }
   },
+  analitica: async (_req, res, next) => {
+    try { await svc.analiticaXLSX(res); } catch (e) { next(e); }
+  },
 };

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api, sesion } from '../api.js';
+import { api, sesion, descargarAutenticado } from '../api.js';
 import SerieDesempeno from '../components/SerieDesempeno.jsx';
 import { ExplicacionEstadistica, CorregirClasificacion, PlanDesarrollo } from '../components/RevisionAnalitica.jsx';
 
@@ -31,6 +31,22 @@ export default function Dashboard() {
   useEffect(() => { cargarModelo(); }, []);
 
   const areas = [...new Set(filas.map((f) => f.area).filter(Boolean))].sort();
+  // RF-08: consolidado analítico en Excel (solo administrador, como los reportes).
+  const exportar = async () => {
+    setMsj(null);
+    const resp = await descargarAutenticado('/reportes/analitica');
+    if (!resp) return;
+    if (!resp.ok) {
+      const e = await resp.json().catch(() => ({}));
+      return setMsj({ tipo: 'error', texto: e.error || `Error ${resp.status}` });
+    }
+    const nombre = `analitica_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    const url = URL.createObjectURL(await resp.blob());
+    Object.assign(document.createElement('a'), { href: url, download: nombre }).click();
+    URL.revokeObjectURL(url);
+    setMsj({ tipo: 'ok', texto: `${nombre} descargado` });
+  };
+
   const niveles = [...new Set(filas.map((f) => f.nivel).filter(Boolean))].sort();
   const visibles = filas.filter((f) => (!area || f.area === area) && (!nivel || f.nivel === nivel)
     && (!tendencia || f.etiqueta_vigente === tendencia));
@@ -111,7 +127,8 @@ export default function Dashboard() {
           <option value="sin_alerta">Sin alerta</option>
         </select>
         {esAdmin && <><button className="boton" disabled={ocupado} onClick={()=>pipeline()}>Ejecutar análisis</button>
-          <button className="boton secundario" disabled={ocupado} onClick={()=>pipeline(true)}>Reentrenar modelo</button></>}
+          <button className="boton secundario" disabled={ocupado} onClick={()=>pipeline(true)}>Reentrenar modelo</button>
+          <button className="boton secundario" onClick={exportar}>Exportar a Excel</button></>}
       </div>
 
       <div className="grid-2">

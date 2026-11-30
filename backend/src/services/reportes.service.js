@@ -440,4 +440,75 @@ module.exports = {
     await wb.xlsx.write(res);
     res.end();
   },
+  // RF-08: exportación del consolidado analítico. Una fila por persona con su
+  // clasificación VIGENTE (CH-02/A04): tendencia (la corregida por RRHH manda),
+  // atención con su razón y los cursos APROBADOS de su plan. Solo lee: el
+  // backend no recalcula nada aquí.
+  analiticaXLSX: async (res) => {
+    const empresaCfg = await empresaRepo.obtener();
+    const nombreEmpresa = empresaCfg?.nombre_empresa || 'Tipti S.A.';
+    const nombreSistema = empresaCfg?.nombre_sistema || 'Evaluación de Desempeño';
+    const colorArgb = `FF${(empresaCfg?.color_primario || NARANJA).replace('#', '').toUpperCase()}`;
+    const { rows } = await db.query(
+      `SELECT c.nombre_completo, c.cedula, c.area, c.nivel, c.cargo,
+              COALESCE(ct.etiqueta_corregida::text, ct.etiqueta_modelo::text) AS tendencia,
+              ct.etiqueta_corregida IS NOT NULL AS corregida, ct.probabilidad,
+              ct.atencion::text AS atencion, ct.razon_atencion, ct.hasta_periodo, ct.generado_en,
+              (SELECT string_agg(ci.nombre, '; ' ORDER BY ci.nombre)
+                 FROM ia_plan p JOIN catalogo_intervenciones ci ON ci.id = p.curso_id
+                WHERE p.cedula = c.cedula) AS cursos
+         FROM clasificaciones_tendencia ct
+         JOIN colaboradores c ON c.cedula = ct.cedula
+        WHERE ct.vigente AND c.activo_app
+        ORDER BY CASE ct.atencion::text WHEN 'atencion_prioritaria' THEN 0 WHEN 'monitoreo' THEN 1 ELSE 2 END,
+                 c.area, c.nombre_completo`);
+    const wb = new ExcelJS.Workbook();
+    wb.creator = `${nombreSistema} ${nombreEmpresa}`;
+    wb.created = new Date();
+    const ws = wb.addWorksheet('Analítica', { views: [{ state: 'frozen', ySplit: 1 }] });
+    ws.columns = [
+      { header: 'Colaborador', key: 'colaborador', width: 32 },
+      { header: 'Cédula', key: 'cedula', width: 14 },
+      { header: 'Área', key: 'area', width: 20 },
+      { header: 'Nivel', key: 'nivel', width: 16 },
+      { header: 'Cargo', key: 'cargo', width: 26 },
+      { header: 'Tendencia', key: 'tendencia', width: 18 },
+      { header: 'Corregida por RRHH', key: 'corregida', width: 18 },
+      { header: 'Confianza del modelo', key: 'prob', width: 18 },
+      { header: 'Atención', key: 'atencion', width: 20 },
+      { header: 'Razón', key: 'razon', width: 40 },
+      { header: 'Analizado hasta', key: 'hasta', width: 15 },
+      { header: 'Cursos aprobados del plan', key: 'cursos', width: 50 },
+      { header: 'Fecha del análisis', key: 'fecha', width: 17 },
+    ];
+    const header = ws.getRow(1);
+    header.eachCell((cell) => {
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: colorArgb } };
+    });
+    ws.autoFilter = { from: 'A1', to: `${String.fromCharCode(64 + ws.columns.length)}1` };
+    const legible = (t) => (t ? String(t).replace(/_/g, ' ') : '');
+    const colorAtencion = { atencion_prioritaria: ['FFFCE8E6', 'FFC5221F'], monitoreo: ['FFFDF3E3', 'FFB26A00'] };
+    for (const r of rows) {
+      const row = ws.addRow({
+        colaborador: r.nombre_completo, cedula: String(r.cedula), area: r.area, nivel: r.nivel, cargo: r.cargo,
+        tendencia: legible(r.tendencia), corregida: r.corregida ? 'Sí' : '',
+        prob: r.probabilidad === null ? null : Number(r.probabilidad),
+        atencion: legible(r.atencion), razon: r.razon_atencion || '', hasta: r.hasta_periodo,
+        cursos: r.cursos || '', fecha: r.generado_en ? new Date(r.generado_en).toISOString().slice(0, 10) : '',
+      });
+      row.getCell('cedula').numFmt = '@';
+      row.getCell('prob').numFmt = '0%';
+      const c = colorAtencion[r.atencion];
+      if (c) {
+        const cell = row.getCell('atencion');
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: c[0] } };
+        cell.font = { color: { argb: c[1] }, bold: true };
+      }
+    }
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="analitica_${new Date().toISOString().slice(0, 10)}.xlsx"`);
+    await wb.xlsx.write(res);
+    res.end();
+  },
 };

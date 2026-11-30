@@ -133,6 +133,7 @@ alguien puede editar una evaluación que no tiene asignada).
 | POST | `/api/datos-muestra/generar` | `datosMuestra.generar` | — | ✅ | — | — |
 | GET | `/api/evaluaciones/:id/pdf` | `reportes.exportar` | — | ✅ | — | — |
 | GET | `/api/reportes/consolidado` | `reportes.exportar` | — | ✅ | — | — |
+| GET | `/api/reportes/analitica` | `reportes.exportar` | — | ✅ | — | — |
 | GET | `/api/analitica/tendencias` | `analitica.ver` | — | ✅ | — | ✅ |
 | GET | `/api/analitica/tendencias/:cedula` | `analitica.ver` | — | ✅ | — | ✅ |
 | GET | `/api/analitica/pdi/:cedula` | `analitica.ver` | — | ✅ | — | ✅ |
