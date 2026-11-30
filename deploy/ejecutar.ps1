@@ -1,5 +1,5 @@
 ﻿param(
-    [Parameter(Mandatory)][ValidateSet('up','update','bootstrap','demo','down','status')][string]$Accion,
+    [Parameter(Mandatory)][ValidateSet('up','update','bootstrap','demo','regenerar-modelo','down','status')][string]$Accion,
     [string]$EnvFile = (Join-Path (Split-Path $PSScriptRoot -Parent) '.env.prod'),
     [string]$Project = 'tipti-prod',
     [switch]$Publicar,
@@ -40,6 +40,10 @@ if ($Accion -eq 'demo') {
     Invoke-TiptiCompose --profile ops run --rm --no-deps tools demo --confirm-demo
     Write-Host 'Demo terminada. App detenida; ejecutar up para iniciarla.'
     exit
+}
+if ($Accion -eq 'regenerar-modelo') {
+    # Con la app detenida (clasifica de nuevo); después arranca como `up`.
+    Invoke-TiptiCompose --profile ops run --rm --no-deps tools regenerar-modelo --confirmar-regeneracion
 }
 Invoke-TiptiCompose up -d --no-deps --wait analytics backend frontend
 if ($Publicar) {

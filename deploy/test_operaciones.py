@@ -2,8 +2,10 @@
 import os
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 import unittest
+import unittest.mock
 
 import operaciones as ops
 
@@ -41,6 +43,127 @@ class ParserTests(unittest.TestCase):
     def test_adoption_message_explains_supported_procedure(self):
         for fragment in ('deploy_control', 'respaldar.ps1', 'restaurar.ps1 -EnInstalacionVacia', 'update'):
             self.assertIn(fragment, ops.MENSAJE_ADOPCION)
+
+
+class CursorGuion:
+    """Cursor falso: responde por fragmento de SQL; registra lo ejecutado."""
+    def __init__(self, respuestas):
+        self.respuestas, self.sql, self._ultima = respuestas, [], None
+    def __enter__(self): return self
+    def __exit__(self, *a): pass
+    def execute(self, query, params=None):
+        self.sql.append((query, params))
+        self._ultima = next((v for k, v in self.respuestas.items() if k in query), None)
+    def fetchone(self):
+        valor = self._ultima
+        return valor() if callable(valor) else valor
+
+
+class ConexionGuion:
+    def __init__(self, cursor): self.cur, self.commits = cursor, 0
+    def cursor(self): return self.cur
+    def commit(self): self.commits += 1
+
+
+class ModeloTests(unittest.TestCase):
+    """P-01 (revisión 2026-11-09): artefacto por versión y regenerar-modelo."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ruta = Path(self.tmp.name) / 'rf_x.joblib'
+        self.ruta.write_bytes(b'modelo')
+        self.sha = ops.digest(self.ruta)
+        self.stop = unittest.mock.patch.object(ops, 'require_stopped', lambda cur: None)
+        self.stop.start()
+
+    def tearDown(self):
+        self.stop.stop()
+        self.tmp.cleanup()
+        sys.modules.pop('app.preentreno', None)
+
+    def activo(self, origen='sintetico_preentrenado', ruta=None, sha=None):
+        return (1, origen, ruta, sha)
+
+    def test_problema_artefacto(self):
+        casos = [(None, 'No hay versión activa'),
+                 (self.activo(), 'anterior a A01'),
+                 (self.activo(ruta=str(self.ruta) + '.no', sha=self.sha), 'Falta el archivo'),
+                 (self.activo(ruta=str(self.ruta), sha='0' * 64), 'no coincide'),
+                 (self.activo(ruta=str(self.ruta), sha=self.sha), None)]
+        for fila, esperado in casos:
+            problema = ops.problema_artefacto(CursorGuion({'FROM modelo_versiones': fila}))
+            if esperado is None:
+                self.assertIsNone(problema)
+            else:
+                self.assertIn(esperado, problema)
+
+    def test_demo_completa_exige_artefacto_verificable(self):
+        # Antes miraba un rf_tendencia.joblib fijo que A01 ya no escribe.
+        cur = CursorGuion({"nombre='demo'": ('x', 'completo'), 'FROM modelo_versiones': self.activo()})
+        with unittest.mock.patch.object(ops, 'digest', return_value='x'), \
+             unittest.mock.patch.dict(sys.modules, {'demo_loader': unittest.mock.MagicMock()}):
+            with self.assertRaisesRegex(ValueError, 'regenerar-modelo'):
+                ops.demo(ConexionGuion(cur))
+        cur = CursorGuion({"nombre='demo'": ('x', 'completo'),
+                           'FROM modelo_versiones': self.activo(ruta=str(self.ruta), sha=self.sha)})
+        with unittest.mock.patch.object(ops, 'digest', side_effect=lambda p: self.sha if p == self.ruta else 'x'), \
+             unittest.mock.patch.dict(sys.modules, {'demo_loader': unittest.mock.MagicMock()}):
+            ops.demo(ConexionGuion(cur))   # verificable: no hace nada
+
+    def preentreno_falso(self, cur, nueva):
+        def main():
+            cur.respuestas['FROM modelo_versiones WHERE activo'] = nueva
+            return ({'modelo_version_id': 9, 'metricas': {'accuracy': 0.99}},
+                    {'clasificados': 7, 'vigencias_retiradas': 0})
+        modulo = unittest.mock.MagicMock(main=unittest.mock.MagicMock(side_effect=main))
+        sys.modules['app.preentreno'] = modulo
+        sys.modules.setdefault('app', unittest.mock.MagicMock())
+        sys.modules['app'].preentreno = modulo
+        return modulo
+
+    def test_regenera_modelo_sintetico_legado_y_audita(self):
+        cur = CursorGuion({'FROM modelo_versiones WHERE activo': self.activo(),
+                           "nombre='demo'": ('x', 'completo')})
+        modulo = self.preentreno_falso(cur, self.activo(ruta=str(self.ruta), sha=self.sha))
+        ops.regenerar_modelo(ConexionGuion(cur))
+        self.assertTrue(modulo.main.called)
+        hechas = ' '.join(q for q, _ in cur.sql)
+        self.assertIn("'regenerar-modelo'", hechas)
+        self.assertIn("'regenerar_modelo'", hechas)
+
+    def test_no_regenera_si_ya_es_verificable(self):
+        cur = CursorGuion({'FROM modelo_versiones WHERE activo': self.activo(ruta=str(self.ruta), sha=self.sha)})
+        modulo = self.preentreno_falso(cur, None)
+        ops.regenerar_modelo(ConexionGuion(cur))
+        self.assertFalse(modulo.main.called)
+
+    def test_no_reemplaza_modelo_entrenado_con_datos_reales(self):
+        cur = CursorGuion({'FROM modelo_versiones WHERE activo': self.activo(origen='hitl_reentrenamiento'),
+                           "nombre='demo'": ('x', 'completo')})
+        modulo = self.preentreno_falso(cur, None)
+        with self.assertRaisesRegex(ValueError, 'Dashboard'):
+            ops.regenerar_modelo(ConexionGuion(cur))
+        self.assertFalse(modulo.main.called)
+
+    def test_sin_modelo_ni_demo_no_crea_sintetico(self):
+        cur = CursorGuion({'FROM modelo_versiones WHERE activo': None, "nombre='demo'": None})
+        modulo = self.preentreno_falso(cur, None)
+        with self.assertRaisesRegex(ValueError, 'no cargó la demo'):
+            ops.regenerar_modelo(ConexionGuion(cur))
+        self.assertFalse(modulo.main.called)
+
+    def test_regeneracion_sin_artefacto_final_falla(self):
+        cur = CursorGuion({'FROM modelo_versiones WHERE activo': self.activo(),
+                           "nombre='demo'": ('x', 'completo')})
+        self.preentreno_falso(cur, self.activo())
+        with self.assertRaisesRegex(ValueError, 'sin un artefacto'):
+            ops.regenerar_modelo(ConexionGuion(cur))
+
+    def test_parser_exige_confirmacion(self):
+        with unittest.mock.patch.object(sys, 'argv', ['operaciones.py', 'regenerar-modelo']), \
+             unittest.mock.patch.object(ops, 'connect', side_effect=AssertionError('no conectar')):
+            with self.assertRaises(SystemExit):
+                ops.main()
 
 
 @unittest.skipUnless(os.environ.get('TIPTI_TEST_ISOLATED') == '1', 'Solo base aislada')

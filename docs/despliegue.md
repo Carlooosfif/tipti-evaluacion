@@ -136,6 +136,7 @@ son explícitos también:
 ```powershell
 docker compose --env-file .env.prod -f docker-compose.prod.yml --profile ops run --rm --no-deps tools bootstrap
 docker compose --env-file .env.prod -f docker-compose.prod.yml --profile ops run --rm --no-deps tools demo --confirm-demo
+docker compose --env-file .env.prod -f docker-compose.prod.yml --profile ops run --rm --no-deps tools regenerar-modelo --confirmar-regeneracion
 ```
 
 Bootstrap crea las dos cuentas activas de origen manual y configuración mínima
@@ -211,6 +212,37 @@ cerrados quedaron en fase `evaluacion` y las 35 evaluaciones confirmadas por
 `migracion`, con sellos, puntajes, objetivos y bitácora previa idénticos (un
 evento nuevo, `migrar_fases_periodo`). En una instalación nueva, `demo` carga
 los períodos ya en fase `evaluacion` y las evaluaciones confirmadas.
+
+#### Al actualizar a la versión con recomendaciones IA (`2026-11-09-ia-recomendaciones.sql`)
+
+Desde esta versión cada modelo RF se guarda en su propio archivo
+(`/app/modelos/rf_<id>.joblib`) con su SHA-256 en `modelo_versiones`, y
+analytics se niega a clasificar con una versión cuyo archivo no coincide (A01).
+Una versión activa **anterior** a la actualización no tiene esa huella, así que
+tras `update` el análisis responde «requiere regeneración». En una instalación
+con la demo, regenera el modelo preentrenado:
+
+```powershell
+.\deploy\ejecutar.ps1 update -BackupDirectory "$env:USERPROFILE\TiptiRespaldos"
+.\deploy\ejecutar.ps1 regenerar-modelo
+```
+
+`regenerar-modelo` construye, detiene la app, verifica que no haya migraciones
+pendientes, vuelve a entrenar con la cohorte sintética de `app/preentreno.py`
+(misma semilla, algoritmo y umbral), publica la versión nueva con su archivo y
+huella, reclasifica, deja constancia en `deploy_control.operations`
+(`regenerar-modelo`) y en la bitácora (`regenerar_modelo`) y arranca la app.
+Si la versión activa ya es verificable, no hace nada. **Nunca reemplaza un
+modelo entrenado con datos de la instalación** (origen distinto de
+`sintetico_preentrenado`): ese se reentrena desde el Dashboard o se restaura con
+el respaldo de modelos. Tampoco crea un modelo sintético en una instalación sin
+la demo. Repetir `demo` en una instalación completa comprueba ahora el archivo y
+la huella de la versión activa, y remite a `regenerar-modelo` si no coinciden.
+
+Tras regenerar, el análisis de IA funciona sin clave de Azure: las explicaciones
+quedan con la plantilla. Para usar Azure, completa `AZURE_OPENAI_API_KEY` en
+`.env.prod` y ejecuta `up`. La primera vez carga también el catálogo de cursos
+(Analítica → Catálogo de cursos) antes de ejecutar el análisis.
 
 ### Respaldo manual y restauración aislada
 

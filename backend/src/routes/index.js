@@ -28,6 +28,7 @@ const sincronizacion = require('../controllers/sincronizacion.controller');
 const reportes = require('../controllers/reportes.controller');
 const notificaciones = require('../controllers/notificaciones.controller');
 const analitica = require('../controllers/analitica.controller');
+const catalogoCursos = require('../controllers/catalogoCursos.controller');
 const bitacora = require('../controllers/bitacora.controller');
 const usuarios = require('../controllers/usuarios.controller');
 const administradores = require('../controllers/administradores.controller');
@@ -207,7 +208,13 @@ router.get('/analitica/pdi/:cedula', ...permitir('analitica.ver'), analitica.pdi
 router.get('/analitica/modelo', ...permitir('analitica.ver'), analitica.modelo);
 router.post('/analitica/entrenar', ...permitir('analitica.gestionar'), analitica.entrenar);
 router.post('/analitica/clasificar', ...permitir('analitica.gestionar'), analitica.clasificar);
-router.post('/analitica/correccion', ...permitir('analitica.gestionar'), analitica.corregir);
+router.post('/analitica/correccion', ...permitir('analitica.corregir'), analitica.corregir);
+router.post('/analitica/recomendaciones/:id/decision', ...permitir('pdi.decidir'), analitica.decidir);
+router.get('/analitica/catalogo', ...permitir('catalogo_cursos.gestionar'), catalogoCursos.listar);
+router.get('/analitica/catalogo/plantilla', ...permitir('catalogo_cursos.gestionar'), catalogoCursos.plantilla);
+router.get('/analitica/catalogo/demo', ...permitir('catalogo_cursos.gestionar'), catalogoCursos.demo);
+router.post('/analitica/catalogo/vista-previa', ...permitir('catalogo_cursos.gestionar'), ...catalogoCursos.cuerpo, catalogoCursos.previa);
+router.post('/analitica/catalogo/confirmar', ...permitir('catalogo_cursos.gestionar'), ...catalogoCursos.cuerpo, catalogoCursos.confirmar);
 
 // --- Bitácora de auditoría (RF-07) ---
 // Del administrador, no del superadministrador: quien configura la instalación

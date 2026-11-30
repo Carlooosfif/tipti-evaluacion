@@ -280,8 +280,12 @@ def demo(conn):
         if previous and previous[0] != sha:
             raise ValueError('Cambió demo.json después de cargarlo; no se sobrescribe')
         if previous and previous[1] == 'completo':
-            if not Path('/app/modelos/rf_tendencia.joblib').is_file():
-                raise ValueError('Falta el artefacto del modelo; restaurar respaldo de modelos')
+            # A01: ya no existe un rf_tendencia.joblib fijo; cada versión tiene
+            # su archivo y su SHA-256 en modelo_versiones.
+            problema = problema_artefacto(cur)
+            if problema:
+                raise ValueError(f'{problema}. Restaurar el respaldo de modelos o ejecutar '
+                                 'deploy/ejecutar.ps1 regenerar-modelo')
             print('Demo ya completada; no se duplican datos ni modelo')
             return
         if not previous:
@@ -300,6 +304,77 @@ def demo(conn):
     print('Demo completa: datos, entrenamiento sintético y siete clasificaciones')
 
 
+def problema_artefacto(cur):
+    """None si la versión ACTIVA del RF tiene un archivo cuyo SHA-256 coincide
+    con el registrado (el mismo control que hace analytics al clasificar)."""
+    return _problema(modelo_activo(cur))
+
+
+def modelo_activo(cur):
+    cur.execute('SELECT id, origen, artefacto, artefacto_sha256 FROM modelo_versiones WHERE activo')
+    return cur.fetchone()
+
+
+def _problema(fila):
+    if not fila:
+        return 'No hay versión activa del modelo'
+    _, _, ruta, sha = fila
+    if not ruta or not sha:
+        return 'La versión activa del modelo es anterior a A01 y no tiene artefacto verificable'
+    path = Path(ruta)
+    if not path.is_file():
+        return 'Falta el archivo de la versión activa del modelo'
+    if digest(path) != sha:
+        return 'El archivo de la versión activa del modelo no coincide con su SHA-256'
+    return None
+
+
+def regenerar_modelo(conn):
+    """Vuelve a publicar el RF PREENTRENADO (cohorte sintética de app/preentreno)
+    cuando la versión activa no es verificable: típicamente, una instalación con
+    la demo actualizada a la versión con artefactos por versión (A01).
+
+    Nunca sustituye un modelo entrenado con datos reales por uno sintético: ese
+    se reentrena desde el Dashboard. Si el activo ya es verificable, no hace nada."""
+    with conn.cursor() as cur:
+        require_stopped(cur)
+        activo = modelo_activo(cur)
+        problema = _problema(activo)
+        if problema is None:
+            print('El modelo activo ya tiene artefacto verificable; no se regenera')
+            return
+        cur.execute("SELECT estado FROM deploy_control.operations WHERE nombre='demo'")
+        demo_hecha = cur.fetchone()
+        if activo and activo[1] != 'sintetico_preentrenado':
+            raise ValueError(f'{problema}, y fue entrenada con datos de la instalación (origen '
+                             f'{activo[1]}): no se reemplaza por el modelo sintético. Reentrenar '
+                             'desde el Dashboard o restaurar el respaldo de modelos')
+        if not activo and not (demo_hecha and demo_hecha[0] == 'completo'):
+            raise ValueError('No hay modelo activo y la instalación no cargó la demo: no se crea '
+                             'un modelo sintético. Entrenar desde el Dashboard (mínimo 100 registros)')
+    conn.commit()
+    # Fuera de la transacción del runner: entrena y clasifica con analytics_ro,
+    # que publica la versión nueva bajo su propio bloqueo (A01/A02).
+    from app import preentreno
+    trained, classified = preentreno.main()
+    with conn.cursor() as cur:
+        if problema_artefacto(cur):
+            raise ValueError('La regeneración terminó sin un artefacto activo verificable')
+        detalle = {'motivo': problema, 'modelo_version_id': trained['modelo_version_id'],
+                   'accuracy': trained['metricas']['accuracy'],
+                   'clasificados': classified['clasificados'],
+                   'vigencias_retiradas': classified.get('vigencias_retiradas')}
+        cur.execute("""INSERT INTO deploy_control.operations VALUES ('regenerar-modelo',%s,'completo',%s,now())
+                       ON CONFLICT (nombre) DO UPDATE SET sha256=EXCLUDED.sha256, estado=EXCLUDED.estado,
+                       detalle=EXCLUDED.detalle, actualizado_en=now()""",
+                    (str(trained['modelo_version_id']), json.dumps(detalle)))
+        cur.execute("INSERT INTO bitacora(usuario,accion,detalle) VALUES ('deploy','regenerar_modelo',%s)",
+                    (json.dumps(detalle),))
+    conn.commit()
+    print(f"Modelo regenerado: versión {trained['modelo_version_id']}, accuracy "
+          f"{trained['metricas']['accuracy']}, {classified['clasificados']} clasificados")
+
+
 def prepare_restore(conn):
     """Antes de restaurar un respaldo en la base de la instalación: solo si está
     vacía de verdad y sin la app; crea los roles para que el dump conserve ACL."""
@@ -315,20 +390,24 @@ def prepare_restore(conn):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('command', choices=['migrate', 'bootstrap', 'demo', 'preparar-restauracion'])
+    parser.add_argument('command', choices=['migrate', 'bootstrap', 'demo', 'regenerar-modelo',
+                                            'preparar-restauracion'])
     parser.add_argument('--confirm-demo', action='store_true')
+    parser.add_argument('--confirmar-regeneracion', action='store_true')
     parser.add_argument('--sin-pendientes', action='store_true',
                         help='migrate: inicializar base vacía o verificar; no aplicar pendientes a datos')
     args = parser.parse_args()
     if args.command == 'demo' and not args.confirm_demo:
         parser.error('demo requiere --confirm-demo explícito')
+    if args.command == 'regenerar-modelo' and not args.confirmar_regeneracion:
+        parser.error('regenerar-modelo requiere --confirmar-regeneracion explícito')
     conn = connect()
     try:
         lock(conn)
         if args.command == 'migrate':
             migrate(conn, permitir_pendientes=not args.sin_pendientes)
         else:
-            {'bootstrap': bootstrap, 'demo': demo,
+            {'bootstrap': bootstrap, 'demo': demo, 'regenerar-modelo': regenerar_modelo,
              'preparar-restauracion': prepare_restore}[args.command](conn)
     except Exception as exc:
         conn.rollback()

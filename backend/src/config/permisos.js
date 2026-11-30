@@ -159,8 +159,11 @@ const PERMISOS = {
   },
   'analitica.gestionar': {
     roles: [ADMIN],
-    descripcion: 'Entrenar, clasificar y corregir el modelo',
+    descripcion: 'Entrenar el modelo y ejecutar análisis de recomendaciones',
   },
+  'analitica.corregir': { roles: [ADMIN], descripcion: 'Corregir clasificaciones con motivo auditado' },
+  'catalogo_cursos.gestionar': { roles: [ADMIN], descripcion: 'Importar y consultar catálogo semántico de cursos' },
+  'pdi.decidir': { roles: [ADMIN], descripcion: 'Aprobar o descartar cursos y formar el plan de desarrollo' },
   'bitacora.ver': {
     roles: [ADMIN],
     descripcion: 'Consultar la bitácora de auditoría',

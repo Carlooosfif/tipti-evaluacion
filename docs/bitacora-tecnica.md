@@ -2537,6 +2537,76 @@ PostgreSQL 16.15 desechable (tmpfs, solo `127.0.0.1:58826`). Esquema de `HEAD` c
 ### Esquema
 **Cambian `db/schema.sql` y `db/seed/seed.py`.** Migración nueva `2026-11-09-historial-importado.sql`, idempotente y sin datos, sin detener el backend. La base de desarrollo debe aplicarla o reconstruirse con `-v`.
 
+## 2026-11-09 — IA en analítica: recomendación de cursos, catálogo CSV y revisión humana
+
+### Problema
+El PDI se calculaba al consultar, con relaciones curso–competencia manuales, sin persistir recomendaciones ni decisiones. La corrección de una clasificación escribía al instante, sin motivo, y se auditaba en otra transacción. La auditoría lógica dejaba abiertos A01–A07: un entrenamiento rechazado sobrescribía el modelo activo, el listado duplicaba personas, corregir no recalculaba la atención y `k` no se validaba. Además, CH-02 (`tipti-evaluacion`, revisión 2026-11-08): tras borrar datos y reclasificar, una persona podía quedar con dos clasificaciones o con una sin respaldo.
+
+### Decisiones tomadas (plan `docs/revisiones/2026-11-09-ia-recomendaciones-plan.md`, implementación de Codex)
+| Decisión | Resuelto como | Por qué |
+|---|---|---|
+| Tres capas | RF existente (sin cambiar algoritmo, features ni umbral) + MiniLM multilingüe local en CPU, empaquetado y sin red + redacción opcional con Azure OpenAI o plantilla | El ranking es numérico y reproducible; el LLM solo redacta |
+| Fórmula v1 | `100 · U · R · Σ(W · G · S)`, meta 4/5, pesos 1/n, umbral 0,30 en S y R, U hasta 1,70, top 3, desempate por código; fijada en código y en `ia_configuracion` | Exige necesidad real y pertinencia de competencia y de puesto; coeficientes de negocio, no aprendidos |
+| LLM sin poder | Recibe alias y cifras, nunca nombres, cédulas, correos, títulos ni texto humano; devuelve marcadores que el servidor sustituye; cualquier fallo → plantilla; GET sin modelos | No puede filtrar datos personales ni alterar el orden |
+| HITL | Corrección y decisión de curso con motivo de 20 a 1000, actor de la sesión, evento + proyección + bitácora en una transacción; el plan solo con aprobados | Nada se decide solo; todo queda trazado |
+| Catálogo CSV | Pantalla propia, vista previa sin escritura, confirmación por huella recalculada bajo bloqueo, merge por título + proveedor sin borrar ausentes, embeddings antes de publicar | El mismo patrón que la carga de personal |
+| A01 | Archivo inmutable por versión con SHA-256; un candidato no apto no toca el activo; clasificar verifica la huella | Un rechazo no puede degradar producción |
+| CH-02 (revisión) | `clasificaciones_tendencia.vigente` con índice único parcial; cada corrida retira y republica la vigencia; sin candidatos no hay predict | Estructuralmente, una sola vigente por persona y nunca una sin respaldo |
+| `regenerar-modelo` (P-01) | Acción explícita de `deploy/` que vuelve a publicar el modelo preentrenado cuando el activo no es verificable; `demo` comprueba archivo + huella | Las instalaciones con la demo quedaban sin modelo utilizable tras actualizar |
+
+### Alternativas descartadas
+- **El LLM como ranker o con descripciones del catálogo:** no reproducible, y abre la puerta a instrucciones incrustadas en el CSV.
+- **pgvector:** innecesario con un catálogo pequeño; vectores en JSONB y puntajes relacionales.
+- **Cola durable, pesos editables, Ollama, token de confirmación con caducidad y A06:** fuera del recorte aprobado para el jueves 12.
+- **Listado con `DISTINCT ON` por horizonte (lo que hizo la implementación para A04):** después de un borrado elegía justo la fila obsoleta (CH-02).
+- **Que `regenerar-modelo` entrenara con datos reales o sustituyera un modelo real:** el mínimo de 100 registros sigue vigente; un modelo real se reentrena desde el Dashboard.
+
+### Contrapartidas
+- Imagen de analytics de ~2,76 GiB (+2,11 GiB por PyTorch CPU y MiniLM); unos 655 MiB en uso. Se reserva 2 GiB.
+- **Pendiente aceptado (P-02, A02 parcial):** el análisis se audita desde el backend después del COMMIT de analytics, y clasificación y recomendaciones confirman en transacciones distintas. Si falla la bitácora, el análisis queda publicado sin su evento.
+- A03 completo, A06, la invalidación de relaciones curso–puesto al aparecer un cargo nuevo y la recuperación tras un reinicio a media corrida quedan pendientes.
+- Tras actualizar una instalación con la demo, hay que ejecutar `regenerar-modelo` una vez.
+
+### Verificación
+- **Implementación (Codex, `2026-11-09-ia-recomendaciones-resultado.md`):** `npm test` 1734/1734; RBAC 674/674; pytest 37 sin red + 3 sobre PostgreSQL; 35 comprobaciones HTTP/SQL; 21 recomendaciones para los 7 de la demo; migración ×2 sobre esquema nuevo y anterior.
+- **Tras la revisión:** `npm test` **1743/1743**; build correcto; `npm run test:rbac` **674/674**; pytest **77** (72 sin red, 5 sobre PostgreSQL desechable); `ia.pg.mjs` **44**; migración ×2 sobre el esquema anterior **con datos**, equivalente al nuevo; `deploy/test_operaciones.py` 15 unitarias en verde.
+
+### Revisión independiente (Claude, `docs/revisiones/2026-11-09-ia-recomendaciones-revision.md`)
+| Hallazgo | Veredicto | Corrección | Test |
+|---|---|---|---|
+| R-01 (alta) `analytics_ro` con INSERT de tabla sobre `clasificaciones_tendencia`: podía fabricar una corrección humana | Confirmado por el privilegio | INSERT solo en columnas de salida | `ia.pg.mjs` (42501) + comparación de privilegios |
+| CH-02 (media) horizonte obsoleto elegido tras borrar; clasificación sin respaldo; cero candidatos sin publicar | Confirmado y reproducido | `vigente` + índice único parcial; corrida que retira y republica; ficha 404 y corrección 409 sin vigente | `test_ch02_…` (PG), `test_clasificacion_sin_datos_…`, `ia.pg.mjs`, `ia.test.js`, migración con datos |
+| R-02 (media) «plan solo con aprobados» sin garantía en la base | Confirmado | Trigger y constraint trigger diferido | `ia.pg.mjs` (3) |
+| R-03 (media) sin circuito ante proveedor caído | Confirmado | `enriquecer()` corta tras `fallo_proveedor` | 2 pytest |
+| R-04 (baja) FastAPI aceptaba `k=3.0` | Confirmado | Patrón exacto 1..10 | 12 casos TestClient |
+| R-05 (baja) umbral sobre el coseno crudo, puntaje sobre el cuantizado | Confirmado | Umbral sobre el valor cuantizado | pytest |
+| R-06 (baja) motivo medido en UTF-16 frente a `char_length` | Confirmado | Puntos de código | Jest |
+| R-07 (baja) id de recomendación fuera de INTEGER → 500 | Confirmado | Validación de rango | Jest (6) |
+| R-08 (baja) revisión de la corrección no renovada al reclasificar | Confirmado | `generado_en = now()` en todo upsert | `ia.pg.mjs` |
+| R-09 (baja) listado del catálogo con vectores | Confirmado | `semantica - 'vector'` | `ia.pg.mjs` |
+| P-01 (alta operativa) `demo` buscaba `rf_tendencia.joblib`; sin vía para regenerar un modelo heredado | Confirmado; cambio en `deploy/` aprobado | `problema_artefacto` + `regenerar-modelo` | `ModeloTests` (8) + ensayo de actualización |
+| P-02 (media) auditoría del análisis tras el COMMIT de analytics | Confirmado | **Aceptado como límite conocido** | — |
+
+Pendiente: la revisión Codex de estas correcciones y la verificación manual de base de datos en la app de Codex (cuatro escenarios en el informe de revisión).
+
+### Hallazgos no buscados
+- La implementación de A04 (`DISTINCT ON … hasta_periodo DESC`) era exactamente el mecanismo de CH-02: arreglaba la duplicación y elegía la fila obsoleta tras un borrado.
+- El REVOKE por columnas de la implementación cerraba el UPDATE pero no el INSERT de tabla: PostgreSQL no restringe columnas de un privilegio concedido a nivel de tabla.
+- La prueba de migración partía de un esquema anterior vacío: el respaldo de datos nunca se había ejercitado.
+
+### Verificación tras el merge con el historial importado (`main` 510835e)
+- **Conflictos:** `analytics/app/main.py` (importaciones de las dos ramas), `Dashboard.jsx` (la serie es `SerieDesempeno` de la otra rama; explicación y corrección con motivo, de esta) y esta bitácora (las dos entradas, en orden). `historico_evaluaciones` (de `main`) ya une `historial_importado`, así que la clasificación y su vigencia (CH-02) cubren el historial sin más cambios. Las brechas de cursos siguen saliendo solo de evaluaciones con competencias: el historial importado no las tiene y no las fabrica.
+- **Ajustes del merge:** el backend recalcula `serie_cambio` (de la otra rama) con la clasificación VIGENTE que muestra la ficha, no con la última por fecha de generación. `ia.migracion.pg.mjs` toma el esquema anterior de `510835e` (con historial, sin IA): con `HEAD`, después del commit de la rama, el «anterior» ya traía el bloque IA.
+- **Cifras:** `npm test` **1872/1872** (55 suites); build **860 módulos**; `docs:rbac` sin diferencias; `npm run test:rbac` **741/741** (385 de matriz sobre 80 rutas, 356 de reglas; incluye `historial.pg.mjs`); pytest **85** (80 sin red + 5 sobre PostgreSQL); `ia.pg.mjs` **44**; migración ×2 sobre `510835e` con datos, equivalente al esquema nuevo; `deploy/test_operaciones.py` 15 unitarias.
+- **Ensayo real sobre `tipti-prod-prueba`** (la instalación del 2026-11-07, con demo y `deploy_control`). Su `.env.prod.test` ya no existía: se creó otro con secretos aleatorios y se alinearon las claves de `postgres`, `app_rw` y `analytics_ro` por el socket local del contenedor (solo credenciales de prueba, ningún dato). Para la API, con `AUTH_MODE=correo` y un SMTP ficticio, se firmó una sesión de administrador con el `JWT_SECRET` de esa prueba y el mismo payload que `emitirSesion`.
+  - `update`: respaldo de 123 631 bytes; «14 verificadas, **2 aplicadas**» (historial e IA); control 13 → 15. Conteos 11/35/5/105/336 (colaboradores, evaluaciones, períodos, objetivos, competencias) y MD5 de sellos, objetivos, competencias, períodos, colaboradores, bitácora previa y modelo base **idénticos**. Respaldo de vigencia: 7. Con el modelo heredado, `clasificar` → 409 «requiere regeneración».
+  - `regenerar-modelo`: 0 migraciones aplicadas, modelo v2 (accuracy 0,9933), 7 clasificados, constancia en `deploy_control.operations` y en la bitácora. El archivo nuevo tiene **el mismo SHA-256** que el `rf_tendencia.joblib` heredado (misma semilla y datos), y el heredado queda intacto. Una segunda ejecución no hizo nada.
+  - Análisis IA sin clave Azure: catálogo demo con 24 altas, 7 clasificados, **21 recomendaciones**, todas con `plantilla` (`sin_configuracion`).
+  - Historial demo: 28 filas importadas; tras reclasificar, series de 9 puntos (4 importados) y 7 vigentes. Tras borrar el lote y reclasificar: 0 filas, series de 5 y 7 vigentes, nunca dos por persona. Se volvió a importar: 28 filas, 21 recomendaciones. Al final, los mismos MD5 de evaluaciones, sellos y objetivos que antes del ensayo. Pila apagada con `down`, volúmenes conservados.
+- **Observación:** la pestaña de historial reclasifica llamando a `/analitica/clasificar`, que ahora es el análisis completo (clasificación + recomendaciones y, con clave, hasta 60 s de redacción). Funciona y queda auditado, pero con Azure configurado cada carga o borrado de un lote gasta tokens. Separar «reclasificar» de «analizar» sería otra decisión.
+
+### Esquema
+**Cambia `db/schema.sql`** (bloque IA) y se añade la migración idempotente `2026-11-09-ia-recomendaciones.sql`. Una base existente aplica la migración (`ejecutar.ps1 update`, y `regenerar-modelo` si tiene la demo); la de desarrollo, con `-v`. Esta rama no cambia `db/seed/`; el merge trae de `main` `2026-11-09-historial-importado.sql` y un cambio en `db/seed/seed.py` (ver su entrada). Orden de aplicación por nombre: historial, después IA (ensayado).
 
 ## 2026-11-30 — Lote 2 de la auditoría: autoguardado del formulario (F01–F04)
 
@@ -2556,3 +2626,15 @@ PostgreSQL 16.15 desechable (tmpfs, solo `127.0.0.1:58826`). Esquema de `HEAD` c
 **Hallazgo no buscado.** `mutar()` programaba el guardado dentro del actualizador de `setEv`, que React puede invocar dos veces en modo estricto: ahora se calcula fuera.
 
 **Cifras.** `npm test`: 55 suites, 1 828/1 828 (+5). `loginCorreo.test.js` necesita `--testTimeout=30000` en una VM lenta (cada verificación tarda ≥300 ms a propósito); no cambia. Compilación del formulario verificada con esbuild; falta `npm run build` y prueba en navegador en la PC.
+
+### Integración de `feat/ia-recomendaciones` en `main` (2026-11-30)
+La rama del 9/11 (KAN-102 y lote 3 parcial: A01, A04, A05, A07; A02 y A03 parciales; A06 fuera) quedaba pendiente solo de la revisión de las correcciones R-01 a R-09 y CH-02. Revisión hecha sobre el código (sin participar en la implementación), contra los cuatro puntos de base de datos que dejó abiertos:
+
+| Punto | Evidencia en el código | Veredicto |
+|---|---|---|
+| Dos `clasificar_todos` concurrentes | `pg_advisory_xact_lock(9031109)` al inicio de la transacción de clasificación; retirada y publicación de vigencia dentro de ella | Correcto |
+| `analytics_ro` no inserta columnas de corrección | `REVOKE INSERT` de tabla y `GRANT INSERT` solo de columnas de salida, en `schema.sql` y en la migración | Correcto |
+| Descartar sin retirar del plan falla al COMMIT | `trg_ia_decision_coherente_con_plan` es `CONSTRAINT TRIGGER … DEFERRABLE INITIALLY DEFERRED` | Correcto |
+| La migración no resucita vigencias | El respaldo de `vigente` solo corre en el bloque que crea la columna | Correcto |
+
+**Cifras tras el merge.** Backend: 56 suites, 1 877/1 877. Analytics (pytest en VM, sin Docker): 79 pasan, 5 omitidas que requieren PostgreSQL, 1 que requiere el modelo MiniLM empaquetado en la imagen. **Pendiente en la PC con Docker:** `npm run test:rbac`, pytest en contenedor con PostgreSQL, `npm run build` y `ejecutar.ps1 update` seguido de `regenerar-modelo` (el RF heredado no tiene artefacto verificable tras A01).

@@ -105,6 +105,8 @@ const CUERPO_VACIO_INOCUO = new Set([
   'POST /api/administradores', 'POST /api/usuarios', 'POST /api/periodos', 'POST /api/formatos',
   'POST /api/asignaciones/masiva', 'POST /api/asignaciones/formato-masiva',
   'POST /api/analitica/correccion',
+  'POST /api/analitica/recomendaciones/:id/decision',
+  'POST /api/analitica/catalogo/vista-previa', 'POST /api/analitica/catalogo/confirmar',
   'PUT /api/usuarios/:cedula', 'PUT /api/administradores/:cedula',
   'POST /api/identidad/:cedula/desvincular-google',   // 400: falta el motivo
 

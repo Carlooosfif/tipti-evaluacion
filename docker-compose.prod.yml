@@ -63,6 +63,11 @@ services:
     environment:
       ANALYTICS_DATABASE_URL: postgresql://analytics_ro:${ANALYTICS_RO_PASSWORD}@db:5432/tipti_eval
       SERVICE_TOKEN: ${SERVICE_TOKEN:?Completar SERVICE_TOKEN}
+      LLM_PROVIDER: ${LLM_PROVIDER:-azure_openai}
+      AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-https://carlosochoa-0436-resource.openai.azure.com/}
+      AZURE_OPENAI_DEPLOYMENT: ${AZURE_OPENAI_DEPLOYMENT:-gpt-5-mini}
+      AZURE_OPENAI_API_VERSION: ${AZURE_OPENAI_API_VERSION:-2024-10-21}
+      AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
     volumes: ["modelos:/app/modelos"]
     networks: [datos]
     depends_on:
