@@ -7,6 +7,7 @@ import { etiquetaDesdeSnapshot } from '../periodos.js';
 import { configEmpresa } from '../empresa.js';
 // La API trae "4.0" (NUMERIC); las opciones son "1".."5" (bug 2026-10-30).
 import { valorSelector, opcionesPuntaje } from '../puntajes.js';
+import { crearAutoguardado } from '../autoguardado.js';
 
 const fechaLegible = (f) => (f ? f.split('-').reverse().join('/') : '');
 const TEXTO_SENTIDO = { directa: 'Más es mejor', indirecta: 'Menos es mejor' };
@@ -19,7 +20,10 @@ const TEXTO_SENTIDO = { directa: 'Más es mejor', indirecta: 'Menos es mejor' };
 //    resultado y su comentario, y las competencias. Lo impone el backend.
 //  * Una evaluación reabierta se edita hasta su fecha límite.
 //  * Autosave con debounce (1.2 s tras el último cambio) — el guardado
-//    parcial persiste aunque se cierre el navegador (RNF-06).
+//    parcial persiste aunque se cierre el navegador (RNF-06). La cola vive en
+//    autoguardado.js (lote 2, F01–F04): acumula por sección, un PATCH a la
+//    vez, no deja que una respuesta vieja pise lo editado después y se vacía
+//    antes de marcar lista o de cambiar de evaluación.
 //  * Puntaje parcial EN VIVO: el servidor recalcula en cada guardado y la
 //    tarjeta fija muestra el resultado con su desglose por sección.
 //  * "Marcar como revisada y lista" ejecuta la validación de completitud del
@@ -44,13 +48,46 @@ export default function FormularioEvaluacion() {
   const [errorExtension, setErrorExtension] = useState(null);
   const [extendiendo, setExtendiendo] = useState(false);
   const [avisoNotificacion, setAvisoNotificacion] = useState(null);
-  const timer = useRef(null);
+  const [marcando, setMarcando] = useState(false);
+  const cola = useRef(null);
+  const idVigente = useRef(id);
+  idVigente.current = id;
 
-  const cargar = () => api(`/evaluaciones/${id}`).then((d) => {
-    setEv(d);
-    if (!d.usa_objetivos) setTab('competencias');
-  });
-  useEffect(() => { cargar(); }, [id]);
+  // F04: una respuesta de otra evaluación (carga lenta de A tras ir a B) se descarta.
+  const cargar = () => {
+    const pedido = id;
+    return api(`/evaluaciones/${pedido}`).then((d) => {
+      if (idVigente.current !== pedido) return;
+      setEv(d);
+      if (!d.usa_objetivos) setTab('competencias');
+    });
+  };
+
+  useEffect(() => {
+    setEv(null);
+    setEstadoGuardado('sincronizado');
+    const actual = crearAutoguardado({
+      enviar: (body) => api(`/evaluaciones/${id}`, { method: 'PATCH', body }),
+      // F03: si se editó mientras volaba, se conservan las secciones locales y
+      // solo se toman del servidor los puntajes recalculados.
+      alAplicar: (r, { vigente }) => setEv((prev) => (!prev || String(prev.id) !== String(id) ? prev
+        : vigente ? { ...prev, ...r, objetivos: r.objetivos || prev.objetivos }
+          : { ...prev, ...r, objetivos: prev.objetivos, competencias: prev.competencias, observaciones: prev.observaciones })),
+      alEstado: setEstadoGuardado,
+      alError: (e) => setErrorValidacion(e.message),
+    });
+    cola.current = actual;
+    cargar();
+    // F04: al salir se envía lo pendiente con SU id y la cola deja de tocar el estado.
+    return () => { actual.vaciar().catch(() => {}); actual.cerrar(); };
+  }, [id]);
+
+  // Cerrar la pestaña con cambios sin enviar: el navegador pide confirmación.
+  useEffect(() => {
+    const avisar = (e) => { if (cola.current?.pendiente()) { e.preventDefault(); e.returnValue = ''; } };
+    window.addEventListener('beforeunload', avisar);
+    return () => window.removeEventListener('beforeunload', avisar);
+  }, []);
 
   const enDefinicion = ev && ev.periodo_fase === 'definicion_objetivos';
   const editable = ev && ['en_progreso', 'reabierta'].includes(ev.estado)
@@ -62,7 +99,6 @@ export default function FormularioEvaluacion() {
 
   // ---- autosave con debounce -------------------------------------------------
   const programarGuardado = (payload) => {
-    clearTimeout(timer.current);
     try {
       if (payload.objetivos) {
         payload.objetivos = payload.objetivos.map((o) => ({ orden: o.orden,
@@ -72,37 +108,33 @@ export default function FormularioEvaluacion() {
       if (payload.competencias) payload.competencias = payload.competencias.map(c => ({ ...c, puntaje: c.puntaje === null ? null : Number(c.puntaje), comentario: texto(c.comentario, 2000) }));
       setErrorValidacion(null);
     } catch (e) { setErrorValidacion(e.message); setEstadoGuardado('error'); return; }
-    setEstadoGuardado('editando');
-    clearTimeout(timer.current);
-    timer.current = setTimeout(async () => {
-      setEstadoGuardado('guardando');
-      try {
-        const r = await api(`/evaluaciones/${id}`, { method: 'PATCH', body: payload });
-        // El servidor devuelve los objetivos recalculados, con su puntaje.
-        setEv((prev) => ({ ...prev, ...r, objetivos: r.objetivos || prev.objetivos }));
-        setEstadoGuardado('sincronizado');
-      } catch (e) { setErrorValidacion(e.message); setEstadoGuardado('error'); }
-    }, 1200);
+    cola.current?.programar(payload);
   };
 
+  // El valor nuevo se calcula fuera del actualizador de estado: React puede
+  // invocarlo dos veces y el guardado no debe programarse dentro.
   const mutar = (seccion, fn) => {
-    setEv((prev) => {
-      const copia = { ...prev, [seccion]: fn(prev[seccion]) };
-      programarGuardado({ [seccion]: copia[seccion] });
-      return copia;
-    });
+    const valor = fn(ev[seccion]);
+    setEv((prev) => ({ ...prev, [seccion]: valor }));
+    programarGuardado({ [seccion]: valor });
   };
 
   // De cada objetivo solo se cambian el resultado y el comentario.
   const cambiarResultado = (i, cambios) => mutar('objetivos', (arr) => arr.map((x, j) => (j === i ? { ...x, ...cambios } : x)));
 
+  // F02: primero se envía y se espera lo pendiente; la validación del backend
+  // corre sobre lo efectivamente guardado. Sin doble envío.
   const marcarLista = async () => {
-    clearTimeout(timer.current);
+    if (marcando) return;
+    setMarcando(true);
     setFaltantes(null);
     try {
+      try { await cola.current?.vaciar(); }
+      catch (e) { setFaltantes([`No se pudieron guardar los últimos cambios: ${e.message}`]); return; }
       await api(`/evaluaciones/${id}/marcar-lista`, { method: 'POST' });
       await cargar();
     } catch (e) { setFaltantes(e.data?.detalle || [e.message]); }
+    finally { setMarcando(false); }
   };
 
   const reabrir = async (evento) => {
@@ -326,7 +358,8 @@ export default function FormularioEvaluacion() {
           </p>
           {editable && (
             <button className="boton" style={{ width: '100%', marginTop: 10 }}
-              onClick={marcarLista}>Marcar como revisada y lista</button>
+              disabled={marcando} onClick={marcarLista}>
+              {marcando ? 'Guardando y validando…' : 'Marcar como revisada y lista'}</button>
           )}
           {ev.estado === 'lista' && (u.rol === 'administrador') && (
             <button className="boton peligro" style={{ width: '100%', marginTop: 10 }}

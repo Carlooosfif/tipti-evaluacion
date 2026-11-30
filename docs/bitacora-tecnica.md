@@ -2536,3 +2536,23 @@ PostgreSQL 16.15 desechable (tmpfs, solo `127.0.0.1:58826`). Esquema de `HEAD` c
 
 ### Esquema
 **Cambian `db/schema.sql` y `db/seed/seed.py`.** Migración nueva `2026-11-09-historial-importado.sql`, idempotente y sin datos, sin detener el backend. La base de desarrollo debe aplicarla o reconstruirse con `-v`.
+
+
+## 2026-11-30 — Lote 2 de la auditoría: autoguardado del formulario (F01–F04)
+
+**Qué cambia.** La lógica de guardado parcial sale de `FormularioEvaluacion.jsx` a un módulo sin React, `frontend/src/autoguardado.js`, que el formulario usa por evaluación.
+
+| Hallazgo | Corrección | Test |
+|---|---|---|
+| F01 (alta): el debounce compartido descartaba la sección editada antes | Acumulador por sección; se vacía solo al confirmar el servidor y, si falla, vuelve a la cola sin pisar lo editado después | `autoguardado.test.js` F01 (dos pruebas) |
+| F02 (alta): «Marcar lista» cancelaba el último guardado | `vaciar()` envía y espera lo pendiente antes del POST; botón deshabilitado mientras guarda y valida; si el guardado falla no se marca | `autoguardado.test.js` F02 |
+| F03 (alta): una respuesta en vuelo pisaba ediciones más recientes | Un solo PATCH a la vez y revisión local: la respuesta trae `vigente`; si se editó mientras volaba, el formulario conserva sus secciones y toma solo los puntajes | `autoguardado.test.js` F03 |
+| F04 (media): sin limpieza al cambiar de evaluación | Cola por id; al salir se vacía con su id y se cierra; la carga descarta respuestas de otra evaluación; aviso del navegador si se cierra con cambios sin enviar | `autoguardado.test.js` F04 |
+
+**Alternativas descartadas.** Control optimista en el backend (columna de revisión y 409): cubre también dos pestañas, pero cambia el contrato del PATCH y el esquema; se deja anotado como mejora futura. Guardar en cada pulsación: multiplica escrituras y entradas de bitácora.
+
+**Contrapartidas.** El estado `vigente=false` conserva los objetivos locales sin el puntaje por objetivo recalculado hasta el siguiente guardado (el puntaje total sí se actualiza).
+
+**Hallazgo no buscado.** `mutar()` programaba el guardado dentro del actualizador de `setEv`, que React puede invocar dos veces en modo estricto: ahora se calcula fuera.
+
+**Cifras.** `npm test`: 55 suites, 1 828/1 828 (+5). `loginCorreo.test.js` necesita `--testTimeout=30000` en una VM lenta (cada verificación tarda ≥300 ms a propósito); no cambia. Compilación del formulario verificada con esbuild; falta `npm run build` y prueba en navegador en la PC.
