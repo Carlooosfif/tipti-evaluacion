@@ -135,7 +135,10 @@ export default function FormularioEvaluacion() {
     && (ev.cerrada_en || ev.periodo_estado !== 'cerrado')
     && !enDefinicion && !ev.plazo_vencido;
   // Sin confirmar, los objetivos no admiten resultados; las competencias, sí.
-  const resultadosEditables = editable && !!ev.objetivos_confirmados_en;
+  // C-01 (revisión Codex 2026-11-30): mientras se marca lista, los campos se
+  // bloquean; una edición en ese lapso quedaba fuera de la evaluación cerrada.
+  const camposEditables = editable && !marcando;
+  const resultadosEditables = camposEditables && !!ev.objetivos_confirmados_en;
 
   // ---- autosave con debounce -------------------------------------------------
   const programarGuardado = (payload) => {
@@ -185,6 +188,11 @@ export default function FormularioEvaluacion() {
     try {
       try { await cola.current?.vaciar(); }
       catch (e) { setFaltantes([`No se pudieron guardar los últimos cambios: ${e.message}`]); return; }
+      // C-01: si algo quedó por enviar después del vaciado, no se cierra.
+      if (cola.current?.pendiente()) {
+        setFaltantes(['Hay cambios recientes sin guardar: espera a que se guarden y vuelve a intentarlo.']);
+        return;
+      }
       await api(`/evaluaciones/${id}/marcar-lista`, { method: 'POST' });
       await cargar();
     } catch (e) { setFaltantes(e.data?.detalle || [e.message]); }
@@ -384,7 +392,7 @@ export default function FormularioEvaluacion() {
                 <div key={it.orden_item} style={{ display: 'flex', gap: 10, alignItems: 'center',
                   padding: '6px 0', borderBottom: '1px solid var(--linea)' }}>
                   <span style={{ flex: 1, fontSize: 14 }}>{it.descripcion}</span>
-                  <select disabled={!editable} style={{ width: 90 }}
+                  <select disabled={!camposEditables} style={{ width: 90 }}
                     value={valorSelector(it.puntaje)} aria-label={`Puntaje: ${it.descripcion}`}
                     onChange={(e) => mutar('competencias', (arr) => arr.map((x) =>
                       x.competencia === comp && x.orden_item === it.orden_item
@@ -400,7 +408,7 @@ export default function FormularioEvaluacion() {
 
         <div className="tarjeta">
           <label className="etiqueta" htmlFor="obs">Observaciones</label>
-          <textarea maxLength={5000} id="obs" rows={3} disabled={!editable} value={ev.observaciones || ''}
+          <textarea maxLength={5000} id="obs" rows={3} disabled={!camposEditables} value={ev.observaciones || ''}
             onChange={(e) => {
               setEv((p) => ({ ...p, observaciones: e.target.value }));
               programarGuardado({ observaciones: e.target.value });

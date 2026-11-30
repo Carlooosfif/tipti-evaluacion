@@ -89,7 +89,10 @@ def cumplimiento_objetivos():
     Revisión R-03: la fórmula anterior (resultado/meta, meta/resultado) se
     invertía con metas negativas («reducir pérdida a −100»); medir el desvío
     contra |meta| no depende del signo y, con meta positiva y sentido
-    directo, da lo mismo que resultado/meta. Devuelve
+    directo, da lo mismo que resultado/meta. C-02 (revisión Codex): con meta 0
+    la escala es la distancia meta–mínimo del propio objetivo (el motor exige
+    mínimo ≠ meta), en vez de descartarlo; solo queda fuera un objetivo de
+    meta 0 sin mínimo, que no tiene escala posible. Devuelve
     [cedula, orden_periodo, cumplimiento, pct_minimo_meta] — el mínimo es el
     que guardó CADA evaluación (snapshot, R-16), no el vigente."""
     filas = df("""
@@ -99,7 +102,8 @@ def cumplimiento_objetivos():
                    CASE WHEN d.sentido = 'indirecta'
                         THEN d.cumplimiento_meta - d.resultado_alcanzado
                         ELSE d.resultado_alcanzado - d.cumplimiento_meta END
-                   / ABS(d.cumplimiento_meta))))::float
+                   / CASE WHEN d.cumplimiento_meta <> 0 THEN ABS(d.cumplimiento_meta)
+                          ELSE ABS(d.cumplimiento_meta - d.cumplimiento_minimo) END)))::float
                / NULLIF(SUM(d.peso_objetivo), 0)::float AS cumplimiento
           FROM evaluaciones e
           JOIN colaboradores c ON c.cedula = e.cedula
@@ -107,7 +111,9 @@ def cumplimiento_objetivos():
           JOIN detalle_objetivos d ON d.evaluacion_id = e.id
          WHERE e.estado = 'lista' AND c.activo_app
            AND d.resultado_alcanzado IS NOT NULL AND d.cumplimiento_meta IS NOT NULL
-           AND d.cumplimiento_meta <> 0 AND d.peso_objetivo > 0
+           AND (d.cumplimiento_meta <> 0
+                OR (d.cumplimiento_minimo IS NOT NULL AND d.cumplimiento_minimo <> d.cumplimiento_meta))
+           AND d.peso_objetivo > 0
          GROUP BY e.cedula, e.anio, e.numero_periodo, p.periodos_por_anio""")
     if filas.empty:
         return pd.DataFrame(columns=["cedula", "orden_periodo", "cumplimiento", "pct_minimo_meta"])

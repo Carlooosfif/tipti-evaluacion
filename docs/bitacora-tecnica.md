@@ -2701,3 +2701,10 @@ La rama del 9/11 (KAN-102 y lote 3 parcial: A01, A04, A05, A07; A02 y A03 parcia
 - R-21: las cifras de RBAC y cobertura quedan por re-ejecutar con PostgreSQL.
 **Cifras.** Jest 1 923/1 923 (61 suites); pytest 102 aprobadas y 5 omitidas (requieren PostgreSQL); esbuild de los JSX tocados sin errores.
 **Despliegue.** Aplicar la migración nueva (`ejecutar.ps1 update`) y reentrenar el modelo: las métricas cambian con la validación agrupada.
+
+## 2026-11-30 — Correcciones de la revisión de Codex (`docs/revisiones/2026-11-30-revision-codex.md`)
+**Origen.** Revisión de Codex sobre `d3f85ba` (ya con las correcciones R-01 a R-18): 3 hallazgos (1 alto, 2 medios), todos inferidos de la lectura; Codex no pudo correr las suites porque la política de PowerShell bloqueó `npm.ps1`.
+**C-01 (alta) — Editar mientras se marca lista.** El botón quedaba deshabilitado pero los campos no: una edición durante el vaciado podía quedar fuera de la evaluación cerrada. Ahora los campos dependen de `camposEditables = editable && !marcando`, y tras `vaciar()` no se envía el cierre si la cola aún tiene algo pendiente. Test: `marcarListaBloqueo.test.js` (2).
+**C-02 — Meta cero.** Un objetivo con meta 0 se descartaba en silencio del cumplimiento. Regla: con meta ≠ 0 la escala es |meta|; con meta 0, la distancia meta–mínimo del propio objetivo, que el motor exige distinta de cero. Solo queda fuera una meta 0 sin mínimo, que no tiene escala.
+**C-03 — Carga sobre una base local real.** La dirección de red no prueba que la base sea de demo. `-EvalId` exige siempre `-EscribirEnEstaBase` (k6: `PERMITIR_ESCRITURA=1`), k6 se niega si la evaluación no es `es_muestra` y el guardado reenvía las observaciones originales, así que no cambia contenido (la bitácora sí registra cada guardado).
+**Cifras.** Jest 1 925/1 925 (62 suites); pytest 102 aprobadas y 5 omitidas.

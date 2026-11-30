@@ -1,8 +1,8 @@
 ﻿# RNF-03: corre la prueba de carga con k6 en Docker (no hay que instalar nada).
 #   .\validacion\carga\ejecutar-carga.ps1 -Token "<token de admin>" [-EvalId 12] [-Anio 2026 -Trimestre 1] [-BaseUrl https://tipti-evaluacion.com]
 # -EvalId ESCRIBE (~750 guardados, cada uno deja una fila imborrable en la
-# bitácora). Solo contra la instalación local de demo; contra otra URL exige
-# además -EscribirEnEstaBase (revisión 2026-11-30, R-10).
+# bitácora). Exige -EscribirEnEstaBase siempre, y k6 se niega si la
+# evaluación no es de datos de muestra (revisión 2026-11-30, R-10 y C-03).
 param(
     [Parameter(Mandatory)][string]$Token,
     [string]$BaseUrl = 'http://host.docker.internal:18080',
@@ -11,9 +11,8 @@ param(
     [string]$Trimestre = '1',
     [switch]$EscribirEnEstaBase
 )
-$local = $BaseUrl -match '^https?://(localhost|127\.0\.0\.1|host\.docker\.internal)(:\d+)?/?$'
-if ($EvalId -and -not $local -and -not $EscribirEnEstaBase) {
-    Write-Error "La prueba de guardado (-EvalId) escribe en la base de $BaseUrl y deja entradas permanentes en la bitácora. Úsala contra la demo local, o añade -EscribirEnEstaBase si esa base es de prueba."
+if ($EvalId -and -not $EscribirEnEstaBase) {
+    Write-Error "La prueba de guardado (-EvalId) escribe en la base de $BaseUrl y deja entradas permanentes en la bitácora. Añade -EscribirEnEstaBase y usa una evaluación de datos de muestra (k6 lo comprueba)."
     exit 1
 }
 $permitir = if ($EscribirEnEstaBase) { '1' } else { '' }

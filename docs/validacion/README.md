@@ -20,7 +20,7 @@ Cada RNF del anteproyecto (Tablas 9 a 14) con su métrica, cómo se mide aquí y
 ## RNF-03 — Carga con 25 usuarios
 1. Entrar como **administrador**, F12 → Consola → `localStorage.getItem('token')` y copiar el valor (dura 8 h; no compartirlo).
 2. `.\validacion\carga\ejecutar-carga.ps1 -Token "<token>" -Anio 2026 -Trimestre 1`
-   Para medir también el guardado: añadir `-EvalId <id de una evaluación en progreso de la demo>` (escribe en sus observaciones; **solo en la base demo**).
+   Para medir también el guardado: añadir `-EvalId <id> -EscribirEnEstaBase`, con el id de una evaluación en progreso de **datos de muestra** (`es_muestra`; k6 se niega con cualquier otra). Reenvía sus observaciones sin cambiarlas, pero cada guardado deja una fila en la bitácora.
 3. k6 imprime ✓/✗ por umbral. Evidencia: `carga-*.txt` y `carga-*.json`. Anotar p95 de cada operación en la Tabla 27.
 4. La meta de analítica (292 colaboradores < 30 s) no se puede medir con la demo de 7 personas: se registra con el volumen disponible y se declara la limitación.
 
