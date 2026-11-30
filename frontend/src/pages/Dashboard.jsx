@@ -14,6 +14,10 @@ export default function Dashboard() {
   const [filas, setFilas] = useState([]);
   const [filtro, setFiltro] = useState('');
   const [area, setArea] = useState(''); // filtro de área: se aplica en cliente (el microservicio solo filtra por atención)
+  // RF-08: filtros por nivel organizacional (la cohorte con la que se compara
+  // el Z-score) y por tendencia, también en cliente.
+  const [nivel, setNivel] = useState('');
+  const [tendencia, setTendencia] = useState('');
   const [sel, setSel] = useState(null);       // detalle del colaborador elegido
   const [pdi, setPdi] = useState(null);
   const [msj, setMsj] = useState(null);
@@ -27,7 +31,9 @@ export default function Dashboard() {
   useEffect(() => { cargarModelo(); }, []);
 
   const areas = [...new Set(filas.map((f) => f.area).filter(Boolean))].sort();
-  const visibles = area ? filas.filter((f) => f.area === area) : filas;
+  const niveles = [...new Set(filas.map((f) => f.nivel).filter(Boolean))].sort();
+  const visibles = filas.filter((f) => (!area || f.area === area) && (!nivel || f.nivel === nivel)
+    && (!tendencia || f.etiqueta_vigente === tendencia));
 
   const elegir = async (cedula) => {
     const [det, plan] = await Promise.all([
@@ -84,9 +90,22 @@ export default function Dashboard() {
           <option value="">Todas las áreas</option>
           {areas.map((a) => <option key={a} value={a}>{a}</option>)}
         </select>
+        <select style={{ width: 200 }} value={nivel} onChange={(e) => setNivel(e.target.value)}
+                aria-label="Filtrar por nivel organizacional">
+          <option value="">Todos los niveles</option>
+          {niveles.map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+        <select style={{ width: 190 }} value={tendencia} onChange={(e) => setTendencia(e.target.value)}
+                aria-label="Filtrar por tendencia">
+          <option value="">Todas las tendencias</option>
+          <option value="mejora_sostenida">Mejora sostenida</option>
+          <option value="estable">Estable</option>
+          <option value="declive">Declive</option>
+          <option value="volatil">Volátil</option>
+        </select>
         <select style={{ width: 220 }} value={filtro} onChange={(e) => setFiltro(e.target.value)}
                 aria-label="Filtrar por nivel de atención">
-          <option value="">Todos los niveles</option>
+          <option value="">Toda la atención</option>
           <option value="atencion_prioritaria">Atención prioritaria</option>
           <option value="monitoreo">Monitoreo</option>
           <option value="sin_alerta">Sin alerta</option>

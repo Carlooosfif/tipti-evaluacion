@@ -2651,3 +2651,8 @@ La rama del 9/11 (KAN-102 y lote 3 parcial: A01, A04, A05, A07; A02 y A03 parcia
 **Alternativa descartada.** Recalcular las features de la serie truncada al horizonte corregido: exacto, pero con historial importado o borrado la serie pasada puede no existir ya; el vector guardado es lo que la persona efectivamente vio.
 **Contrapartida.** Una misma cédula puede aportar más de un ejemplo al entrenamiento (uno por horizonte corregido); la validación cruzada no agrupa por persona.
 **Test.** `analytics/tests/test_a06_correcciones.py` (4). Pytest en VM: 83 aprobadas, 5 omitidas (PostgreSQL).
+
+## 2026-11-30 — Filtros del tablero analítico por nivel organizacional y tendencia (RF-08)
+**Qué cambia.** `Dashboard.jsx` suma los filtros de nivel organizacional (la cohorte contra la que se calcula el Z-score) y de tendencia a los de área y atención; los contadores de atención reflejan lo filtrado. El de atención pasa a decir «Toda la atención» para no confundirse con el nivel organizacional.
+**Decisión.** Filtrado en cliente, como el de área: el listado ya trae una fila vigente por persona (A04) y el volumen es de cientos.
+**Test.** `dashboardFiltros.test.js` (2): ejecuta el filtro real extraído de la página.
