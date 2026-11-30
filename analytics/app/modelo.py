@@ -39,22 +39,56 @@ HIPERPARAMS = dict(n_estimators=200, max_depth=6, class_weight="balanced",
                    random_state=42, n_jobs=-1)
 
 
+def horizonte_actual(hist: pd.DataFrame) -> pd.Series:
+    """Etiqueta REAL del último período de cada colaborador, según la
+    frecuencia con la que SE GENERÓ: '2026-Q3' (trimestral), '2026-M07', etc.
+    Es la clave `hasta_periodo` de clasificaciones_tendencia."""
+    ultimo = hist.sort_values("orden_periodo").groupby("cedula").tail(1)
+    return ultimo.set_index("cedula").apply(
+        lambda r: periodo.etiqueta_periodo(r.anio, r.numero_periodo, r.frecuencia), axis=1)
+
+
+def combinar_correcciones(X: pd.DataFrame, y: pd.Series, hasta: pd.Series, correcciones: pd.DataFrame):
+    """A06: cada corrección humana etiqueta el ejemplo que la persona VIO.
+    - Si se hizo sobre el horizonte actual de esa cédula, sustituye la etiqueta
+      débil de la serie de hoy (es la misma serie).
+    - Si se hizo sobre un horizonte anterior, NO se traslada a la serie de hoy:
+      entra como ejemplo propio con el vector de features guardado al
+      clasificar (columna `features`), índice '<cedula>@<horizonte>'.
+    - Sin vector completo no hay ejemplo reconstruible: se omite.
+    Devuelve (X, y, n_correcciones_usadas)."""
+    if correcciones is None or not len(correcciones):
+        return X, y, 0
+    X, y = X.copy(), y.copy()
+    extra_X, extra_y, usadas = [], [], 0
+    for c in correcciones.itertuples(index=False):
+        if c.cedula in X.index and hasta.get(c.cedula) == c.hasta_periodo:
+            y.loc[c.cedula] = c.etiqueta
+            usadas += 1
+            continue
+        vector = c.features if isinstance(c.features, dict) else json.loads(c.features or "{}")
+        if not all(k in vector and vector[k] is not None for k in FEATURE_COLS):
+            continue
+        extra_X.append(pd.Series({k: float(vector[k]) for k in FEATURE_COLS}, name=f"{c.cedula}@{c.hasta_periodo}"))
+        extra_y.append(pd.Series([c.etiqueta], index=[f"{c.cedula}@{c.hasta_periodo}"]))
+        usadas += 1
+    if extra_X:
+        X = pd.concat([X, pd.DataFrame(extra_X)[FEATURE_COLS]])
+        y = pd.concat([y] + extra_y)
+    return X, y, usadas
+
+
 def _dataset():
     """Features + etiquetas de entrenamiento (débiles ∪ correcciones HITL).
     El mínimo de períodos para no excluir a un colaborador se adapta a la
     frecuencia VIGENTE de la empresa (periodo.min_periodos) — para Tipti
-    (trimestral) es el mismo 2 de siempre, sin cambio de comportamiento."""
+    (trimestral) es el mismo 2 de siempre, sin cambio de comportamiento.
+    Las correcciones se aplican por horizonte (A06): ver combinar_correcciones."""
     hist = db.historico_evaluaciones()
     X = features_por_colaborador(hist, periodo.min_periodos(db.frecuencia_vigente()))
     y = etiquetas_debiles(X)
-    correcciones = db.correcciones_admin()
-    n_corr = 0
-    if len(correcciones):
-        corr = correcciones.set_index("cedula")["etiqueta"]
-        aplicables = corr.index.intersection(X.index)
-        y.loc[aplicables] = corr.loc[aplicables]   # HITL: la humana manda
-        n_corr = len(aplicables)
-    return X, y, n_corr
+    hasta = horizonte_actual(hist) if not X.empty else pd.Series(dtype=object)
+    return combinar_correcciones(X, y, hasta, db.correcciones_admin())
 
 
 def entrenar():
@@ -145,12 +179,7 @@ def clasificar_todos(deadline=None):
     if not X.empty:
         pred = clf.predict(X[FEATURE_COLS])
         proba = clf.predict_proba(X[FEATURE_COLS]).max(axis=1)
-        # Etiqueta REAL del último período de cada colaborador, según la
-        # frecuencia con la que SE GENERÓ (frecuencia por fila, no la vigente
-        # hoy): '2026-Q3' (trimestral), '2026-M07' (mensual), etc.
-        ultimo = hist.sort_values("orden_periodo").groupby("cedula").tail(1)
-        hasta = ultimo.set_index("cedula").apply(
-            lambda r: periodo.etiqueta_periodo(r.anio, r.numero_periodo, r.frecuencia), axis=1)
+        hasta = horizonte_actual(hist)
 
     # Detección de atención: combinación de Z-score y salida del clasificador
     n = {"atencion_prioritaria": 0, "monitoreo": 0, "sin_alerta": 0}

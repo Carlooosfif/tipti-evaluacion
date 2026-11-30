@@ -122,10 +122,12 @@ def catalogo_intervenciones():
 
 
 def correcciones_admin():
-    """Ground truth acumulado por human-in-the-loop: la última corrección
-    registrada por la administradora para cada colaborador."""
+    """Ground truth acumulado por human-in-the-loop: la última corrección de
+    la administradora por colaborador Y horizonte (A06), con el vector de
+    features que tenía la clasificación que corrigió."""
     return df("""
-        SELECT DISTINCT ON (cedula) cedula, etiqueta_corregida::text AS etiqueta
+        SELECT DISTINCT ON (cedula, hasta_periodo) cedula, hasta_periodo,
+               etiqueta_corregida::text AS etiqueta, features
           FROM clasificaciones_tendencia
          WHERE etiqueta_corregida IS NOT NULL
-         ORDER BY cedula, corregido_en DESC""")
+         ORDER BY cedula, hasta_periodo, corregido_en DESC""")

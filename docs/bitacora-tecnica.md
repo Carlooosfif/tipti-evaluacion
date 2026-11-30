@@ -2644,3 +2644,10 @@ La rama del 9/11 (KAN-102 y lote 3 parcial: A01, A04, A05, A07; A02 y A03 parcia
 **Decisión.** Solo afecta a las evaluaciones generadas después: cada evaluación ya guarda su copia de los porcentajes (snapshot), así que cambiar la política no mueve umbrales ya calculados. La pantalla lo dice.
 **Alternativa descartada.** Recalcular los umbrales de las evaluaciones del período activo: rompería el snapshot y cambiaría metas que el evaluador ya confirmó.
 **Test.** `umbralesPanel.test.js` (3): campos presentes, mismo endpoint y mismos rangos que el servidor y los CHECK de la base.
+
+## 2026-11-30 — A06: las correcciones humanas se ligan a su horizonte (KAN-101)
+**Hallazgo.** `correcciones_admin` devolvía una corrección por cédula y `_dataset` la aplicaba a la serie actual: una corrección a «estable» hecha en 2025 etiquetaba la serie de 2026 aunque hoy hubiera un declive real.
+**Corrección.** `correcciones_admin` devuelve la última corrección por cédula **y** `hasta_periodo`, con el vector de features que tenía la clasificación corregida. `modelo.combinar_correcciones` (pura, probada sin base) la aplica a la serie de hoy solo si es del horizonte actual; si es de uno anterior entra como ejemplo propio (`<cedula>@<horizonte>`) con su vector guardado; sin vector completo se omite. `horizonte_actual` sale de `clasificar_todos` para que entrenamiento y clasificación usen la misma clave.
+**Alternativa descartada.** Recalcular las features de la serie truncada al horizonte corregido: exacto, pero con historial importado o borrado la serie pasada puede no existir ya; el vector guardado es lo que la persona efectivamente vio.
+**Contrapartida.** Una misma cédula puede aportar más de un ejemplo al entrenamiento (uno por horizonte corregido); la validación cruzada no agrupa por persona.
+**Test.** `analytics/tests/test_a06_correcciones.py` (4). Pytest en VM: 83 aprobadas, 5 omitidas (PostgreSQL).
