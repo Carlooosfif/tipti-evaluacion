@@ -128,6 +128,7 @@ alguien puede editar una evaluación que no tiene asignada).
 | POST | `/api/evaluaciones/:id/extender-plazo` | `evaluaciones.reabrir` | — | ✅ | — | — |
 | PUT | `/api/evaluaciones/:id/objetivos` | `evaluaciones.editar` | — | ✅ | ✅ | — |
 | POST | `/api/evaluaciones/:id/objetivos/confirmar` | `evaluaciones.editar` | — | ✅ | ✅ | — |
+| GET | `/api/evaluaciones/:id/sugerencias-meta` | `evaluaciones.editar` | — | ✅ | ✅ | — |
 | POST | `/api/evaluaciones/:id/objetivos/desbloquear` | `objetivos.desbloquear` | — | ✅ | — | — |
 | POST | `/api/sincronizacion` | `sincronizacion.ejecutar` | — | ✅ | — | — |
 | POST | `/api/datos-muestra/generar` | `datosMuestra.generar` | — | ✅ | — | — |

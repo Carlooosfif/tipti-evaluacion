@@ -10,7 +10,7 @@ import os
 from fastapi import FastAPI, HTTPException, Header, Depends, Query
 from pydantic import BaseModel
 
-from . import db, modelo, periodo, recomendador, semantica
+from . import db, metas, modelo, periodo, recomendador, semantica
 from .serie import preparar_detalle, serie_cambio
 
 SERVICE_TOKEN = os.environ.get("SERVICE_TOKEN", "dev-service-token")
@@ -139,3 +139,24 @@ def embeddings(c: Cursos):
     if not c.cursos or len(c.cursos) > 5000:
         raise HTTPException(422, 'Catálogo vacío o demasiado grande')
     return semantica.preparar(c.cursos)
+
+
+class ObjetivoMeta(BaseModel):
+    orden: int
+    objetivo: str
+    meta: float | None = None
+
+
+class PedidoMetas(BaseModel):
+    cedula: str
+    objetivos: list[ObjetivoMeta]
+
+
+@app.post('/sugerencia-meta', dependencies=[Depends(autenticar)])
+def sugerencia_meta(p: PedidoMetas):
+    """Mejora C: metas sugeridas por objetivo según el histórico de la persona.
+    Solo lee; nunca cambia una meta."""
+    if len(p.objetivos) > 50 or not p.cedula or len(p.cedula) > 15:
+        raise HTTPException(422, 'Pedido de sugerencias inválido')
+    return {"sugerencias": metas.sugerencias([o.model_dump() for o in p.objetivos],
+                                             db.historial_objetivos(p.cedula))}

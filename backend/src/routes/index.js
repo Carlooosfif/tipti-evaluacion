@@ -182,6 +182,7 @@ router.post('/evaluaciones/:id/extender-plazo', ...permitir('evaluaciones.reabri
 // Definición de objetivos, separada de los resultados (plan 2026-11-07).
 router.put('/evaluaciones/:id/objetivos', ...permitir('evaluaciones.editar'), evaluaciones.guardarObjetivos);
 router.post('/evaluaciones/:id/objetivos/confirmar', ...permitir('evaluaciones.editar'), evaluaciones.confirmarObjetivos);
+router.get('/evaluaciones/:id/sugerencias-meta', ...permitir('evaluaciones.editar'), analitica.sugerenciasMeta);
 router.post('/evaluaciones/:id/objetivos/desbloquear', ...permitir('objetivos.desbloquear'), evaluaciones.desbloquearObjetivos);
 
 // --- Sincronización con base maestra corporativa (RF-03) ---

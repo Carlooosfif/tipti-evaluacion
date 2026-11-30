@@ -52,6 +52,10 @@ export default function ObjetivosEvaluacion() {
   const [motivoDesbloqueo, setMotivoDesbloqueo] = useState('');
   const [errorDesbloqueo, setErrorDesbloqueo] = useState(null);
   const [desbloqueando, setDesbloqueando] = useState(false);
+  // Mejora C: metas sugeridas por la analítica según el histórico de la
+  // persona. Solo se proponen; el evaluador decide si las usa.
+  const [sugerencias, setSugerencias] = useState([]);
+  const [verPorQue, setVerPorQue] = useState(null);
   const timer = useRef(null);
   const enCurso = useRef(Promise.resolve());
   // Cada edición suma uno. La respuesta de un guardado solo se aplica si no hubo
@@ -62,6 +66,13 @@ export default function ObjetivosEvaluacion() {
     .then((d) => setEv({ ...d, objetivos: conModo(d.objetivos, d) }))
     .catch((e) => setErrorCarga(e.message));
   useEffect(() => { cargar(); return () => clearTimeout(timer.current); }, [id]);
+  useEffect(() => {
+    setSugerencias([]);
+    api(`/evaluaciones/${id}/sugerencias-meta`).then((r) => setSugerencias(r?.sugerencias || []))
+      .catch(() => setSugerencias([]));   // sin analítica o sin historia: la pantalla sigue igual
+  }, [id]);
+  const normalizar = (t) => String(t || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const sugerenciaPara = (o) => sugerencias.find((s) => s.orden === o.orden && normalizar(s.objetivo) === normalizar(o.objetivo));
 
   const puedeEditar = ev && ev.usa_objetivos && !ev.objetivos_confirmados_en && !ev.plazo_vencido
     && ['en_progreso', 'reabierta'].includes(ev.estado)
@@ -286,9 +297,24 @@ export default function ObjetivosEvaluacion() {
                 <label className="etiqueta" htmlFor={`meta-${i}`}>Meta</label>
                 <input id={`meta-${i}`} type="number" step="0.01" disabled={!editable} value={o.cumplimiento_meta ?? ''}
                   onChange={(e) => cambiarObjetivo(i, { cumplimiento_meta: numeroDe(e) }, true)} />
-                {/* Sugerencia de meta por IA (preparado, no implementado; plan
-                    2026-10-30-objetivos-simples, sección 7): iría aquí, junto a
-                    la meta, como propuesta que el evaluador acepta o no. */}
+                {/* Sugerencia de meta por la analítica (plan 2026-10-30, sección 7):
+                    propuesta junto a la meta; nunca la cambia sola. */}
+                {(() => {
+                  const sug = sugerenciaPara(o);
+                  if (!sug) return null;
+                  const igual = o.cumplimiento_meta !== null && o.cumplimiento_meta !== undefined && o.cumplimiento_meta !== ''
+                    && Number(o.cumplimiento_meta) === Number(sug.meta_sugerida);
+                  return (
+                    <div style={{ fontSize: 12.5, marginTop: 4 }}>
+                      Meta sugerida: <strong>{String(sug.meta_sugerida).replace('.', ',')}</strong>{' '}
+                      <button type="button" className="enlace" aria-expanded={verPorQue === i}
+                        onClick={() => setVerPorQue(verPorQue === i ? null : i)}>¿por qué?</button>
+                      {editable && !igual && <>{' · '}<button type="button" className="enlace"
+                        onClick={() => cambiarObjetivo(i, { cumplimiento_meta: Number(sug.meta_sugerida) }, true)}>Usar sugerencia</button></>}
+                      {verPorQue === i && <div style={{ color: 'var(--gris)', marginTop: 2 }}>{sug.fundamento} Es una propuesta: tú decides la meta.</div>}
+                    </div>
+                  );
+                })()}
               </div>
               <div>
                 <label className="etiqueta" htmlFor={`peso-${i}`}>Peso del objetivo (%)</label>

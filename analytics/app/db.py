@@ -111,6 +111,25 @@ def cumplimiento_objetivos():
     return filas[["cedula", "orden_periodo", "cumplimiento"]]
 
 
+def historial_objetivos(cedula):
+    """Mejora C: objetivos con resultado de las evaluaciones CERRADAS de una
+    persona, en orden cronológico (para sugerir la meta siguiente)."""
+    filas = df("""
+        SELECT d.objetivo, d.resultado_alcanzado::float AS resultado_alcanzado,
+               d.cumplimiento_meta::float AS cumplimiento_meta, d.sentido::text AS sentido,
+               e.anio, e.numero_periodo, p.periodos_por_anio
+          FROM evaluaciones e
+          JOIN config_periodo p ON p.id = e.periodo_id
+          JOIN detalle_objetivos d ON d.evaluacion_id = e.id
+         WHERE e.cedula = %(cedula)s AND e.estado = 'lista'
+           AND d.resultado_alcanzado IS NOT NULL""", {"cedula": cedula})
+    if filas.empty:
+        return []
+    filas["orden_periodo"] = periodo.orden_cronologico(
+        filas["anio"], filas["numero_periodo"], filas["periodos_por_anio"])
+    return filas.sort_values("orden_periodo", kind="mergesort").to_dict("records")
+
+
 def pct_minimo_meta():
     """Mínimo de cumplimiento configurado por el administrador (O6/KAN-103)."""
     filas = ejecutar("SELECT pct_minimo_meta FROM config_empresa LIMIT 1", fetch=True)

@@ -234,3 +234,7 @@ input[aria-invalid="true"] { border-color: var(--rojo); box-shadow: 0 0 0 2px va
 .grid-2 { display: grid; grid-template-columns: 1fr 340px; gap: 18px; align-items: start; }
 @media (max-width: 860px) { .grid-2 { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .barra > div { transition: none; } }
+
+/* Botón con aspecto de enlace (sugerencias de meta: «¿por qué?», «Usar sugerencia») */
+.enlace { background: none; border: none; padding: 0; color: var(--naranja-oscuro); text-decoration: underline; cursor: pointer; font: inherit; }
+.enlace:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

@@ -9,6 +9,8 @@ const db = require('../config/db');
 const { ANALYTICS_URL, SERVICE_TOKEN } = require('../config/env');
 const { AppError } = require('../middleware/error');
 const ia = require('../services/ia.service');
+const evaluacionesRepo = require('../repositories/evaluaciones.repo');
+const { puede } = require('../config/permisos');
 
 // H3: antes se leía aquí con su propio valor por defecto
 // (`process.env.SERVICE_TOKEN || 'dev-service-token'`), fuera de config/env.js
@@ -94,4 +96,23 @@ module.exports = {
     try { res.json(await ia.decidir(req.params.id,req.body,req.user.correo)); } catch(e) { next(e); }
   },
   llamar,
+  // Mejora C: metas sugeridas para los objetivos de una evaluación en
+  // definición. Mismo filtrado que ver la evaluación (evaluador asignado o
+  // quien ve todas). El microservicio solo propone; nada se guarda aquí.
+  sugerenciasMeta: async (req, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0 || id > 2147483647) throw new AppError(400, 'Evaluación inválida');
+      const ev = await evaluacionesRepo.porId(id);
+      if (!ev) throw new AppError(404, 'Evaluación no encontrada');
+      if (!puede(req.user, 'evaluaciones.verTodas') && ev.cedula_evaluador_actual !== req.user.cedula) {
+        throw new AppError(403, 'Sin acceso a esta evaluación');
+      }
+      const { objetivos } = await evaluacionesRepo.detalles(id);
+      const pedido = (objetivos || []).filter((o) => o.objetivo).map((o) => ({ orden: o.orden, objetivo: o.objetivo,
+        meta: o.cumplimiento_meta === null || o.cumplimiento_meta === undefined ? null : Number(o.cumplimiento_meta) }));
+      if (!pedido.length) return res.json({ sugerencias: [] });
+      res.json(await llamar('POST', '/sugerencia-meta', { cedula: ev.cedula, objetivos: pedido }));
+    } catch (e) { next(e); }
+  },
 };
