@@ -69,4 +69,8 @@ aceptar:
 - A06 (`analytics/app/modelo.py::combinar_correcciones`, `db.correcciones_admin`): ¿las correcciones antiguas pueden seguir contaminando la serie actual? ¿Los ejemplos `<cedula>@<horizonte>` sesgan la validación cruzada?
 - KAN-103: tarjeta de umbrales en `PanelAdmin.jsx` y su efecto sobre evaluaciones existentes (snapshot).
 - `validacion/` y `deploy/programar-respaldo.ps1`: ¿los scripts funcionan en Windows PowerShell 5.1? ¿La prueba de carga puede escribir en datos que no sean de demo?
+- Umbrales automáticos por cohorte (`analytics/app/atencion.py::contexto_cohortes`) y paridad con `backend/src/utils/atencion.util.js`: ¿hay casos (cohortes chicas, empates, NaN, métodos mezclados con clasificaciones viejas) en que Python y JS den alertas o razones distintas?
+- Cumplimiento de metas (`db.cumplimiento_objetivos`, features nuevas): ¿la fórmula es correcta para objetivos indirectos, metas negativas o cero? ¿Un modelo entrenado antes sigue clasificando (`feature_names_in_`)?
+- Metas sugeridas (`analytics/app/metas.py`, `GET /api/evaluaciones/:id/sugerencias-meta`, `ObjetivosEvaluacion.jsx`): autorización, que nunca cambie una meta sin clic, y casos borde de la proyección.
+- Filtros y exportación del tablero (`Dashboard.jsx`, `reportes.service.js::analiticaXLSX`): ¿el Excel expone a alguien que no debería verlo o datos de personas inactivas?
 - **Además, al final del informe, una sección «Qué falta»**: compara lo construido con el RF-08 y los RNF-01 a RNF-06 del anteproyecto (`docs/` y `CLAUDE.md`) y lista lo que no está implementado o no está verificado.
