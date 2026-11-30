@@ -37,8 +37,17 @@ from scipy import stats
 MIN_PERIODOS = 2  # mínimo por defecto (frecuencia trimestral) — RF-08. Para
                    # otras frecuencias, ver periodo.min_periodos(frecuencia).
 
-FEATURE_COLS = ["slope", "mk_tau", "mk_pvalue", "zscore", "varianza",
-                "diff_ult", "declives", "ultimo", "n_periodos"]
+FEATURE_COLS_BASE = ["slope", "mk_tau", "mk_pvalue", "zscore", "varianza",
+                     "diff_ult", "declives", "ultimo", "n_periodos"]
+# 2026-11-30 (mejora B): cumplimiento de metas. Proporción ponderada del
+# resultado frente a la meta de los objetivos del último período con datos
+# (1,0 = meta cumplida; acotada a [0, 2]) y su pendiente entre períodos.
+# Sin objetivos registrados (p. ej. historial importado) se usa el valor
+# neutro (1,0 y 0,0) y `cumplimiento_n` = 0, que NO es feature del modelo
+# pero evita que la alerta use un dato inventado.
+FEATURE_COLS_CUMPLIMIENTO = ["cumplimiento_metas", "tendencia_cumplimiento"]
+NEUTRO_CUMPLIMIENTO = {"cumplimiento_metas": 1.0, "tendencia_cumplimiento": 0.0}
+FEATURE_COLS = FEATURE_COLS_BASE + FEATURE_COLS_CUMPLIMIENTO
 
 
 def _declives_consecutivos(serie: np.ndarray) -> int:
@@ -52,8 +61,21 @@ def _declives_consecutivos(serie: np.ndarray) -> int:
     return n
 
 
-def features_por_colaborador(df_evals: pd.DataFrame, min_periodos: int = MIN_PERIODOS) -> pd.DataFrame:
+def _cumplimiento(g: pd.DataFrame | None) -> dict:
+    """Features de cumplimiento de UNA persona (filas ordenadas por orden_periodo)."""
+    if g is None or g.empty:
+        return {**NEUTRO_CUMPLIMIENTO, "cumplimiento_n": 0}
+    serie = g["cumplimiento"].to_numpy(dtype=float)
+    pendiente = stats.linregress(np.arange(len(serie), dtype=float), serie).slope if len(serie) >= 2 else 0.0
+    return {"cumplimiento_metas": round(float(serie[-1]), 4),
+            "tendencia_cumplimiento": round(float(pendiente), 4),
+            "cumplimiento_n": int(len(serie))}
+
+
+def features_por_colaborador(df_evals: pd.DataFrame, min_periodos: int = MIN_PERIODOS,
+                             df_cumplimiento: pd.DataFrame | None = None) -> pd.DataFrame:
     """df_evals: columnas [cedula, nivel, orden_periodo, puntaje_final].
+    `df_cumplimiento` (opcional): [cedula, orden_periodo, cumplimiento].
     `min_periodos`: mínimo de puntos para no excluir al colaborador — por
     defecto el histórico de siempre (2, frecuencia trimestral); el llamador
     (modelo.py) pasa el valor adaptado a la frecuencia vigente
@@ -63,6 +85,11 @@ def features_por_colaborador(df_evals: pd.DataFrame, min_periodos: int = MIN_PER
     ultimos = (df_evals.sort_values("orden_periodo")
                .groupby("cedula").tail(1)[["cedula", "nivel", "puntaje_final"]])
     stats_cohorte = ultimos.groupby("nivel")["puntaje_final"].agg(["mean", "std"])
+
+    cumpl = {}
+    if df_cumplimiento is not None and len(df_cumplimiento):
+        for ced, gc in df_cumplimiento.sort_values("orden_periodo").groupby("cedula"):
+            cumpl[ced] = gc
 
     filas = []
     for cedula, g in df_evals.sort_values("orden_periodo").groupby("cedula"):
@@ -94,6 +121,7 @@ def features_por_colaborador(df_evals: pd.DataFrame, min_periodos: int = MIN_PER
             "declives": _declives_consecutivos(serie),
             "ultimo": round(float(serie[-1]), 2),
             "n_periodos": len(serie),
+            **_cumplimiento(cumpl.get(cedula)),
         })
     if not filas:
         # Nadie alcanzó min_periodos (posible con umbrales más exigentes —

@@ -26,9 +26,9 @@ from sklearn.metrics import (accuracy_score, precision_recall_fscore_support,
                              confusion_matrix)
 
 from . import db, periodo
-from .atencion import calcular as calcular_atencion
+from .atencion import calcular as calcular_atencion, contexto_cohortes
 from .features import (features_por_colaborador, etiquetas_debiles,
-                       FEATURE_COLS, MIN_PERIODOS)
+                       FEATURE_COLS, FEATURE_COLS_BASE, NEUTRO_CUMPLIMIENTO, MIN_PERIODOS)
 
 RUTA_MODELO = os.environ.get("MODELO_PATH",
     os.path.join(os.path.dirname(__file__), "..", "modelos", "rf_tendencia.joblib"))
@@ -37,6 +37,18 @@ ETIQUETAS = ["mejora_sostenida", "estable", "declive", "volatil"]
 
 HIPERPARAMS = dict(n_estimators=200, max_depth=6, class_weight="balanced",
                    random_state=42, n_jobs=-1)
+
+
+def _json(d):
+    """Tipos numpy y NaN a JSON válido (NaN no es JSON)."""
+    out = {}
+    for k, v in d.items():
+        if hasattr(v, 'item'):
+            v = v.item()
+        if isinstance(v, float) and v != v:
+            v = None
+        out[k] = v
+    return out
 
 
 def horizonte_actual(hist: pd.DataFrame) -> pd.Series:
@@ -67,8 +79,10 @@ def combinar_correcciones(X: pd.DataFrame, y: pd.Series, hasta: pd.Series, corre
             usadas += 1
             continue
         vector = c.features if isinstance(c.features, dict) else json.loads(c.features or "{}")
-        if not all(k in vector and vector[k] is not None for k in FEATURE_COLS):
+        if not all(k in vector and vector[k] is not None for k in FEATURE_COLS_BASE):
             continue
+        # Un vector guardado antes de la mejora B no trae cumplimiento: neutro.
+        vector = {**NEUTRO_CUMPLIMIENTO, **{k: v for k, v in vector.items() if v is not None}}
         extra_X.append(pd.Series({k: float(vector[k]) for k in FEATURE_COLS}, name=f"{c.cedula}@{c.hasta_periodo}"))
         extra_y.append(pd.Series([c.etiqueta], index=[f"{c.cedula}@{c.hasta_periodo}"]))
         usadas += 1
@@ -85,7 +99,8 @@ def _dataset():
     (trimestral) es el mismo 2 de siempre, sin cambio de comportamiento.
     Las correcciones se aplican por horizonte (A06): ver combinar_correcciones."""
     hist = db.historico_evaluaciones()
-    X = features_por_colaborador(hist, periodo.min_periodos(db.frecuencia_vigente()))
+    X = features_por_colaborador(hist, periodo.min_periodos(db.frecuencia_vigente()),
+                                 db.cumplimiento_objetivos())
     y = etiquetas_debiles(X)
     hasta = horizonte_actual(hist) if not X.empty else pd.Series(dtype=object)
     return combinar_correcciones(X, y, hasta, db.correcciones_admin())
@@ -172,13 +187,21 @@ def clasificar_todos(deadline=None):
     clf = joblib.load(ruta)
 
     hist = db.historico_evaluaciones()
-    X = features_por_colaborador(hist, periodo.min_periodos(db.frecuencia_vigente()))
+    X = features_por_colaborador(hist, periodo.min_periodos(db.frecuencia_vigente()),
+                                 db.cumplimiento_objetivos() if not hist.empty else None)
+    # Un modelo entrenado antes de la mejora B espera solo las features que
+    # vio al entrenarse: se le pasan esas, hasta que se reentrene.
+    columnas = list(getattr(clf, "feature_names_in_", FEATURE_COLS))
+    # Umbrales automáticos (mejora A): percentil de cada persona en su cohorte.
+    nivel = hist.sort_values("orden_periodo").groupby("cedula")["nivel"].last() if not hist.empty else pd.Series(dtype=object)
+    contexto = contexto_cohortes(X, nivel)
+    pct_min = db.pct_minimo_meta() if not X.empty else None
     # A03/CH-02: sin candidatos no se invoca predict (sklearn falla con cero
     # muestras), pero la corrida SÍ se publica: retira la vigencia anterior.
     pred, proba, hasta = [], [], {}
     if not X.empty:
-        pred = clf.predict(X[FEATURE_COLS])
-        proba = clf.predict_proba(X[FEATURE_COLS]).max(axis=1)
+        pred = clf.predict(X[columnas])
+        proba = clf.predict_proba(X[columnas]).max(axis=1)
         hasta = horizonte_actual(hist)
 
     # Detección de atención: combinación de Z-score y salida del clasificador
@@ -200,7 +223,10 @@ def clasificar_todos(deadline=None):
             WHERE cedula=%s AND hasta_periodo=%s FOR UPDATE''', (cedula,hasta.loc[cedula]))
         existente = cur.fetchone()
         vigente = existente[0] if existente and existente[0] else etiqueta
-        atencion, razon = calcular_atencion(vigente, f)
+        # El contexto y el mínimo usados viajan en `features` (A05, snapshot):
+        # el backend recalcula igual al corregir, aunque luego cambie la config.
+        f = pd.concat([f, contexto.loc[cedula], pd.Series({'pct_minimo_meta': pct_min})])
+        atencion, razon = calcular_atencion(vigente, f, pct_min)
         n[atencion] += 1
 
         # generado_en se renueva siempre: es la revisión que la corrección
@@ -220,7 +246,7 @@ def clasificar_todos(deadline=None):
                      vigente = TRUE,
                      generado_en = now()""",
             (cedula, version[0]["id"], hasta.loc[cedula], etiqueta,
-             round(float(proba[i]), 3), json.dumps(f.to_dict()),
+             round(float(proba[i]), 3), json.dumps(_json(f.to_dict())),
              atencion, razon))
     resultado = {"clasificados": len(X),
                  "distribucion_tendencia": pd.Series(pred, dtype=object).value_counts().to_dict(),

@@ -17,6 +17,15 @@ export function ExplicacionEstadistica({ sel }) {
       {f.n_periodos<3 && ' Con dos observaciones se usa el signo del cambio y p=1; el test no es concluyente.'}</p>
     <p>Pendiente {f.slope} puntos por observación. Z-score {f.zscore}: distancia del último resultado frente a su cohorte en desviaciones estándar.
       Varianza {f.varianza}: dispersión de la serie en puntos cuadrados.</p>
+    {f.metodo === 'percentil'
+      ? <p>Umbral automático: su último resultado está en el percentil {Math.round(Number(f.percentil))} de su cohorte {f.cohorte} ({f.cohorte_n} personas).
+          Atención prioritaria es el 10 % más bajo de cada cohorte y monitoreo, el 25 %; los límites se recalculan en cada análisis con los datos reales.</p>
+      : f.metodo === 'fijo' && <p>Hay menos de 10 personas analizadas: se usan los umbrales fijos de Z-score (−1,5 y −1,0) en vez de percentiles.</p>}
+    {Number(f.cumplimiento_n) > 0
+      ? <p>Cumplimiento de metas en su último período: {Math.round(Number(f.cumplimiento_metas) * 100)} % de lo esperado
+          {f.pct_minimo_meta != null && ` (mínimo configurado: ${Math.round(Number(f.pct_minimo_meta))} %)`};
+          tendencia {Number(f.tendencia_cumplimiento) >= 0 ? '+' : ''}{Number(f.tendencia_cumplimiento).toFixed(2)} por período en {f.cumplimiento_n} período(s) con objetivos registrados.</p>
+      : f.cumplimiento_n !== undefined && <p>Sin objetivos registrados con resultado: el cumplimiento de metas no se usa para esta persona.</p>}
     <p>{f.declives} descensos consecutivos; declive acumulado al final: {acumulado.toFixed(2)} puntos.
       Con pocos datos o poca dispersión de cohorte, la interpretación es limitada. Estas señales no prueban causas.</p>
     {sel.etiqueta_corregida && <p>Clasificación vigente: <strong>{sel.etiqueta_corregida}</strong>, corregida por {sel.corregido_por} el {new Date(sel.corregido_en).toLocaleString('es-EC')}. Motivo: {sel.motivo_correccion || 'Corrección anterior sin motivo registrado'}</p>}

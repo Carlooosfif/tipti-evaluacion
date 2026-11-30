@@ -71,9 +71,19 @@ def cohorte_sintetica(n=N_PERSONAS, semilla=SEMILLA):
     return pd.DataFrame(filas)
 
 
+def cumplimiento_sintetico(hist, semilla=SEMILLA):
+    """Mejora B: cumplimiento de metas sintético, coherente con el puntaje de
+    cada período (quien rinde más cumple más) y con ruido. Determinista."""
+    rng = np.random.default_rng(semilla + 1)
+    c = hist[["cedula", "orden_periodo"]].copy()
+    c["cumplimiento"] = np.clip(0.35 + 0.17 * hist["puntaje_final"].to_numpy()
+                                + rng.normal(0, 0.05, len(hist)), 0, 2).round(4)
+    return c
+
+
 def preentrenar():
     hist = cohorte_sintetica()
-    X = features_por_colaborador(hist, periodo.min_periodos("trimestral"))
+    X = features_por_colaborador(hist, periodo.min_periodos("trimestral"), cumplimiento_sintetico(hist))
     y = etiquetas_debiles(X)
     r = modelo.entrenar_con(X, y, origen="sintetico_preentrenado", metricas_extra={
         "datos_entrenamiento": "sinteticos",

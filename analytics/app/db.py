@@ -81,6 +81,42 @@ def historico_evaluaciones():
     return serie.ordenar_historico(hist)
 
 
+def cumplimiento_objetivos():
+    """Mejora B (2026-11-30): proporción ponderada del resultado frente a la
+    meta de los objetivos de cada evaluación CERRADA. Directa: resultado/meta;
+    indirecta: meta/resultado (resultado <= 0 cuenta como el máximo). Cada
+    objetivo se acota a [0, 2] antes de ponderar por su peso. Devuelve
+    [cedula, orden_periodo, cumplimiento]."""
+    filas = df("""
+        SELECT e.cedula, e.anio, e.numero_periodo, p.periodos_por_anio,
+               SUM(d.peso_objetivo * LEAST(2, GREATEST(0,
+                   CASE WHEN d.sentido = 'indirecta'
+                        THEN CASE WHEN d.resultado_alcanzado <= 0 THEN 2
+                                  ELSE d.cumplimiento_meta / d.resultado_alcanzado END
+                        ELSE d.resultado_alcanzado / d.cumplimiento_meta END)))::float
+               / NULLIF(SUM(d.peso_objetivo), 0)::float AS cumplimiento
+          FROM evaluaciones e
+          JOIN colaboradores c ON c.cedula = e.cedula
+          JOIN config_periodo p ON p.id = e.periodo_id
+          JOIN detalle_objetivos d ON d.evaluacion_id = e.id
+         WHERE e.estado = 'lista' AND c.activo_app
+           AND d.resultado_alcanzado IS NOT NULL AND d.cumplimiento_meta IS NOT NULL
+           AND d.cumplimiento_meta <> 0 AND d.peso_objetivo > 0
+         GROUP BY e.cedula, e.anio, e.numero_periodo, p.periodos_por_anio""")
+    if filas.empty:
+        return pd.DataFrame(columns=["cedula", "orden_periodo", "cumplimiento"])
+    filas = filas.dropna(subset=["cumplimiento"])
+    filas["orden_periodo"] = periodo.orden_cronologico(
+        filas["anio"], filas["numero_periodo"], filas["periodos_por_anio"])
+    return filas[["cedula", "orden_periodo", "cumplimiento"]]
+
+
+def pct_minimo_meta():
+    """Mínimo de cumplimiento configurado por el administrador (O6/KAN-103)."""
+    filas = ejecutar("SELECT pct_minimo_meta FROM config_empresa LIMIT 1", fetch=True)
+    return float(filas[0]["pct_minimo_meta"]) if filas else 80.0
+
+
 def frecuencia_vigente():
     """Frecuencia ACTUAL del ciclo de evaluación (config_empresa) — de aquí
     sale el mínimo adaptativo de períodos para calcular tendencia (ver

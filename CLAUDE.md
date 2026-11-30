@@ -481,6 +481,17 @@ Clasificador Random Forest con corrección human-in-the-loop y weak labeling
 inicial. Features estadísticas: tau y p-value de Mann-Kendall, pendiente de
 regresión lineal, Z-score, varianza y declive acumulado.
 
+**Umbrales automáticos y cumplimiento de metas (2026-11-30).** La atención ya no usa
+un Z fijo: `atencion.contexto_cohortes` calcula en cada análisis el percentil del
+último puntaje dentro de la cohorte (nivel); prioritaria ≤ 10, monitoreo ≤ 25 (con
+< 10 personas en el nivel, contra toda la empresa; con < 10 en total, Z fijos). El
+cumplimiento de metas (resultado frente a meta, ponderado, `db.cumplimiento_objetivos`)
+entra como dos features (`cumplimiento_metas`, `tendencia_cumplimiento`) y como
+alerta de monitoreo bajo `pct_minimo_meta`. El contexto y el mínimo usados se
+guardan en `features` (snapshot) y `atencion.util.js` los reaplica igual: el
+archivo `backend/tests/fixtures/atencion-paridad.json` lo comprueban las dos
+suites. Un modelo entrenado antes predice con `feature_names_in_` hasta reentrenar.
+
 La analítica es **adaptativa a la frecuencia del ciclo**: el orden temporal usa
 `anio + (numero_periodo - 1) / periodos_por_anio`, tomando `periodos_por_anio`
 snapshoteado de cada período (soporta frecuencias mixtas entre años). Los
