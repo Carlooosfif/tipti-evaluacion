@@ -19,7 +19,7 @@ export function ExplicacionEstadistica({ sel }) {
       Varianza {f.varianza}: dispersión de la serie en puntos cuadrados.</p>
     {f.metodo === 'percentil'
       ? <p>Umbral automático: su último resultado está en el percentil {Math.round(Number(f.percentil))} de su cohorte {f.cohorte} ({f.cohorte_n} personas).
-          Atención prioritaria es el 10 % más bajo de cada cohorte y monitoreo, el 25 %; los límites se recalculan en cada análisis con los datos reales.</p>
+          Por posición, atención prioritaria es el 10 % más bajo de cada cohorte y monitoreo, el 25 %, pero solo si además el último resultado está bajo la meta (3): quien cumple la meta no se marca por estar al final de un grupo que rinde bien. Los límites se recalculan en cada análisis con los datos reales.</p>
       : f.metodo === 'fijo' && <p>Hay menos de 10 personas analizadas: se usan los umbrales fijos de Z-score (−1,5 y −1,0) en vez de percentiles.</p>}
     {Number(f.cumplimiento_n) > 0
       ? <p>Cumplimiento de metas en su último período: {Math.round(Number(f.cumplimiento_metas) * 100)} % de lo esperado

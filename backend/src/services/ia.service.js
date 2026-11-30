@@ -3,7 +3,7 @@ const { AppError } = require('../middleware/error');
 const { atencion } = require('../utils/atencion.util');
 const ETIQUETAS = ['mejora_sostenida', 'estable', 'declive', 'volatil'];
 const PENDIENTES = ['cola durable', 'pesos/metas editables', 'Ollama', 'huellas exhaustivas',
-  'token de confirmacion temporal', 'A06: correccion antigua en serie nueva'];
+  'token de confirmacion temporal'];  // A06 resuelto el 2026-11-30 (combinar_correcciones)
 function motivoDe(body) {
   const motivo = typeof body?.motivo === 'string' ? body.motivo.trim() : '';
   // Se cuenta en puntos de código, como char_length() en el CHECK de la base:
@@ -37,8 +37,9 @@ async function corregir(body, usuario) {
     await c.query(`UPDATE clasificaciones_tendencia SET etiqueta_corregida=$2,corregido_por=$3,
       corregido_en=now(),motivo_correccion=$4,atencion=$5,razon_atencion=$6 WHERE id=$1`,
     [r.id, body.etiqueta, usuario, motivo, a.atencion, a.razon]);
-    await c.query(`INSERT INTO ia_correcciones(clasificacion_id,anterior,etiqueta,motivo,usuario)
-      VALUES ($1,$2,$3,$4,$5)`, [r.id, anterior, body.etiqueta, motivo, usuario]);
+    // R-07: se guarda el vector que se vio; el análisis siguiente reescribe el de la fila.
+    await c.query(`INSERT INTO ia_correcciones(clasificacion_id,anterior,etiqueta,motivo,usuario,features)
+      VALUES ($1,$2,$3,$4,$5,$6)`, [r.id, anterior, body.etiqueta, motivo, usuario, r.features ? JSON.stringify(r.features) : null]);
     await c.query(`INSERT INTO bitacora(usuario,accion,detalle) VALUES ($1,'corregir_clasificacion',$2)`,
       [usuario, JSON.stringify({ id:r.id, anterior, etiqueta:body.etiqueta, motivo, pendientes:PENDIENTES })]);
     return { ok:true };

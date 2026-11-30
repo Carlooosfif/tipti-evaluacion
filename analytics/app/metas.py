@@ -16,7 +16,11 @@ MARGEN = 0.25
 
 
 def normalizar(texto: str) -> str:
-    t = unicodedata.normalize("NFKD", str(texto or "")).encode("ascii", "ignore").decode()
+    """Igual que el frontend (ObjetivosEvaluacion.jsx): quita solo las tildes
+    (marcas combinantes). R-17: antes se descartaba todo lo no ASCII y
+    «NPS ≥ 8» y «NPS ≤ 8» compartían historia."""
+    t = "".join(c for c in unicodedata.normalize("NFKD", str(texto or ""))
+                if not ("\u0300" <= c <= "\u036f"))
     return re.sub(r"\s+", " ", t).strip().lower()
 
 
@@ -46,13 +50,16 @@ def sugerir(resultados, meta_anterior=None, sentido="directa"):
     proyeccion = base + pendiente
     dec = _decimales(meta_anterior, *r)
     acotada = False
+    # R-17: el piso de 0 de una indirecta solo aplica si sus datos no son
+    # negativos, y va ANTES del acotado: así la sugerencia nunca queda fuera
+    # de ±25 % de la meta anterior (antes, −5, −6, −7 con meta −6 sugería 0).
+    if sentido == "indirecta" and min(r + ([float(meta_anterior)] if meta_anterior is not None else [])) >= 0:
+        proyeccion = max(proyeccion, 0.0)
     if meta_anterior not in (None, 0):
         m = float(meta_anterior)
         lo, hi = sorted((m * (1 - MARGEN), m * (1 + MARGEN)))
         if not lo <= proyeccion <= hi:
             proyeccion, acotada = min(max(proyeccion, lo), hi), True
-    if sentido == "indirecta":
-        proyeccion = max(proyeccion, 0.0)
     meta = round(proyeccion, dec)
     if dec == 0:
         meta = int(meta)
@@ -77,8 +84,10 @@ def sugerencias(objetivos, historial):
         if not filas:
             continue
         ultima = filas[-1]
+        # R-17: la referencia es la meta del último período cerrado (la que el
+        # fundamento llama «meta anterior»), no la que se está escribiendo.
         s = sugerir([f["resultado_alcanzado"] for f in filas],
-                    o.get("meta") if o.get("meta") is not None else ultima["cumplimiento_meta"],
+                    ultima["cumplimiento_meta"] if ultima.get("cumplimiento_meta") is not None else o.get("meta"),
                     ultima.get("sentido") or "directa")
         if s:
             salida.append({"orden": o["orden"], "objetivo": o.get("objetivo"), **s})

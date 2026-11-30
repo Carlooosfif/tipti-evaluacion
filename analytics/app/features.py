@@ -61,15 +61,25 @@ def _declives_consecutivos(serie: np.ndarray) -> int:
     return n
 
 
-def _cumplimiento(g: pd.DataFrame | None) -> dict:
-    """Features de cumplimiento de UNA persona (filas ordenadas por orden_periodo)."""
+def _cumplimiento(g: pd.DataFrame | None, ultimo_orden=None) -> dict:
+    """Features de cumplimiento de UNA persona (filas ordenadas por orden_periodo).
+    Revisión R-04: solo cuenta si hay objetivos del MISMO último período de la
+    serie de puntajes; un dato de hace años no describe «su último período»
+    (texto de la alerta), así que en ese caso se usa el neutro."""
+    if g is not None and ultimo_orden is not None:
+        g = g[g["orden_periodo"] <= ultimo_orden]
+        if g.empty or g["orden_periodo"].iloc[-1] != ultimo_orden:
+            g = None
     if g is None or g.empty:
         return {**NEUTRO_CUMPLIMIENTO, "cumplimiento_n": 0}
     serie = g["cumplimiento"].to_numpy(dtype=float)
     pendiente = stats.linregress(np.arange(len(serie), dtype=float), serie).slope if len(serie) >= 2 else 0.0
-    return {"cumplimiento_metas": round(float(serie[-1]), 4),
-            "tendencia_cumplimiento": round(float(pendiente), 4),
-            "cumplimiento_n": int(len(serie))}
+    salida = {"cumplimiento_metas": round(float(serie[-1]), 4),
+              "tendencia_cumplimiento": round(float(pendiente), 4),
+              "cumplimiento_n": int(len(serie))}
+    if "pct_minimo_meta" in g and pd.notna(g["pct_minimo_meta"].iloc[-1]):
+        salida["cumplimiento_pct_minimo"] = float(g["pct_minimo_meta"].iloc[-1])   # R-16
+    return salida
 
 
 def features_por_colaborador(df_evals: pd.DataFrame, min_periodos: int = MIN_PERIODOS,
@@ -121,7 +131,7 @@ def features_por_colaborador(df_evals: pd.DataFrame, min_periodos: int = MIN_PER
             "declives": _declives_consecutivos(serie),
             "ultimo": round(float(serie[-1]), 2),
             "n_periodos": len(serie),
-            **_cumplimiento(cumpl.get(cedula)),
+            **_cumplimiento(cumpl.get(cedula), g["orden_periodo"].iloc[-1]),
         })
     if not filas:
         # Nadie alcanzó min_periodos (posible con umbrales más exigentes —

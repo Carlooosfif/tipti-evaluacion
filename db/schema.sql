@@ -1351,6 +1351,9 @@ CREATE TABLE IF NOT EXISTS public.ia_correcciones (
        CHECK (char_length(btrim(motivo)) BETWEEN 20 AND 1000),
     usuario TEXT NOT NULL, creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- R-07 (2026-11-30): vector que la persona vio al corregir; el reentrenamiento
+-- lo usa en vez del de la clasificación, que cada análisis reescribe.
+ALTER TABLE public.ia_correcciones ADD COLUMN IF NOT EXISTS features JSONB;
 CREATE OR REPLACE FUNCTION public.ia_no_modificar_evento() RETURNS trigger LANGUAGE plpgsql
  SET search_path = pg_catalog, public, pg_temp AS $$
  BEGIN RAISE EXCEPTION 'Registro IA inmutable'; END; $$;

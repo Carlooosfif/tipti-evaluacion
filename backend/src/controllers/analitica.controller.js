@@ -112,7 +112,9 @@ module.exports = {
       const pedido = (objetivos || []).filter((o) => o.objetivo).map((o) => ({ orden: o.orden, objetivo: o.objetivo,
         meta: o.cumplimiento_meta === null || o.cumplimiento_meta === undefined ? null : Number(o.cumplimiento_meta) }));
       if (!pedido.length) return res.json({ sugerencias: [] });
-      res.json(await llamar('POST', '/sugerencia-meta', { cedula: ev.cedula, objetivos: pedido }));
+      // R-09: el evaluador solo ve el historial de las evaluaciones que él hizo.
+      const evaluador = puede(req.user, 'evaluaciones.verTodas') ? null : req.user.cedula;
+      res.json(await llamar('POST', '/sugerencia-meta', { cedula: ev.cedula, objetivos: pedido, evaluador }));
     } catch (e) { next(e); }
   },
 };

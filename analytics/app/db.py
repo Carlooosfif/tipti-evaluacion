@@ -82,18 +82,24 @@ def historico_evaluaciones():
 
 
 def cumplimiento_objetivos():
-    """Mejora B (2026-11-30): proporción ponderada del resultado frente a la
-    meta de los objetivos de cada evaluación CERRADA. Directa: resultado/meta;
-    indirecta: meta/resultado (resultado <= 0 cuenta como el máximo). Cada
-    objetivo se acota a [0, 2] antes de ponderar por su peso. Devuelve
-    [cedula, orden_periodo, cumplimiento]."""
+    """Mejora B (2026-11-30): cumplimiento ponderado de los objetivos de cada
+    evaluación CERRADA, 1,0 = meta cumplida. Cada objetivo vale
+    1 + desvío/|meta|, con desvío = resultado − meta (directa) o
+    meta − resultado (indirecta), acotado a [0, 2] antes de ponderar.
+    Revisión R-03: la fórmula anterior (resultado/meta, meta/resultado) se
+    invertía con metas negativas («reducir pérdida a −100»); medir el desvío
+    contra |meta| no depende del signo y, con meta positiva y sentido
+    directo, da lo mismo que resultado/meta. Devuelve
+    [cedula, orden_periodo, cumplimiento, pct_minimo_meta] — el mínimo es el
+    que guardó CADA evaluación (snapshot, R-16), no el vigente."""
     filas = df("""
         SELECT e.cedula, e.anio, e.numero_periodo, p.periodos_por_anio,
-               SUM(d.peso_objetivo * LEAST(2, GREATEST(0,
+               MAX(e.pct_minimo_meta)::float AS pct_minimo_meta,
+               SUM(d.peso_objetivo * LEAST(2, GREATEST(0, 1 +
                    CASE WHEN d.sentido = 'indirecta'
-                        THEN CASE WHEN d.resultado_alcanzado <= 0 THEN 2
-                                  ELSE d.cumplimiento_meta / d.resultado_alcanzado END
-                        ELSE d.resultado_alcanzado / d.cumplimiento_meta END)))::float
+                        THEN d.cumplimiento_meta - d.resultado_alcanzado
+                        ELSE d.resultado_alcanzado - d.cumplimiento_meta END
+                   / ABS(d.cumplimiento_meta))))::float
                / NULLIF(SUM(d.peso_objetivo), 0)::float AS cumplimiento
           FROM evaluaciones e
           JOIN colaboradores c ON c.cedula = e.cedula
@@ -104,16 +110,17 @@ def cumplimiento_objetivos():
            AND d.cumplimiento_meta <> 0 AND d.peso_objetivo > 0
          GROUP BY e.cedula, e.anio, e.numero_periodo, p.periodos_por_anio""")
     if filas.empty:
-        return pd.DataFrame(columns=["cedula", "orden_periodo", "cumplimiento"])
+        return pd.DataFrame(columns=["cedula", "orden_periodo", "cumplimiento", "pct_minimo_meta"])
     filas = filas.dropna(subset=["cumplimiento"])
     filas["orden_periodo"] = periodo.orden_cronologico(
         filas["anio"], filas["numero_periodo"], filas["periodos_por_anio"])
-    return filas[["cedula", "orden_periodo", "cumplimiento"]]
+    return filas[["cedula", "orden_periodo", "cumplimiento", "pct_minimo_meta"]]
 
 
-def historial_objetivos(cedula):
+def historial_objetivos(cedula, evaluador=None):
     """Mejora C: objetivos con resultado de las evaluaciones CERRADAS de una
-    persona, en orden cronológico (para sugerir la meta siguiente)."""
+    persona, en orden cronológico (para sugerir la meta siguiente).
+    R-09: con `evaluador`, solo las evaluaciones que hizo ese evaluador."""
     filas = df("""
         SELECT d.objetivo, d.resultado_alcanzado::float AS resultado_alcanzado,
                d.cumplimiento_meta::float AS cumplimiento_meta, d.sentido::text AS sentido,
@@ -122,7 +129,8 @@ def historial_objetivos(cedula):
           JOIN config_periodo p ON p.id = e.periodo_id
           JOIN detalle_objetivos d ON d.evaluacion_id = e.id
          WHERE e.cedula = %(cedula)s AND e.estado = 'lista'
-           AND d.resultado_alcanzado IS NOT NULL""", {"cedula": cedula})
+           AND (%(evaluador)s::text IS NULL OR e.cedula_evaluador_actual = %(evaluador)s::text)
+           AND d.resultado_alcanzado IS NOT NULL""", {"cedula": cedula, "evaluador": evaluador})
     if filas.empty:
         return []
     filas["orden_periodo"] = periodo.orden_cronologico(
@@ -179,10 +187,16 @@ def catalogo_intervenciones():
 def correcciones_admin():
     """Ground truth acumulado por human-in-the-loop: la última corrección de
     la administradora por colaborador Y horizonte (A06), con el vector de
-    features que tenía la clasificación que corrigió."""
+    features que tenía la clasificación que corrigió. R-07: ese vector es el
+    guardado en ia_correcciones al corregir (lo que la persona vio); las
+    correcciones anteriores a esa columna usan el de la clasificación."""
     return df("""
-        SELECT DISTINCT ON (cedula, hasta_periodo) cedula, hasta_periodo,
-               etiqueta_corregida::text AS etiqueta, features
-          FROM clasificaciones_tendencia
-         WHERE etiqueta_corregida IS NOT NULL
-         ORDER BY cedula, hasta_periodo, corregido_en DESC""")
+        SELECT DISTINCT ON (ct.cedula, ct.hasta_periodo) ct.cedula, ct.hasta_periodo,
+               ct.etiqueta_corregida::text AS etiqueta,
+               COALESCE(ic.features, ct.features) AS features
+          FROM clasificaciones_tendencia ct
+          LEFT JOIN LATERAL (SELECT features FROM ia_correcciones
+                              WHERE clasificacion_id = ct.id
+                              ORDER BY id DESC LIMIT 1) ic ON TRUE
+         WHERE ct.etiqueta_corregida IS NOT NULL
+         ORDER BY ct.cedula, ct.hasta_periodo, ct.corregido_en DESC""")

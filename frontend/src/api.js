@@ -76,7 +76,7 @@ export async function api(ruta, opciones = {}) {
   });
   if (cerrarSiRevocada(resp)) return undefined;
   const data = await resp.json().catch(() => ({}));
-  if (!resp.ok) throw Object.assign(new Error(data.error || 'Error'), { data });
+  if (!resp.ok) throw Object.assign(new Error(data.error || 'Error'), { data, status: resp.status });
   return data;
 }
 

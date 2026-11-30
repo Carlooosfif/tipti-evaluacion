@@ -44,6 +44,8 @@ test('corrección: actor de la sesión, atención recalculada y bitácora en la 
   const upd=c.sql.find(s=>/UPDATE clasificaciones_tendencia/.test(s.q));
   expect(upd.params).toEqual([7,'declive','admin@tipti-evaluacion.com',pedido.motivo,'atencion_prioritaria','declive sostenido (2 períodos)']);
   expect(c.sql.find(s=>/INSERT INTO ia_correcciones/.test(s.q)).params[4]).toBe('admin@tipti-evaluacion.com');
+  // R-07: la corrección guarda el vector que se vio al corregir.
+  expect(JSON.parse(c.sql.find(s=>/INSERT INTO ia_correcciones/.test(s.q)).params[5])).toEqual(fila.features);
   expect(c.sql.find(s=>/INSERT INTO bitacora/.test(s.q)).params[0]).toBe('admin@tipti-evaluacion.com');
   expect(JSON.stringify(c.sql)).not.toContain('intruso');
 });

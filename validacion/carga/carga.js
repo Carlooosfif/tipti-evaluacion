@@ -20,6 +20,12 @@ const EVAL = __ENV.EVAL_ID;
 const ANIO = __ENV.ANIO || '2026';
 const TRIMESTRE = __ENV.TRIMESTRE || '1';
 if (!TOKEN) throw new Error('Falta TOKEN (token de sesión de un administrador)');
+// R-10: el guardado escribe y deja bitácora permanente; fuera de la
+// instalación local hace falta PERMITIR_ESCRITURA=1 explícito.
+const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1|host\.docker\.internal)(:\d+)?$/.test(BASE);
+if (EVAL && !LOCAL && __ENV.PERMITIR_ESCRITURA !== '1') {
+  throw new Error(`EVAL_ID escribe en ${BASE}: usa la demo local o PERMITIR_ESCRITURA=1 si esa base es de prueba`);
+}
 const H = { headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' } };
 
 const thresholds = {

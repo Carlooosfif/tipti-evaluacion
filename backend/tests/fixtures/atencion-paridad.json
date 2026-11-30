@@ -7,11 +7,12 @@
    "metodo": "percentil",
    "cohorte": "OPERATIVO",
    "cohorte_n": 191,
-   "percentil": 8.5
+   "percentil": 8.5,
+   "ultimo": 2.5
   },
   "pct": 80,
   "atencion": "atencion_prioritaria",
-  "razon": "en el 10 % más bajo de su cohorte OPERATIVO (n=191), percentil 9"
+  "razon": "en el 10 % más bajo de su cohorte OPERATIVO (n=191), percentil 9, último puntaje 2.50 bajo la meta (3.00)"
  },
  {
   "etiqueta": "estable",
@@ -21,11 +22,12 @@
    "metodo": "percentil",
    "cohorte": "OPERATIVO",
    "cohorte_n": 191,
-   "percentil": 10.0
+   "percentil": 9.9,
+   "ultimo": 2.99
   },
   "pct": 80,
   "atencion": "atencion_prioritaria",
-  "razon": "en el 10 % más bajo de su cohorte OPERATIVO (n=191), percentil 10"
+  "razon": "en el 10 % más bajo de su cohorte OPERATIVO (n=191), percentil 10, último puntaje 2.99 bajo la meta (3.00)"
  },
  {
   "etiqueta": "estable",
@@ -35,11 +37,72 @@
    "metodo": "percentil",
    "cohorte": "OPERATIVO",
    "cohorte_n": 191,
-   "percentil": 10.1
+   "percentil": 10.0,
+   "ultimo": 2.5
   },
   "pct": 80,
   "atencion": "monitoreo",
-  "razon": "entre el 10 % y el 25 % más bajo de su cohorte OPERATIVO (n=191), percentil 10"
+  "razon": "en el 25 % más bajo de su cohorte OPERATIVO (n=191), percentil 10, último puntaje 2.50 bajo la meta (3.00)"
+ },
+ {
+  "etiqueta": "estable",
+  "f": {
+   "zscore": 0.0,
+   "declives": 0,
+   "metodo": "percentil",
+   "cohorte": "OPERATIVO",
+   "cohorte_n": 191,
+   "percentil": 24.5,
+   "ultimo": 2.5
+  },
+  "pct": 80,
+  "atencion": "monitoreo",
+  "razon": "en el 25 % más bajo de su cohorte OPERATIVO (n=191), percentil 25, último puntaje 2.50 bajo la meta (3.00)"
+ },
+ {
+  "etiqueta": "estable",
+  "f": {
+   "zscore": 0.0,
+   "declives": 0,
+   "metodo": "percentil",
+   "cohorte": "OPERATIVO",
+   "cohorte_n": 191,
+   "percentil": 25.0,
+   "ultimo": 2.5
+  },
+  "pct": 80,
+  "atencion": "sin_alerta",
+  "razon": "sin alerta"
+ },
+ {
+  "etiqueta": "estable",
+  "f": {
+   "zscore": 0.0,
+   "declives": 0,
+   "metodo": "percentil",
+   "cohorte": "OPERATIVO",
+   "cohorte_n": 191,
+   "percentil": 5.0,
+   "ultimo": 4.8
+  },
+  "pct": 80,
+  "atencion": "sin_alerta",
+  "razon": "sin alerta"
+ },
+ {
+  "etiqueta": "estable",
+  "f": {
+   "zscore": 0.0,
+   "declives": 0,
+   "metodo": "percentil",
+   "cohorte": "OPERATIVO",
+   "cohorte_n": 191,
+   "percentil": 5.0,
+   "ultimo": 3.0
+  },
+  "pct": 80,
+  "atencion": "sin_alerta",
+  "razon": "sin alerta"
  },
  {
   "etiqueta": "declive",
@@ -49,25 +112,12 @@
    "metodo": "percentil",
    "cohorte": "OPERATIVO",
    "cohorte_n": 191,
-   "percentil": 60
+   "percentil": 60,
+   "ultimo": 4.0
   },
   "pct": 80,
   "atencion": "atencion_prioritaria",
   "razon": "declive sostenido (2 períodos)"
- },
- {
-  "etiqueta": "estable",
-  "f": {
-   "zscore": 0.0,
-   "declives": 0,
-   "metodo": "percentil",
-   "cohorte": "OPERATIVO",
-   "cohorte_n": 191,
-   "percentil": 24.5
-  },
-  "pct": 80,
-  "atencion": "monitoreo",
-  "razon": "entre el 10 % y el 25 % más bajo de su cohorte OPERATIVO (n=191), percentil 25"
  },
  {
   "etiqueta": "declive",
@@ -77,11 +127,27 @@
    "metodo": "percentil",
    "cohorte": "OPERATIVO",
    "cohorte_n": 191,
-   "percentil": 40
+   "percentil": 40,
+   "ultimo": 4.0
   },
   "pct": 80,
   "atencion": "monitoreo",
   "razon": "tendencia declive (percentil 40 de su cohorte)"
+ },
+ {
+  "etiqueta": "declive",
+  "f": {
+   "zscore": 0.0,
+   "declives": 1,
+   "metodo": "percentil",
+   "cohorte": "OPERATIVO",
+   "cohorte_n": 191,
+   "percentil": 5.0,
+   "ultimo": 4.8
+  },
+  "pct": 80,
+  "atencion": "monitoreo",
+  "razon": "tendencia declive (percentil 5 de su cohorte)"
  },
  {
   "etiqueta": "estable",
@@ -92,6 +158,7 @@
    "cohorte": "OPERATIVO",
    "cohorte_n": 191,
    "percentil": 70,
+   "ultimo": 4.0,
    "cumplimiento_metas": 0.745,
    "cumplimiento_n": 2
   },
@@ -108,6 +175,7 @@
    "cohorte": "OPERATIVO",
    "cohorte_n": 191,
    "percentil": 70,
+   "ultimo": 4.0,
    "cumplimiento_metas": 0.95,
    "cumplimiento_n": 2
   },
@@ -124,6 +192,7 @@
    "cohorte": "OPERATIVO",
    "cohorte_n": 191,
    "percentil": 70,
+   "ultimo": 4.0,
    "cumplimiento_metas": null,
    "cumplimiento_n": 0
   },
@@ -139,7 +208,8 @@
    "metodo": "percentil",
    "cohorte": "OPERATIVO",
    "cohorte_n": 191,
-   "percentil": 90
+   "percentil": 90,
+   "ultimo": 4.5
   },
   "pct": 80,
   "atencion": "sin_alerta",
@@ -168,6 +238,17 @@
   "razon": "tendencia estable, z=-1.20"
  },
  {
+  "etiqueta": "estable",
+  "f": {
+   "zscore": -1.125,
+   "declives": 0,
+   "metodo": "fijo"
+  },
+  "pct": 80,
+  "atencion": "monitoreo",
+  "razon": "tendencia estable, z=-1.12"
+ },
+ {
   "etiqueta": "declive",
   "f": {
    "zscore": 0.3,
@@ -188,5 +269,57 @@
   "pct": 85,
   "atencion": "monitoreo",
   "razon": "cumplimiento de metas 50 % (mínimo 85 %)"
+ },
+ {
+  "etiqueta": "estable",
+  "f": {
+   "zscore": 0.3,
+   "declives": 0,
+   "cumplimiento_metas": 0.5,
+   "pct_minimo_meta": 80
+  },
+  "pct": null,
+  "atencion": "monitoreo",
+  "razon": "cumplimiento de metas 50 % (mínimo 80 %)"
+ },
+ {
+  "etiqueta": "estable",
+  "f": {
+   "zscore": -1.2,
+   "declives": 0,
+   "metodo": "percentil",
+   "cohorte": "OPERATIVO",
+   "cohorte_n": 191,
+   "percentil": null,
+   "ultimo": 2.0
+  },
+  "pct": 80,
+  "atencion": "monitoreo",
+  "razon": "tendencia estable, z=-1.20"
+ },
+ {
+  "etiqueta": "estable",
+  "f": {
+   "zscore": 0.0,
+   "declives": 0,
+   "metodo": "percentil",
+   "cohorte": "OPERATIVO",
+   "percentil": 5.0,
+   "ultimo": 2.0
+  },
+  "pct": 80,
+  "atencion": "sin_alerta",
+  "razon": "sin alerta"
+ },
+ {
+  "etiqueta": "estable",
+  "f": {
+   "zscore": null,
+   "declives": 0,
+   "metodo": "fijo"
+  },
+  "pct": 80,
+  "atencion": "sin_alerta",
+  "razon": "sin alerta"
  }
 ]

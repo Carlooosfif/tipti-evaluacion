@@ -95,7 +95,10 @@ triggers que impiden UPDATE y DELETE. La integridad no depende de que el código
 se porte bien.
 
 **Separación de privilegios en PostgreSQL:** `app_rw` para el backend,
-`analytics_ro` para el microservicio analítico (solo lectura).
+`analytics_ro` para el microservicio analítico: solo lectura del dominio
+(evaluaciones, colaboradores, configuración) y escritura únicamente de sus
+propias salidas (clasificaciones, versiones de modelo, análisis y
+recomendaciones IA), por columnas y nunca de lo que decide una persona.
 
 **Estados inválidos estructuralmente imposibles.** Es la filosofía transversal
 del proyecto, y se expresa en varios lugares:
@@ -483,11 +486,16 @@ regresión lineal, Z-score, varianza y declive acumulado.
 
 **Umbrales automáticos y cumplimiento de metas (2026-11-30).** La atención ya no usa
 un Z fijo: `atencion.contexto_cohortes` calcula en cada análisis el percentil del
-último puntaje dentro de la cohorte (nivel); prioritaria ≤ 10, monitoreo ≤ 25 (con
-< 10 personas en el nivel, contra toda la empresa; con < 10 en total, Z fijos). El
-cumplimiento de metas (resultado frente a meta, ponderado, `db.cumplimiento_objetivos`)
+último puntaje dentro de la cohorte (nivel); prioritaria < 10, monitoreo < 25, y
+solo si además el último puntaje está bajo la meta del motor (3): **piso absoluto**,
+para que no sea una curva forzada (con < 10 personas en el nivel, contra toda la
+empresa; con < 10 en total, Z fijos). El cumplimiento de metas (1 + desvío/|meta|
+por objetivo, ponderado, solo del último período evaluado, `db.cumplimiento_objetivos`)
 entra como dos features (`cumplimiento_metas`, `tendencia_cumplimiento`) y como
-alerta de monitoreo bajo `pct_minimo_meta`. El contexto y el mínimo usados se
+alerta de monitoreo bajo el `pct_minimo_meta` de esa evaluación. La validación
+cruzada del RF agrupa por persona (`StratifiedGroupKFold`) y el mínimo de 100 cuenta
+personas: las correcciones HITL de horizontes anteriores son filas
+`<cedula>@<horizonte>` y, sin agrupar, inflaban la accuracy (revisión 2026-11-30). El contexto y el mínimo usados se
 guardan en `features` (snapshot) y `atencion.util.js` los reaplica igual: el
 archivo `backend/tests/fixtures/atencion-paridad.json` lo comprueban las dos
 suites. Un modelo entrenado antes predice con `feature_names_in_` hasta reentrenar.

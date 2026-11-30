@@ -21,7 +21,7 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.model_selection import StratifiedKFold, cross_val_predict
+from sklearn.model_selection import StratifiedGroupKFold, cross_val_predict
 from sklearn.metrics import (accuracy_score, precision_recall_fscore_support,
                              confusion_matrix)
 
@@ -92,6 +92,11 @@ def combinar_correcciones(X: pd.DataFrame, y: pd.Series, hasta: pd.Series, corre
     return X, y, usadas
 
 
+def personas_de(indice) -> pd.Series:
+    """Cédula de cada fila: '<cedula>@<horizonte>' pertenece a <cedula>."""
+    return pd.Series([str(i).split("@", 1)[0] for i in indice], index=indice)
+
+
 def _dataset():
     """Features + etiquetas de entrenamiento (débiles ∪ correcciones HITL).
     El mínimo de períodos para no excluir a un colaborador se adapta a la
@@ -118,12 +123,20 @@ def entrenar_con(X, y, n_corr=0, origen="weak_labeling", metricas_extra=None):
     (app/preentreno.py, cohorte sintética), sin duplicar esta lógica.
     `metricas_extra` se añade a las métricas registradas (p. ej. la nota de
     que los datos de entrenamiento son sintéticos)."""
-    if len(X) < 100:  # regla RF-08: mínimo 100 registros etiquetados
-        raise ValueError(f"Se requieren >=100 registros etiquetados; hay {len(X)}")
+    # Revisión 2026-11-30, R-01: las correcciones de horizontes anteriores
+    # entran como filas '<cedula>@<horizonte>' casi iguales a la serie de hoy
+    # de la misma persona. Si la validación cruzada las reparte entre
+    # entrenamiento y prueba, mide memoria y no generalización (con etiquetas
+    # al azar daba 0,68 frente a 0,24). Por eso: pliegues AGRUPADOS por
+    # persona y el mínimo de RF-08 se cuenta en personas, no en filas.
+    grupos = personas_de(X.index)
+    n_personas = int(grupos.nunique())
+    if n_personas < 100:  # regla RF-08: mínimo 100 registros etiquetados (personas)
+        raise ValueError(f"Se requieren >=100 personas con registros etiquetados; hay {n_personas}")
 
     clf = RandomForestClassifier(**HIPERPARAMS)
-    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-    y_pred = cross_val_predict(clf, X[FEATURE_COLS], y, cv=cv)
+    cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42)
+    y_pred = cross_val_predict(clf, X[FEATURE_COLS], y, cv=cv, groups=grupos)
 
     acc = accuracy_score(y, y_pred)
     prec, rec, f1, _ = precision_recall_fscore_support(
@@ -142,6 +155,8 @@ def entrenar_con(X, y, n_corr=0, origen="weak_labeling", metricas_extra=None):
         "confusion_matrix": matriz, "labels": ETIQUETAS,
         "feature_importances": importancias,
         "correcciones_hitl_usadas": n_corr,
+        "personas": n_personas, "filas": int(len(X)),
+        "validacion": "StratifiedGroupKFold(5) agrupado por persona",
         **(metricas_extra or {}),
     }
     apto = acc >= UMBRAL_ACCURACY
@@ -225,8 +240,13 @@ def clasificar_todos(deadline=None):
         vigente = existente[0] if existente and existente[0] else etiqueta
         # El contexto y el mínimo usados viajan en `features` (A05, snapshot):
         # el backend recalcula igual al corregir, aunque luego cambie la config.
-        f = pd.concat([f, contexto.loc[cedula], pd.Series({'pct_minimo_meta': pct_min})])
-        atencion, razon = calcular_atencion(vigente, f, pct_min)
+        # R-16: el mínimo es el que guardó la evaluación juzgada; el vigente
+        # solo si no hay (sin objetivos, el cumplimiento es neutro igual).
+        pct = f.get('cumplimiento_pct_minimo')
+        pct = pct_min if pct is None or pd.isna(pct) else float(pct)
+        f = pd.concat([f.drop(labels=['cumplimiento_pct_minimo'], errors='ignore'),
+                       contexto.loc[cedula], pd.Series({'pct_minimo_meta': pct})])
+        atencion, razon = calcular_atencion(vigente, f, pct)
         n[atencion] += 1
 
         # generado_en se renueva siempre: es la revisión que la corrección

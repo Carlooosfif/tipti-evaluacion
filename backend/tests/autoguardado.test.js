@@ -91,3 +91,38 @@ test('F04: cerrar cancela el temporizador y no aplica respuestas tardías', asyn
   cola.programar({ observaciones: 'y' });
   expect(reloj.pendientes()).toBe(0);
 });
+
+// Revisión 2026-11-30, R-05.
+test('R-05: un fallo transitorio se reintenta solo, sin otra edición', async () => {
+  const enviados = []; let falla = true; const reloj = relojManual();
+  const cola = crearAutoguardado({ temporizador: reloj,
+    enviar: async (b) => { enviados.push(b); if (falla) throw Object.assign(new Error('red'), { status: 503 }); return {}; } });
+  cola.programar({ observaciones: 'a' });
+  reloj.disparar(); await vaciarMicrotareas();
+  expect(enviados).toHaveLength(1);
+  expect(reloj.pendientes()).toBe(1);          // reintento programado
+  falla = false;
+  reloj.disparar(); await vaciarMicrotareas();
+  expect(enviados).toHaveLength(2);
+  expect(cola.pendiente()).toBe(false);
+});
+
+test('R-05: un 4xx no se reintenta y lo no enviado queda disponible para rescatarlo', async () => {
+  const reloj = relojManual();
+  const cola = crearAutoguardado({ temporizador: reloj,
+    enviar: async () => { throw Object.assign(new Error('inválido'), { status: 400 }); } });
+  cola.programar({ observaciones: 'x' });
+  reloj.disparar(); await vaciarMicrotareas();
+  expect(reloj.pendientes()).toBe(0);
+  expect(JSON.parse(JSON.stringify(cola.lote()))).toEqual({ observaciones: 'x' });
+});
+
+test('R-05: al cerrar la cola no se programan más reintentos', async () => {
+  const reloj = relojManual();
+  const cola = crearAutoguardado({ temporizador: reloj, enviar: async () => { throw new Error('red'); } });
+  cola.programar({ observaciones: 'x' });
+  const v = cola.vaciar(); cola.cerrar();
+  await expect(v).rejects.toThrow('red');
+  expect(reloj.pendientes()).toBe(0);
+  expect(cola.lote().observaciones).toBe('x');
+});

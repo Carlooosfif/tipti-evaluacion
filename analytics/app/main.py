@@ -150,13 +150,16 @@ class ObjetivoMeta(BaseModel):
 class PedidoMetas(BaseModel):
     cedula: str
     objetivos: list[ObjetivoMeta]
+    # R-09: si viene, solo se usa el historial de las evaluaciones de ese
+    # evaluador (no ve resultados de evaluaciones ajenas). Null = administrador.
+    evaluador: str | None = None
 
 
 @app.post('/sugerencia-meta', dependencies=[Depends(autenticar)])
 def sugerencia_meta(p: PedidoMetas):
     """Mejora C: metas sugeridas por objetivo según el histórico de la persona.
     Solo lee; nunca cambia una meta."""
-    if len(p.objetivos) > 50 or not p.cedula or len(p.cedula) > 15:
+    if len(p.objetivos) > 50 or not p.cedula or len(p.cedula) > 15 or len(p.evaluador or '') > 15:
         raise HTTPException(422, 'Pedido de sugerencias inválido')
     return {"sugerencias": metas.sugerencias([o.model_dump() for o in p.objetivos],
-                                             db.historial_objetivos(p.cedula))}
+                                             db.historial_objetivos(p.cedula, p.evaluador))}

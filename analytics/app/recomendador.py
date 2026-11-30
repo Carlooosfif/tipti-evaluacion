@@ -9,7 +9,7 @@ K_DEFAULT = 3
 CONFIG = {'meta':4, 'pesos':'1/n', 'umbral':0.30, 'k':3, 'ventana_evaluaciones':3,
           'ventana_meses':24, 'declive':0.30, 'monitoreo':0.20, 'prioritaria':0.40}
 PENDIENTES = ['cola durable', 'pesos/metas editables', 'Ollama', 'huellas exhaustivas',
-              'token de confirmacion temporal', 'A06: correccion antigua en serie nueva']
+              'token de confirmacion temporal']  # A06 resuelto el 2026-11-30
 
 UMBRAL = Decimal('0.300000')
 
@@ -77,14 +77,19 @@ def ejecutar_analisis():
     if not config or config[0]['parametros'] != CONFIG:
         raise ValueError('Configuración v1 no coincide con la fórmula implementada')
     # No se altera historico_evaluaciones: punto de extensión de feat/historial.
+    # R-08 (2026-11-30): orden y fin de período según la frecuencia de CADA
+    # período (periodos_por_anio, snapshot), no trimestral fijo: un período
+    # mensual n.º 5 daba make_date(anio, 15, 1) y abortaba todo el análisis.
+    # periodos_por_anio ∈ {1,2,3,4,6,12} divide 12 (CHECK de config_periodo).
     brechas = db.ejecutar('''WITH recientes AS (
        SELECT e.id,e.cedula,e.anio,e.numero_periodo,
-         row_number() OVER (PARTITION BY e.cedula ORDER BY e.anio DESC,e.numero_periodo DESC,e.id DESC) AS rn
+         row_number() OVER (PARTITION BY e.cedula ORDER BY e.anio DESC,
+           e.numero_periodo::numeric/cp.periodos_por_anio DESC,e.id DESC) AS rn
        FROM evaluaciones e JOIN colaboradores c ON c.cedula=e.cedula
        JOIN config_periodo cp ON cp.id=e.periodo_id
        WHERE e.estado='lista' AND e.usa_competencias AND e.cerrada_en IS NOT NULL
          AND cp.estado='cerrado'
-         AND (make_date(e.anio,e.numero_periodo*3,1)+interval '1 month'-interval '1 day')
+         AND (make_date(e.anio,e.numero_periodo*(12/cp.periodos_por_anio),1)+interval '1 month'-interval '1 day')
              >= current_date-interval '24 months' AND c.activo_app
          AND (NOT e.es_muestra OR %s)), por_eval AS (
        SELECT r.cedula,r.id,dc.competencia,avg(dc.puntaje)::float AS puntaje

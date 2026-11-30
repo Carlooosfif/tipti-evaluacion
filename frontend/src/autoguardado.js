@@ -16,13 +16,21 @@
 //       servidor solo los campos calculados.
 //  F04  `cerrar()` cancela el temporizador y deja de aplicar respuestas: se
 //       llama al cambiar de evaluación o desmontar, después de un vaciado.
+//  R-05 (revisión 2026-11-30) Un fallo TRANSITORIO (sin respuesta, 408, 429
+//       o 5xx) se reintenta solo, con espera creciente, sin esperar a otra
+//       edición. Un 4xx no se reintenta: el dato no va a pasar. `lote()`
+//       devuelve lo no enviado para rescatarlo si la cola se cierra con error.
 // ============================================================================
-function crearAutoguardado({ enviar, alAplicar, alEstado, alError, espera = 1200, temporizador = globalThis }) {
+const REINTENTOS = [2000, 5000, 15000, 30000];
+const transitorio = (e) => !e || e.status === undefined || e.status === 408 || e.status === 429 || e.status >= 500;
+
+function crearAutoguardado({ enviar, alAplicar, alEstado, alError, espera = 1200, temporizador = globalThis, reintentos = REINTENTOS }) {
   let pendiente = {};
   let revision = 0;
   let timer = null;
   let enVuelo = null;
   let cerrado = false;
+  let fallos = 0;
 
   const hayPendiente = () => Object.keys(pendiente).length > 0;
   const estado = (e) => { if (!cerrado && alEstado) alEstado(e); };
@@ -39,12 +47,19 @@ function crearAutoguardado({ enviar, alAplicar, alEstado, alError, espera = 1200
     const vuelo = (async () => {
       try {
         const r = await enviar(lote);
+        fallos = 0;
         if (!cerrado && alAplicar) alAplicar(r, { vigente: revisionEnviada === revision && !hayPendiente() });
       } catch (e) {
         // Lo que falló vuelve a la cola, sin pisar lo que se editó después.
         pendiente = { ...lote, ...pendiente };
         if (!cerrado && alError) alError(e);
         estado('error');
+        if (!cerrado && transitorio(e) && reintentos.length) {
+          const pausa = reintentos[Math.min(fallos, reintentos.length - 1)];
+          fallos += 1;
+          if (timer) temporizador.clearTimeout(timer);
+          timer = temporizador.setTimeout(() => { timer = null; enviarAhora().catch(() => {}); }, pausa);
+        }
         throw e;
       }
     })();
@@ -72,6 +87,7 @@ function crearAutoguardado({ enviar, alAplicar, alEstado, alError, espera = 1200
       return enviarAhora();
     },
     pendiente: () => hayPendiente() || !!enVuelo,
+    lote: () => ({ ...pendiente }),
     cerrar() {
       if (timer) { temporizador.clearTimeout(timer); timer = null; }
       cerrado = true;

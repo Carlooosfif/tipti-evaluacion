@@ -29,6 +29,27 @@ const TEXTO_SENTIDO = { directa: 'Más es mejor', indirecta: 'Menos es mejor' };
 //  * "Marcar como revisada y lista" ejecuta la validación de completitud del
 //    backend; los faltantes se muestran tal como los reporta el servidor.
 // ============================================================================
+// R-05: rescate de lo que no se pudo guardar al salir (por evaluación, en
+// sessionStorage: sobrevive a la navegación, no a cerrar el navegador).
+const claveRescate = (id) => `autoguardado_rescate_${id}`;
+function guardarRescate(id, lote) {
+  try {
+    if (lote && Object.keys(lote).length) sessionStorage.setItem(claveRescate(id), JSON.stringify(lote));
+    else sessionStorage.removeItem(claveRescate(id));
+  } catch { /* sin almacenamiento: no hay rescate posible */ }
+}
+function leerRescate(id) {
+  try { return JSON.parse(sessionStorage.getItem(claveRescate(id)) || 'null'); } catch { return null; }
+}
+// R-18: del servidor se toman los campos calculados de cada objetivo; lo que
+// la persona escribe (resultado y comentario) se queda como está en pantalla.
+function conEditables(servidor, local) {
+  if (!servidor) return local;
+  const porOrden = new Map((local || []).map((o) => [o.orden, o]));
+  return servidor.map((o) => (porOrden.has(o.orden)
+    ? { ...o, resultado_alcanzado: porOrden.get(o.orden).resultado_alcanzado, comentario: porOrden.get(o.orden).comentario } : o));
+}
+
 export default function FormularioEvaluacion() {
   const { id } = useParams();
   const u = sesion.usuario();
@@ -49,7 +70,14 @@ export default function FormularioEvaluacion() {
   const [extendiendo, setExtendiendo] = useState(false);
   const [avisoNotificacion, setAvisoNotificacion] = useState(null);
   const [marcando, setMarcando] = useState(false);
+  // R-06: secciones con un valor que la validación local rechazó; mientras
+  // haya alguna, lo que se ve no es lo guardado y no se puede marcar lista.
+  const [invalidos, setInvalidos] = useState({});
+  // R-05: cambios que no se pudieron guardar al salir de esta evaluación.
+  const [rescate, setRescate] = useState(null);
   const cola = useRef(null);
+  const hayInvalidos = useRef(false);
+  hayInvalidos.current = Object.keys(invalidos).length > 0;
   const idVigente = useRef(id);
   idVigente.current = id;
 
@@ -66,12 +94,18 @@ export default function FormularioEvaluacion() {
   useEffect(() => {
     setEv(null);
     setEstadoGuardado('sincronizado');
+    setInvalidos({});
+    setRescate(leerRescate(id));
     const actual = crearAutoguardado({
       enviar: (body) => api(`/evaluaciones/${id}`, { method: 'PATCH', body }),
       // F03: si se editó mientras volaba, se conservan las secciones locales y
       // solo se toman del servidor los puntajes recalculados.
+      // R-18: aun «vigente», lo que se escribe (resultado, comentarios,
+      // observaciones) se queda como está en pantalla: el servidor lo devuelve
+      // recortado y pisarlo comía el espacio que se acababa de teclear.
       alAplicar: (r, { vigente }) => setEv((prev) => (!prev || String(prev.id) !== String(id) ? prev
-        : vigente ? { ...prev, ...r, objetivos: r.objetivos || prev.objetivos }
+        : vigente ? { ...prev, ...r, objetivos: conEditables(r.objetivos, prev.objetivos),
+          competencias: prev.competencias, observaciones: prev.observaciones }
           : { ...prev, ...r, objetivos: prev.objetivos, competencias: prev.competencias, observaciones: prev.observaciones })),
       alEstado: setEstadoGuardado,
       alError: (e) => setErrorValidacion(e.message),
@@ -79,12 +113,18 @@ export default function FormularioEvaluacion() {
     cola.current = actual;
     cargar();
     // F04: al salir se envía lo pendiente con SU id y la cola deja de tocar el estado.
-    return () => { actual.vaciar().catch(() => {}); actual.cerrar(); };
+    // R-05: si ese último envío falla, lo no guardado se rescata y se ofrece
+    // reintentarlo al volver a esta evaluación (antes se perdía sin aviso).
+    return () => {
+      // (Un rescate anterior solo se borra cuando la persona lo decide.)
+      actual.vaciar().catch(() => guardarRescate(id, { ...leerRescate(id), ...actual.lote() }));
+      actual.cerrar();
+    };
   }, [id]);
 
   // Cerrar la pestaña con cambios sin enviar: el navegador pide confirmación.
   useEffect(() => {
-    const avisar = (e) => { if (cola.current?.pendiente()) { e.preventDefault(); e.returnValue = ''; } };
+    const avisar = (e) => { if (cola.current?.pendiente() || hayInvalidos.current) { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', avisar);
     return () => window.removeEventListener('beforeunload', avisar);
   }, []);
@@ -107,7 +147,16 @@ export default function FormularioEvaluacion() {
       if ('observaciones' in payload) payload.observaciones = texto(payload.observaciones, 5000);
       if (payload.competencias) payload.competencias = payload.competencias.map(c => ({ ...c, puntaje: c.puntaje === null ? null : Number(c.puntaje), comentario: texto(c.comentario, 2000) }));
       setErrorValidacion(null);
-    } catch (e) { setErrorValidacion(e.message); setEstadoGuardado('error'); return; }
+    } catch (e) {
+      // R-06: se recuerda qué sección quedó sin enviar; no se borra al editar otra.
+      setInvalidos((prev) => ({ ...prev, ...Object.fromEntries(Object.keys(payload).map((k) => [k, e.message])) }));
+      return;
+    }
+    setInvalidos((prev) => {
+      const resto = { ...prev };
+      Object.keys(payload).forEach((k) => { delete resto[k]; });
+      return resto;
+    });
     cola.current?.programar(payload);
   };
 
@@ -126,6 +175,11 @@ export default function FormularioEvaluacion() {
   // corre sobre lo efectivamente guardado. Sin doble envío.
   const marcarLista = async () => {
     if (marcando) return;
+    if (hayInvalidos.current) {
+      setFaltantes(['Hay valores sin guardar porque no son válidos: corrígelos antes de marcar la evaluación como lista.',
+        ...Object.values(invalidos)]);
+      return;
+    }
     setMarcando(true);
     setFaltantes(null);
     try {
@@ -135,6 +189,14 @@ export default function FormularioEvaluacion() {
       await cargar();
     } catch (e) { setFaltantes(e.data?.detalle || [e.message]); }
     finally { setMarcando(false); }
+  };
+
+  const reintentarRescate = async () => {
+    const lote = rescate;
+    setRescate(null);
+    cola.current?.programar(lote);
+    try { await cola.current?.vaciar(); guardarRescate(id, null); await cargar(); }
+    catch (e) { setRescate(lote); setErrorValidacion(e.message); }
   };
 
   const reabrir = async (evento) => {
@@ -212,6 +274,12 @@ export default function FormularioEvaluacion() {
           </div>
         )}
         {avisoNotificacion && <div className="aviso error" role="alert">{avisoNotificacion}</div>}
+        {rescate && editable && (
+          <div className="aviso error" role="alert">
+            La última vez que saliste de esta evaluación, algunos cambios no se pudieron guardar.{' '}
+            <button type="button" className="enlace" onClick={reintentarRescate}>Reintentar guardarlos</button>{' · '}
+            <button type="button" className="enlace" onClick={() => { guardarRescate(id, null); setRescate(null); }}>Descartarlos</button>
+          </div>)}
         <h1 style={{ marginBottom: 2 }}>{ev.nombre_colaborador}</h1>
         <p style={{ color: 'var(--gris)', marginTop: 0 }}>
           {ev.cargo} · {ev.area} · {ev.formato_codigo} · Período{' '}
@@ -350,11 +418,12 @@ export default function FormularioEvaluacion() {
             {ev.usa_objetivos && <span>{etiquetaObjetivos} ({ev.peso_objetivos}%): {ev.puntaje_objetivos ?? '—'}</span>}
             {ev.usa_competencias && <span>{etiquetaCompetencias} ({ev.peso_competencias}%): {ev.puntaje_competencias ?? '—'}</span>}
           </div>
-          <p role={errorValidacion ? "alert" : "status"} style={{ fontSize: 12.5, color: 'var(--gris)', margin: '10px 0 0' }}>
+          <p role={errorValidacion || hayInvalidos.current ? "alert" : "status"} style={{ fontSize: 12.5, color: 'var(--gris)', margin: '10px 0 0' }}>
+            {hayInvalidos.current ? `Sin guardar: ${Object.values(invalidos)[0]}` : <>
             {estadoGuardado === 'sincronizado' && 'Todos los cambios guardados'}
             {estadoGuardado === 'editando' && 'Editando…'}
             {estadoGuardado === 'guardando' && 'Guardando…'}
-            {estadoGuardado === 'error' && (errorValidacion || 'Error al guardar — revisa los datos o tu conexión')}
+            {estadoGuardado === 'error' && (errorValidacion || 'Error al guardar — revisa los datos o tu conexión; se reintentará solo')}</>}
           </p>
           {editable && (
             <button className="boton" style={{ width: '100%', marginTop: 10 }}

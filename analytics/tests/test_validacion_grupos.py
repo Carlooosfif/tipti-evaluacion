@@ -1,0 +1,33 @@
+"""Revisión 2026-11-30, R-01: la validación cruzada no mezcla a la misma
+persona entre entrenamiento y prueba, y el mínimo de RF-08 cuenta personas."""
+import numpy as np
+import pandas as pd
+import pytest
+from sklearn.model_selection import StratifiedGroupKFold
+from app import modelo
+from app.features import FEATURE_COLS
+
+
+def _X(n_personas, n_extra):
+    rng = np.random.default_rng(0)
+    idx = [f'P{i}' for i in range(n_personas)] + [f'P{i}@2025-Q{1 + i % 4}' for i in range(n_extra)]
+    X = pd.DataFrame(rng.normal(size=(len(idx), len(FEATURE_COLS))), index=idx, columns=FEATURE_COLS)
+    y = pd.Series(rng.choice(['estable', 'declive', 'volatil', 'mejora_sostenida'], len(idx)), index=idx)
+    return X, y
+
+
+def test_personas_de_agrupa_los_ejemplos_de_horizontes_anteriores():
+    assert list(modelo.personas_de(['A', 'A@2025-Q1', 'B@2024-M07'])) == ['A', 'A', 'B']
+
+
+def test_minimo_de_rf08_cuenta_personas_y_no_filas():
+    X, y = _X(90, 40)          # 130 filas, solo 90 personas
+    with pytest.raises(ValueError, match='>=100 personas'):
+        modelo.entrenar_con(X, y)
+
+
+def test_ningun_pliegue_reparte_a_una_persona():
+    X, y = _X(120, 60)
+    grupos = modelo.personas_de(X.index)
+    for train, test in StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42).split(X, y, grupos):
+        assert not set(grupos.iloc[train]) & set(grupos.iloc[test])
