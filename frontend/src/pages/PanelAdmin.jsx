@@ -86,6 +86,10 @@ export default function PanelAdmin() {
   const [msj, setMsj] = useState(null);
   const [diasPlazo, setDiasPlazo] = useState(null);
   const [avisoPlazo, setAvisoPlazo] = useState(null);
+  // O6 (KAN-103): porcentajes con que se derivan mínimo y supera desde la meta.
+  const [pctMinimo, setPctMinimo] = useState(null);
+  const [pctSupera, setPctSupera] = useState(null);
+  const [avisoUmbrales, setAvisoUmbrales] = useState(null);
 
   const cargar = () => Promise.all([
     api('/periodos').then(setPeriodos),
@@ -137,6 +141,23 @@ export default function PanelAdmin() {
       await cargarConfigEmpresa();
       setAvisoPlazo({ tipo: 'ok', texto: `Guardado: ${r.dias_plazo_reapertura} días para las próximas reaperturas.` });
     } catch (e) { setAvisoPlazo({ tipo: 'error', texto: e.message }); }
+  };
+
+  // Solo afecta a las evaluaciones que se generen después: cada evaluación
+  // guarda su copia de los porcentajes (snapshot) al crearse.
+  const guardarUmbrales = async () => {
+    setAvisoUmbrales(null);
+    const minimo = Number(pctMinimo ?? empresa?.pct_minimo_meta ?? 80);
+    const supera = Number(pctSupera ?? empresa?.pct_supera_meta ?? 120);
+    if (!(minimo > 0 && minimo < 100)) { setAvisoUmbrales({ tipo: 'error', texto: 'El mínimo debe estar entre 0 y 100 % de la meta (sin incluirlos).' }); return; }
+    if (!(supera > 100 && supera <= 500)) { setAvisoUmbrales({ tipo: 'error', texto: 'El supera debe ser mayor que 100 % y como máximo 500 % de la meta.' }); return; }
+    try {
+      const r = await api('/config-empresa/frecuencia', { method: 'PUT', body: { pct_minimo_meta: minimo, pct_supera_meta: supera } });
+      setEmpresa((c) => ({ ...c, ...r }));
+      setPctMinimo(null); setPctSupera(null);
+      await cargarConfigEmpresa();
+      setAvisoUmbrales({ tipo: 'ok', texto: `Guardado: mínimo ${Number(r.pct_minimo_meta)} % y supera ${Number(r.pct_supera_meta)} % de la meta para las evaluaciones que se generen desde ahora.` });
+    } catch (e) { setAvisoUmbrales({ tipo: 'error', texto: e.message }); }
   };
 
   // Cerrar un período congela el ciclo para todos. El backend responde 409 con
@@ -249,6 +270,31 @@ export default function PanelAdmin() {
           <button className="boton" onClick={guardarDiasPlazo}>Guardar</button>
         </div>
         {avisoPlazo && <div className={`aviso ${avisoPlazo.tipo}`} role="alert">{avisoPlazo.texto}</div>}
+      </div>
+
+      <div className="tarjeta">
+        <h2>Umbrales automáticos de los objetivos</h2>
+        <p style={{ color: 'var(--gris)' }}>
+          Al definir un objetivo, el evaluador solo escribe la meta: el mínimo y el «supera» se calculan
+          con estos porcentajes. Se aplican a las evaluaciones que se generen desde ahora; las existentes
+          conservan los suyos.
+        </p>
+        <div className="fila-form" style={{ alignItems: 'end' }}>
+          <div>
+            <label className="etiqueta" htmlFor="pct-minimo">Mínimo (% de la meta, 1 a 99)</label>
+            <input id="pct-minimo" type="number" min="1" max="99" step="0.01"
+              value={pctMinimo ?? Number(empresa?.pct_minimo_meta ?? 80)}
+              onChange={(e) => { setPctMinimo(e.target.value); setAvisoUmbrales(null); }} />
+          </div>
+          <div>
+            <label className="etiqueta" htmlFor="pct-supera">Supera (% de la meta, 101 a 500)</label>
+            <input id="pct-supera" type="number" min="101" max="500" step="0.01"
+              value={pctSupera ?? Number(empresa?.pct_supera_meta ?? 120)}
+              onChange={(e) => { setPctSupera(e.target.value); setAvisoUmbrales(null); }} />
+          </div>
+          <button className="boton" onClick={guardarUmbrales}>Guardar</button>
+        </div>
+        {avisoUmbrales && <div className={`aviso ${avisoUmbrales.tipo}`} role="alert">{avisoUmbrales.texto}</div>}
       </div>
 
       {/* «Base maestra corporativa» salió de la interfaz (2026-11-09): la base

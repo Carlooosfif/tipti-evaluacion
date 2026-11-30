@@ -2638,3 +2638,9 @@ La rama del 9/11 (KAN-102 y lote 3 parcial: A01, A04, A05, A07; A02 y A03 parcia
 | La migración no resucita vigencias | El respaldo de `vigente` solo corre en el bloque que crea la columna | Correcto |
 
 **Cifras tras el merge.** Backend: 56 suites, 1 877/1 877. Analytics (pytest en VM, sin Docker): 79 pasan, 5 omitidas que requieren PostgreSQL, 1 que requiere el modelo MiniLM empaquetado en la imagen. **Pendiente en la PC con Docker:** `npm run test:rbac`, pytest en contenedor con PostgreSQL, `npm run build` y `ejecutar.ps1 update` seguido de `regenerar-modelo` (el RF heredado no tiene artefacto verificable tras A01).
+
+## 2026-11-30 — Umbrales automáticos configurables en el panel (KAN-103, O6)
+**Qué cambia.** Tarjeta «Umbrales automáticos de los objetivos» en `PanelAdmin.jsx`: el administrador edita `pct_minimo_meta` y `pct_supera_meta`. Usa `PUT /config-empresa/frecuencia` (permiso `ciclo.configurar`), que ya validaba, guardaba y dejaba el evento en la bitácora con valores anterior y nuevo.
+**Decisión.** Solo afecta a las evaluaciones generadas después: cada evaluación ya guarda su copia de los porcentajes (snapshot), así que cambiar la política no mueve umbrales ya calculados. La pantalla lo dice.
+**Alternativa descartada.** Recalcular los umbrales de las evaluaciones del período activo: rompería el snapshot y cambiaría metas que el evaluador ya confirmó.
+**Test.** `umbralesPanel.test.js` (3): campos presentes, mismo endpoint y mismos rangos que el servidor y los CHECK de la base.
