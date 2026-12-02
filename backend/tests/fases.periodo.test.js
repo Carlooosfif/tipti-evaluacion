@@ -352,6 +352,17 @@ describe('guardarObjetivos: la definición, en su pantalla', () => {
     conBase({ ev: EV_BASE({ usa_objetivos: false }) });
     expect((await falla(evaluaciones.guardarObjetivos(10, { objetivos: [O] }, EVALUADOR))).status).toBe(409);
   });
+  test('plantilla por cargo y nivel: el evaluador no cambia la definición (403, sin escribir)', async () => {
+    const ej = conBase({ ev: EV_BASE({ plantilla_objetivos_id: 3 }) });
+    expect((await falla(evaluaciones.guardarObjetivos(10, { objetivos: [O] }, EVALUADOR))).status).toBe(403);
+    expect(sql(ej)).not.toMatch(/DELETE FROM detalle_objetivos|INSERT INTO detalle_objetivos/);
+  });
+  test('plantilla por cargo y nivel: el admin puede, como excepción marcada en la bitácora', async () => {
+    const ej = conBase({ ev: EV_BASE({ plantilla_objetivos_id: 3 }) });
+    await evaluaciones.guardarObjetivos(10, { objetivos: [O] }, ADMIN);
+    const bit = ej.find((x) => /'editar_objetivos'/.test(x.sql));
+    expect(JSON.parse(bit.params[2]).excepcion_plantilla).toBe(3);
+  });
   test('H8: cambiar la definición de una sellada queda marcado como corrección', async () => {
     const ej = conBase({ ev: EV_BASE({ estado: 'reabierta', plazo_edicion_hasta: '2099-01-01',
       cerrada_en: '2026-06-30T00:00:00Z', puntaje_al_cierre: '4.00', puntaje_final: '4.00', ultima_correccion_motivo: 'Reclamo' }) });

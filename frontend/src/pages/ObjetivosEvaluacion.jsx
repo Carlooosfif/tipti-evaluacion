@@ -78,8 +78,12 @@ export default function ObjetivosEvaluacion() {
     && ['en_progreso', 'reabierta'].includes(ev.estado)
     && (u.rol === 'administrador' || u.rol === 'evaluador')
     && (ev.cerrada_en || ev.periodo_estado !== 'cerrado');
+  // Plantilla por cargo y nivel (2026-12-02): los objetivos son los comunes del
+  // cargo; el evaluador los revisa y confirma, pero solo el administrador puede
+  // cambiarlos (excepción individual, queda en la bitácora).
+  const porPlantilla = !!ev?.plantilla_objetivos_id;
   // Mientras se confirma no se edita: se confirma exactamente lo que se ve.
-  const editable = puedeEditar && !confirmando;
+  const editable = puedeEditar && !confirmando && (!porPlantilla || u.rol === 'administrador');
 
   // ---- autosave con debounce -------------------------------------------------
   // Los guardados van en fila: el siguiente sale cuando responde el anterior.
@@ -246,6 +250,15 @@ export default function ObjetivosEvaluacion() {
 
         {/* Objetivos copiados de la evaluación anterior al activar el período
             (plan 2026-10-30, sección 6): se avisa mientras se puede editar. */}
+        {porPlantilla && (
+          <div className="aviso" role="status">
+            Objetivos comunes del cargo <strong>{ev.cargo}</strong> · nivel <strong>{ev.nivel}</strong>: todas las personas
+            de ese cargo y nivel se evalúan con los mismos objetivos.
+            {u.rol === 'administrador'
+              ? ' Si cambias algo aquí, será una excepción solo para esta persona y quedará en la bitácora.'
+              : ' Revísalos y confírmalos; si algo no aplica, pide al administrador que lo ajuste.'}
+          </div>
+        )}
         {ev.objetivos_precargados && editable && ev.objetivos.length > 0 && (
           <div className="aviso" role="status">
             Precargado desde tu evaluación anterior: revisa metas y pesos.

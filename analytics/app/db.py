@@ -206,3 +206,24 @@ def correcciones_admin():
                               ORDER BY id DESC LIMIT 1) ic ON TRUE
          WHERE ct.etiqueta_corregida IS NOT NULL
          ORDER BY ct.cedula, ct.hasta_periodo, ct.corregido_en DESC""")
+
+
+def competencias_con_brecha(limite=6):
+    """Competencias con brecha (> 0) en el último análisis, de la que más
+    personas tienen a la que menos: ahí conviene buscar cursos primero."""
+    filas = ejecutar("SELECT resultado FROM ia_analisis ORDER BY id DESC LIMIT 1", fetch=True)
+    if not filas:
+        return []
+    conteo = {}
+    for plan in (filas[0]["resultado"] or {}).get("planes", []):
+        for b in plan.get("brechas", []):
+            if float(b.get("brecha") or 0) > 0:
+                conteo[b["competencia"]] = conteo.get(b["competencia"], 0) + 1
+    return [c for c, _ in sorted(conteo.items(), key=lambda x: (-x[1], x[0]))][:limite]
+
+
+def enlaces_catalogo():
+    """Enlaces de los cursos que ya están en el catálogo (para no repetirlos)."""
+    return [f["enlace"] for f in ejecutar(
+        "SELECT enlace FROM catalogo_intervenciones WHERE enlace IS NOT NULL", fetch=True)]
+

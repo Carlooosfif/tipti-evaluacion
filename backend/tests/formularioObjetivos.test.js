@@ -135,7 +135,10 @@ describe('la pantalla', () => {
       expect((await correr({ objetivos: [VALIDO] })).llamadas).toEqual(['POST /evaluaciones/10/objetivos/confirmar']);
     });
     test('mientras confirma, los campos quedan deshabilitados', () => {
-      expect(pagina).toMatch(/const editable = puedeEditar && !confirmando;/);
+      expect(pagina).toMatch(/const editable = puedeEditar && !confirmando && /);
+    });
+    test('con plantilla por cargo y nivel, solo el administrador edita la definición', () => {
+      expect(pagina).toMatch(/\(!porPlantilla \|\| u\.rol === 'administrador'\)/);
     });
   });
 

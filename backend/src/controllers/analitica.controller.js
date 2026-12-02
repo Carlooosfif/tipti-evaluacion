@@ -99,6 +99,18 @@ module.exports = {
   // Mejora C: metas sugeridas para los objetivos de una evaluación en
   // definición. Mismo filtrado que ver la evaluación (evaluador asignado o
   // quien ve todas). El microservicio solo propone; nada se guarda aquí.
+  // Búsqueda de cursos en Coursera y Udemy (2026-12-02): devuelve CANDIDATOS
+  // verificados; nada entra al catálogo sin pasar por el importador.
+  buscarCursos: async (req, res, next) => {
+    try {
+      const competencias = req.body?.competencias ?? [];
+      if (!Array.isArray(competencias) || competencias.length > 10
+        || competencias.some((c) => typeof c !== 'string' || !c.trim() || c.length > 120)) {
+        throw new AppError(400, 'Competencias: hasta 10 textos de 120 caracteres');
+      }
+      res.json(await llamar('POST', '/cursos/buscar', { competencias: competencias.map((c) => c.trim()) }));
+    } catch (e) { next(e); }
+  },
   sugerenciasMeta: async (req, res, next) => {
     try {
       const id = Number(req.params.id);

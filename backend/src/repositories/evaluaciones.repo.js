@@ -88,7 +88,7 @@ module.exports = {
   porId: async (id) => {
     const { rows } = await db.query(
       `SELECT ${CAMPOS}, e.correo_evaluador_original, e.cedula_evaluador_original, e.observaciones,
-              e.pct_minimo_meta, e.pct_supera_meta, e.objetivos_precargados,
+              e.pct_minimo_meta, e.pct_supera_meta, e.objetivos_precargados, e.plantilla_objetivos_id,
               e.ultima_correccion_en, e.ultima_correccion_por, e.ultima_correccion_motivo,
               f.etiqueta_objetivos, f.etiqueta_competencias
          ${DESDE}

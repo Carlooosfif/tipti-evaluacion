@@ -203,7 +203,7 @@ describe('activar: copia los porcentajes vigentes y precarga los objetivos anter
       if (/FROM config_empresa/.test(sql)) return { rows: [EMPRESA] };
       if (/SELECT codigo FROM formatos WHERE activo/.test(sql)) return { rows: [{ codigo: 'ED-1A2' }] };
       if (/INSERT INTO evaluaciones/.test(sql)) return { rowCount: creadas.length, rows: creadas.map((id) => ({ id })) };
-      if (/JOIN LATERAL/.test(sql)) return { rows: anteriores };
+      if (/JOIN LATERAL \(\s*SELECT e\.id/.test(sql)) return { rows: anteriores };
       return { rows: [], rowCount: 0 };
     }) }));
     return sentencias;
@@ -263,7 +263,7 @@ describe('activar: copia los porcentajes vigentes y precarga los objetivos anter
   test('la consulta: solo las evaluaciones NUEVAS con objetivos, la anterior por orden cronológico con la frecuencia de cada período', async () => {
     const s = base({ creadas: [101, 102] });
     await periodos.activar(7, 'admin@x');
-    const q = s.find((x) => /JOIN LATERAL/.test(x.sql));
+    const q = s.find((x) => /JOIN LATERAL \(\s*SELECT e\.id/.test(x.sql));
     expect(q.params).toEqual([[101, 102]]);
     expect(q.sql).toMatch(/n\.id = ANY\(\$1::bigint\[\]\) AND n\.usa_objetivos/);
     expect(q.sql).toMatch(/p\.anio \+ \(p\.numero_periodo - 1\)::numeric \/ p\.periodos_por_anio\s+< pn\.anio/);

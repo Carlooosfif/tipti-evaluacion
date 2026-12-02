@@ -14,6 +14,7 @@ import Usuarios from './pages/Usuarios.jsx';
 import PanelAdmin from './pages/PanelAdmin.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import CatalogoCursos from './pages/CatalogoCursos.jsx';
+import PlantillasObjetivos from './pages/PlantillasObjetivos.jsx';
 import Reportes from './pages/Reportes.jsx';
 import Auditoria from './pages/Auditoria.jsx';
 import ConfiguracionNegocio from './pages/ConfiguracionNegocio.jsx';
@@ -39,6 +40,7 @@ const NAV = [
   { to: '/administradores', label: 'Administradores', roles: [SUPERADMIN] },
   { to: '/inicio', label: 'Inicio', roles: [ADMIN] },
   { to: '/objetivos', label: 'Objetivos', roles: [ADMIN, EVALUADOR] },
+  { to: '/plantillas-objetivos', label: 'Objetivos por cargo', roles: [ADMIN] },
   { to: '/evaluaciones', label: 'Evaluaciones', roles: [ADMIN, EVALUADOR, LECTURA] },
   { to: '/colaboradores', label: 'Colaboradores', roles: [ADMIN] },
   { to: '/asignaciones', label: 'Asignaciones', roles: [ADMIN] },
@@ -112,6 +114,7 @@ export default function App() {
             <Route path="/usuarios" element={<Protegida roles={[ADMIN]}><Usuarios /></Protegida>} />
             <Route path="/admin" element={<Protegida roles={[ADMIN]}><PanelAdmin /></Protegida>} />
             <Route path="/analitica" element={<Protegida roles={[ADMIN, LECTURA]}><Dashboard /></Protegida>} />
+            <Route path="/plantillas-objetivos" element={<Protegida roles={[ADMIN]}><PlantillasObjetivos /></Protegida>} />
             <Route path="/catalogo-cursos" element={<Protegida roles={[ADMIN]}><CatalogoCursos /></Protegida>} />
             <Route path="/reportes" element={<Protegida roles={[ADMIN]}><Reportes /></Protegida>} />
             <Route path="/auditoria" element={<Protegida roles={[ADMIN]}><Auditoria /></Protegida>} />

@@ -84,6 +84,7 @@ const SIN_CUERPO = {
   'POST /api/sincronizacion': 'se ejecuta AL FINAL sobre la base desechable (puede dar de baja cuentas que la prueba usa)',
   'POST /api/analitica/entrenar': 'se ejecuta: volumen de modelos desechable',
   'POST /api/analitica/clasificar': 'se ejecuta: volumen de modelos desechable',
+  'POST /api/analitica/catalogo/buscar-en-linea': 'solo lee: busca candidatos, no escribe (sin análisis previo, 409)',
   'POST /api/periodos/:id/activar': 'ID inexistente: 404 antes de tocar nada',
   'POST /api/periodos/:id/iniciar-evaluacion': 'ID inexistente: 404',
   'POST /api/periodos/:id/cerrar': 'ID inexistente: 404',
@@ -96,6 +97,7 @@ const SIN_CUERPO = {
   'POST /api/evaluaciones/:id/objetivos/desbloquear': 'ID inexistente (y sin motivo): 400/404',
   'PATCH /api/usuarios/:cedula/estado': 'cédula inexistente: 404',
   'PATCH /api/administradores/:cedula/estado': 'cédula inexistente: 404',
+  'POST /api/plantillas-objetivos/:id/aplicar': 'ID inexistente: 404',
 };
 // Con cuerpo vacío no hacen nada: lo rechazan (400) o es un no-op.
 const CUERPO_VACIO_INOCUO = new Set([
@@ -124,6 +126,9 @@ const CUERPO_VACIO_INOCUO = new Set([
   // motivo es un 400 antes de abrir la transacción.
   'POST /api/colaboradores/historial/vista-previa', 'POST /api/colaboradores/historial/confirmar',
   'DELETE /api/colaboradores/historial/lotes/:id',
+  // Plantillas por cargo y nivel (2026-12-02): sin cargo ni objetivos, 400; el
+  // cambio de estado sin `activa` booleano, 400.
+  'PUT /api/plantillas-objetivos', 'POST /api/plantillas-objetivos/:id/estado',
 ]);
 const DIFERIDOS = new Set(['POST /api/sincronizacion']);
 

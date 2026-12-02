@@ -36,6 +36,7 @@ const empresa = require('../controllers/empresa.controller');
 const datosMuestra = require('../controllers/datosMuestra.controller');
 const asignaciones = require('../controllers/asignaciones.controller');
 const identidad = require('../controllers/identidad.controller');
+const plantillasObjetivos = require('../controllers/plantillasObjetivos.controller');
 
 const router = Router();
 
@@ -185,6 +186,14 @@ router.post('/evaluaciones/:id/objetivos/confirmar', ...permitir('evaluaciones.e
 router.get('/evaluaciones/:id/sugerencias-meta', ...permitir('evaluaciones.editar'), analitica.sugerenciasMeta);
 router.post('/evaluaciones/:id/objetivos/desbloquear', ...permitir('objetivos.desbloquear'), evaluaciones.desbloquearObjetivos);
 
+// Plantillas de objetivos por cargo y nivel (2026-12-02): mismos objetivos para
+// quienes comparten cargo y nivel. Solo administrador.
+router.get('/plantillas-objetivos', ...permitir('plantillas_objetivos.gestionar'), plantillasObjetivos.listar);
+router.get('/plantillas-objetivos/opciones', ...permitir('plantillas_objetivos.gestionar'), plantillasObjetivos.opciones);
+router.put('/plantillas-objetivos', ...permitir('plantillas_objetivos.gestionar'), plantillasObjetivos.guardar);
+router.post('/plantillas-objetivos/:id/estado', ...permitir('plantillas_objetivos.gestionar'), plantillasObjetivos.cambiarEstado);
+router.post('/plantillas-objetivos/:id/aplicar', ...permitir('plantillas_objetivos.gestionar'), plantillasObjetivos.aplicar);
+
 // --- Sincronización con base maestra corporativa (RF-03) ---
 router.post('/sincronizacion', ...permitir('sincronizacion.ejecutar'), sincronizacion.ejecutar);
 
@@ -217,6 +226,8 @@ router.get('/analitica/catalogo/plantilla', ...permitir('catalogo_cursos.gestion
 router.get('/analitica/catalogo/demo', ...permitir('catalogo_cursos.gestionar'), catalogoCursos.demo);
 router.post('/analitica/catalogo/vista-previa', ...permitir('catalogo_cursos.gestionar'), ...catalogoCursos.cuerpo, catalogoCursos.previa);
 router.post('/analitica/catalogo/confirmar', ...permitir('catalogo_cursos.gestionar'), ...catalogoCursos.cuerpo, catalogoCursos.confirmar);
+// Candidatos de Coursera y Udemy para las competencias con brechas (2026-12-02).
+router.post('/analitica/catalogo/buscar-en-linea', ...permitir('catalogo_cursos.gestionar'), analitica.buscarCursos);
 
 // --- Bitácora de auditoría (RF-07) ---
 // Del administrador, no del superadministrador: quien configura la instalación

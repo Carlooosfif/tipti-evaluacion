@@ -10,7 +10,7 @@ import os
 from fastapi import FastAPI, HTTPException, Header, Depends, Query
 from pydantic import BaseModel
 
-from . import db, metas, modelo, periodo, recomendador, semantica
+from . import busqueda_cursos, db, metas, modelo, periodo, recomendador, semantica
 from .serie import preparar_detalle, serie_cambio
 
 SERVICE_TOKEN = os.environ.get("SERVICE_TOKEN", "dev-service-token")
@@ -163,3 +163,21 @@ def sugerencia_meta(p: PedidoMetas):
         raise HTTPException(422, 'Pedido de sugerencias inválido')
     return {"sugerencias": metas.sugerencias([o.model_dump() for o in p.objetivos],
                                              db.historial_objetivos(p.cedula, p.evaluador))}
+
+
+class PedidoBusquedaCursos(BaseModel):
+    competencias: list[str] = []
+
+
+@app.post('/cursos/buscar', dependencies=[Depends(autenticar)])
+def buscar_cursos(p: PedidoBusquedaCursos):
+    """Candidatos de Coursera y Udemy, verificados, para las competencias con
+    más brechas del último análisis (o las indicadas). Solo lee: nada entra al
+    catálogo sin la aprobación del administrador."""
+    if len(p.competencias) > 10 or any(len(c) > 120 for c in p.competencias):
+        raise HTTPException(422, 'Hasta 10 competencias de 120 caracteres')
+    competencias = p.competencias or db.competencias_con_brecha()
+    if not competencias:
+        raise HTTPException(409, 'Ejecuta un análisis primero: no hay brechas de competencias para buscar cursos')
+    return busqueda_cursos.buscar(competencias, db.enlaces_catalogo())
+

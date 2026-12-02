@@ -507,6 +507,13 @@ module.exports = {
       if (objetivosConfirmados(ev)) {
         throw new AppError(409, 'Los objetivos ya están confirmados; solo el administrador puede desbloquearlos');
       }
+      // Plantilla por cargo y nivel (2026-12-02): con plantilla, la definición es
+      // común al cargo; el evaluador no la cambia. El administrador sí puede,
+      // como excepción individual, y queda marcada en la bitácora.
+      const excepcionPlantilla = ev.plantilla_objetivos_id !== null && ev.plantilla_objetivos_id !== undefined;
+      if (excepcionPlantilla && !puede(user, 'plantillas_objetivos.gestionar')) {
+        throw new AppError(403, 'Los objetivos de esta evaluación son los comunes de su cargo y nivel; solo el administrador puede cambiarlos');
+      }
       // Umbrales automáticos (2026-10-30): el mínimo y el supera salen de la meta
       // con los porcentajes GUARDADOS en la evaluación, no con los vigentes. Con
       // una meta que no admite cálculo (0 o negativa, colapso, fuera de rango),
@@ -561,7 +568,8 @@ module.exports = {
       await client.query(
         `INSERT INTO bitacora (evaluacion_id, usuario, accion, detalle)
          VALUES ($1,$2,'editar_objetivos',$3)`,
-        [id, user.correo, JSON.stringify({ objetivos: definicionParaBitacora(detalles.objetivos), puntajes })]);
+        [id, user.correo, JSON.stringify({ objetivos: definicionParaBitacora(detalles.objetivos), puntajes,
+          ...(excepcionPlantilla ? { excepcion_plantilla: ev.plantilla_objetivos_id } : {}) })]);
       // H8: cambiar la definición de un resultado ya cerrado también es corregirlo.
       let correccion = null;
       if (estaCerrada(ev)) correccion = await registrarCorreccion(client, ev, puntajes, user.correo);

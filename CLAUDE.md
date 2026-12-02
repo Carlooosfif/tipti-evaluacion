@@ -500,6 +500,25 @@ guardan en `features` (snapshot) y `atencion.util.js` los reaplica igual: el
 archivo `backend/tests/fixtures/atencion-paridad.json` lo comprueban las dos
 suites. Un modelo entrenado antes predice con `feature_names_in_` hasta reentrenar.
 
+**Plantillas de objetivos por cargo y nivel (2026-12-02).** Quienes comparten cargo y
+nivel (y área, si la plantilla la indica) se evalúan con los mismos objetivos.
+`plantillas_objetivos` + `plantilla_objetivos_items` (pantalla «Objetivos por cargo»,
+permiso `plantillas_objetivos.gestionar`). Al activar, `plantillasObjetivos.service::
+aplicarAEvaluaciones` copia la plantilla (la del área antes que la general) a cada
+evaluación nueva y marca `evaluaciones.plantilla_objetivos_id` (snapshot); solo las que
+no tienen plantilla siguen con la precarga desde la evaluación anterior. Con plantilla,
+`guardarObjetivos` es 403 para el evaluador; el admin puede como excepción, marcada en
+la bitácora (`excepcion_plantilla`). «Aplicar» reemplaza los objetivos de las
+evaluaciones del cargo en definición y sin confirmar.
+
+**Cursos de Coursera y Udemy (2026-12-02).** `analytics/app/busqueda_cursos.py`: Coursera
+por su API pública de catálogo (`courses.v1`) y Udemy por la búsqueda web de Azure
+OpenAI (Responses API, `web_search`), porque Udemy cerró su API de afiliados. Solo
+cuentan enlaces de curso verificados (dominio y ruta) y, en Udemy, solo las URL que
+llegan como `url_citation`, nunca el texto del modelo. Devuelve candidatos; el admin los
+elige y entran por el importador CSV de siempre (vista previa, confirmación,
+embeddings). A internet solo viaja el nombre de la competencia.
+
 La analítica es **adaptativa a la frecuencia del ciclo**: el orden temporal usa
 `anio + (numero_periodo - 1) / periodos_por_anio`, tomando `periodos_por_anio`
 snapshoteado de cada período (soporta frecuencias mixtas entre años). Los

@@ -28,6 +28,7 @@ const empresaRepo = require('../repositories/empresa.repo');
 const outboxRepo = require('../repositories/outbox.repo');
 const { SUJETO_EVALUACION, bloquearSujetos, condicionEvaluadorValido } = require('../repositories/colaboradores.repo');
 const { calcularUmbrales } = require('../utils/umbrales.util');
+const plantillasObjetivos = require('./plantillasObjetivos.service');
 const { ROLES_QUE_PUEDEN_EVALUAR } = require('./asignaciones.service');
 const { periodosPorAnio, etiquetaPeriodo, configDesdeSecciones, fechaInicioPeriodo,
         fechaFinPeriodo, ventanaActivacion, fechaLegible } = require('../utils/periodo.util');
@@ -367,7 +368,11 @@ module.exports = {
       // sentido, meta, peso, palanca, unidad y modo; NUNCA el resultado, el
       // puntaje ni el comentario. Si la anterior no tiene objetivos, o no hay
       // anterior, nace vacía, como antes.
-      const precarga = await precargarObjetivos(client, nuevas);
+      // Plantillas por cargo y nivel (2026-12-02): primero, quien tiene
+      // plantilla recibe los objetivos comunes de su cargo y nivel; solo el
+      // resto sigue con la precarga desde su evaluación anterior.
+      const plantilla = await plantillasObjetivos.aplicarAEvaluaciones(client, nuevas);
+      const precarga = await precargarObjetivos(client, nuevas.filter((id) => !plantilla.cubiertas.has(id)));
 
       const etiqueta = etiquetaPeriodo(periodo.anio, periodo.numero_periodo, periodo.frecuencia);
 
@@ -423,12 +428,14 @@ module.exports = {
                                     con_historial_importado: conHistorial.length,
                                     notificaciones_encoladas: encoladas,
                                     evaluaciones_precargadas: precarga.evaluaciones,
-                                    objetivos_precargados: precarga.objetivos })]);
+                                    objetivos_precargados: precarga.objetivos,
+                                    evaluaciones_con_plantilla: plantilla.cubiertas.size })]);
 
       return {
         periodo: etiqueta, fase: periodo.fase || 'definicion_objetivos', generadas: insertadas,
         notificaciones_encoladas: encoladas,
         objetivos_precargados: precarga.objetivos, evaluaciones_precargadas: precarga.evaluaciones,
+        evaluaciones_con_plantilla: plantilla.cubiertas.size,
         no_evaluables: {
           total: noEvaluables.length,
           sin_formato: sinFormato,
