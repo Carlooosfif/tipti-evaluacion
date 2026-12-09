@@ -2739,3 +2739,9 @@ La rama del 9/11 (KAN-102 y lote 3 parcial: A01, A04, A05, A07; A02 y A03 parcia
 **Test.** `test_coursera_por_busqueda_web_solo_paginas_de_curso_citadas`; pytest 107 aprobadas.
 
 **Ajuste posterior (2026-12-09).** En producción la búsqueda volvió vacía sin aviso. Causa probable: gpt-5-mini agotaba `max_output_tokens` (1500) razonando y la respuesta llegaba sin citas. Cambios: `reasoning.effort=low` y 6000 tokens. Una respuesta sin citas, o sin ningún curso válido, ahora es un aviso visible que no se guarda en la caché. Los subdominios de idioma de Coursera (`es.coursera.org`) se normalizan. Pytest 109 aprobadas.
+
+## 2026-12-09 — RNF-01: escaneo OWASP ZAP y cabeceras de la SPA
+**Resultado.** ZAP baseline contra https://tipti-evaluacion.com: 0 FAIL (ninguna alerta High), 10 WARN, 58 PASS. El criterio del anteproyecto (0 High) se cumple. Las advertencias eran cabeceras ausentes en lo que sirve Nginx: el HTML y los assets.
+**Cambio.** `frontend/nginx.conf` envía CSP, X-Frame-Options, X-Content-Type-Options, HSTS, Referrer-Policy, Permissions-Policy y COOP; el HTML va con `no-cache` y los assets con huella con `immutable`, más `server_tokens off`. La CSP permite solo scripts propios y el de Google Identity, `data:` para el logo en base64 y estilos inline por React y el botón de Google. La API no recibe estas cabeceras desde Nginx, porque las pone helmet y se duplicarían.
+**Aceptado con motivo.** COEP (rompería Google Identity), contenido cacheable en los assets (es intencional), timestamp y «aplicación moderna» (informativas).
+**Test.** `nginxCabeceras.test.js` (10). La sintaxis de Nginx no se pudo validar en la VM; se valida al desplegar, porque el contenedor `frontend` no arranca si el archivo está mal.

@@ -17,6 +17,13 @@ Cada RNF del anteproyecto (Tablas 9 a 14) con su métrica, cómo se mide aquí y
 2. Abrir el `zap-*.html` de evidencias. Criterio: **0 alertas High**. Las Medium/Low se listan en el documento con su decisión (corregir o aceptar con motivo).
 3. El modo baseline es pasivo: no envía ataques ni modifica datos.
 
+**Resultado del 2026-12-09** (`evidencias/zap-20261209-1849.html`, contra https://tipti-evaluacion.com): **0 FAIL (ninguna alerta High), 10 WARN, 58 PASS**. Todas las advertencias eran cabeceras faltantes en la SPA servida por Nginx (la API ya las tenía con helmet). Se corrigieron en `frontend/nginx.conf`: CSP sin scripts inline y con `frame-ancestors 'none'`, X-Frame-Options, X-Content-Type-Options, HSTS, Referrer-Policy, Permissions-Policy, COOP y caché (`no-cache` el HTML, `immutable` los assets). Prueba: `backend/tests/nginxCabeceras.test.js`. Quedan aceptadas con motivo:
+- **Cross-Origin-Embedder-Policy:** `require-corp` rompería el script de Google Identity del modo de acceso con Google.
+- **Storable and Cacheable Content** en los assets: es intencional, porque tienen huella en el nombre y son públicos.
+- **Timestamp Disclosure** y **Modern Web Application:** son informativas, sin riesgo.
+
+Volver a correr el escaneo después de desplegar para la evidencia final.
+
 ## RNF-03 — Carga con 25 usuarios
 1. Entrar como **administrador**, F12 → Consola → `localStorage.getItem('token')` y copiar el valor (dura 8 h; no compartirlo).
 2. `.\validacion\carga\ejecutar-carga.ps1 -Token "<token>" -Anio 2026 -Trimestre 1`
