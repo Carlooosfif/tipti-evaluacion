@@ -140,8 +140,13 @@ describe('administrador: opera el proceso, no configura la instalación', () => 
     expect(rolesDe(r)).not.toContain('administrador');
   });
 
+  // Única excepción deliberada (2026-12-09): los objetivos de un equipo los
+  // define su evaluador (el jefe), no RRHH. El administrador conserva la
+  // excepción individual por evaluación (objetivos.desbloquear / guardarObjetivos).
+  const PROPIOS_DEL_EVALUADOR = ['plantillas_objetivos.gestionar'];
   test('conserva todo lo operativo que tenía: cada ruta no exclusiva del superadmin', () => {
-    const operativos = rutas.filter((r) => r.permiso && !PERMISOS_SUPERADMIN.includes(r.permiso));
+    const operativos = rutas.filter((r) => r.permiso && !PERMISOS_SUPERADMIN.includes(r.permiso)
+      && !PROPIOS_DEL_EVALUADOR.includes(r.permiso));
     const cerrados = operativos.filter((r) => !rolesDe(r).includes('administrador')).map(etiqueta);
     expect(cerrados).toEqual([]);
   });
@@ -160,6 +165,10 @@ describe('ningún rol hereda de otro', () => {
       .filter(([, d]) => d.roles.includes('superadministrador') && d.roles.includes('administrador'))
       .map(([n]) => n);
     expect(compartidos).toEqual(['sesion.ver']);
+  });
+
+  test('las plantillas de objetivos son solo del evaluador', () => {
+    expect(rolesCon('plantillas_objetivos.gestionar')).toEqual(['evaluador']);
   });
 
   test('evaluador y lectura no ganaron nada con el cambio', () => {

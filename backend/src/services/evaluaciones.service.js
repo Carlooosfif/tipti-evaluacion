@@ -508,11 +508,12 @@ module.exports = {
         throw new AppError(409, 'Los objetivos ya están confirmados; solo el administrador puede desbloquearlos');
       }
       // Plantilla por cargo y nivel (2026-12-02): con plantilla, la definición es
-      // común al cargo; el evaluador no la cambia. El administrador sí puede,
-      // como excepción individual, y queda marcada en la bitácora.
+      // común al cargo dentro del equipo; el evaluador cambia la PLANTILLA, no
+      // a una persona. El administrador sí puede, como excepción individual, y
+      // queda marcada en la bitácora.
       const excepcionPlantilla = ev.plantilla_objetivos_id !== null && ev.plantilla_objetivos_id !== undefined;
-      if (excepcionPlantilla && !puede(user, 'plantillas_objetivos.gestionar')) {
-        throw new AppError(403, 'Los objetivos de esta evaluación son los comunes de su cargo y nivel; solo el administrador puede cambiarlos');
+      if (excepcionPlantilla && !puede(user, 'objetivos.desbloquear')) {
+        throw new AppError(403, 'Los objetivos de esta evaluación son los comunes de su cargo y nivel en tu equipo: cámbialos en «Objetivos de mi equipo»');
       }
       // Umbrales automáticos (2026-10-30): el mínimo y el supera salen de la meta
       // con los porcentajes GUARDADOS en la evaluación, no con los vigentes. Con

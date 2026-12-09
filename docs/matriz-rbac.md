@@ -43,7 +43,7 @@ Separación de funciones y mínimo privilegio: ningún rol hereda de otro.
 | `evaluaciones.verTodas` | Ver todas las evaluaciones, no solo las asignadas a uno mismo *(capacidad de servicio)* | — | ✅ | — | ✅ |
 | `evaluaciones.editarCualquiera` | Editar una evaluación sin ser su evaluador asignado *(capacidad de servicio)* | — | ✅ | — | — |
 | `evaluaciones.reabrir` | Reabrir una evaluación marcada como lista y extender su plazo de edición | — | ✅ | — | — |
-| `plantillas_objetivos.gestionar` | Definir los objetivos comunes por cargo y nivel, y aplicarlos a evaluaciones en definición | — | ✅ | — | — |
+| `plantillas_objetivos.gestionar` | Definir los objetivos comunes por cargo y nivel de su equipo, y aplicarlos a sus evaluaciones en definición | — | — | ✅ | — |
 | `objetivos.desbloquear` | Desbloquear los objetivos confirmados de una evaluación, con motivo | — | ✅ | — | — |
 | `sincronizacion.ejecutar` | Sincronizar con la base maestra corporativa | — | ✅ | — | — |
 | `datosMuestra.generar` | Cargar los datos de muestra (solo fuera de producción) | — | ✅ | — | — |
@@ -131,11 +131,11 @@ alguien puede editar una evaluación que no tiene asignada).
 | POST | `/api/evaluaciones/:id/objetivos/confirmar` | `evaluaciones.editar` | — | ✅ | ✅ | — |
 | GET | `/api/evaluaciones/:id/sugerencias-meta` | `evaluaciones.editar` | — | ✅ | ✅ | — |
 | POST | `/api/evaluaciones/:id/objetivos/desbloquear` | `objetivos.desbloquear` | — | ✅ | — | — |
-| GET | `/api/plantillas-objetivos` | `plantillas_objetivos.gestionar` | — | ✅ | — | — |
-| GET | `/api/plantillas-objetivos/opciones` | `plantillas_objetivos.gestionar` | — | ✅ | — | — |
-| PUT | `/api/plantillas-objetivos` | `plantillas_objetivos.gestionar` | — | ✅ | — | — |
-| POST | `/api/plantillas-objetivos/:id/estado` | `plantillas_objetivos.gestionar` | — | ✅ | — | — |
-| POST | `/api/plantillas-objetivos/:id/aplicar` | `plantillas_objetivos.gestionar` | — | ✅ | — | — |
+| GET | `/api/plantillas-objetivos` | `plantillas_objetivos.gestionar` | — | — | ✅ | — |
+| GET | `/api/plantillas-objetivos/opciones` | `plantillas_objetivos.gestionar` | — | — | ✅ | — |
+| PUT | `/api/plantillas-objetivos` | `plantillas_objetivos.gestionar` | — | — | ✅ | — |
+| POST | `/api/plantillas-objetivos/:id/estado` | `plantillas_objetivos.gestionar` | — | — | ✅ | — |
+| POST | `/api/plantillas-objetivos/:id/aplicar` | `plantillas_objetivos.gestionar` | — | — | ✅ | — |
 | POST | `/api/sincronizacion` | `sincronizacion.ejecutar` | — | ✅ | — | — |
 | POST | `/api/datos-muestra/generar` | `datosMuestra.generar` | — | ✅ | — | — |
 | GET | `/api/evaluaciones/:id/pdf` | `reportes.exportar` | — | ✅ | — | — |
@@ -143,9 +143,9 @@ alguien puede editar una evaluación que no tiene asignada).
 | GET | `/api/reportes/analitica` | `reportes.exportar` | — | ✅ | — | — |
 | GET | `/api/analitica/tendencias` | `analitica.ver` | — | ✅ | — | ✅ |
 | GET | `/api/analitica/tendencias/:cedula` | `analitica.ver` | — | ✅ | — | ✅ |
+| GET | `/api/analitica/tendencias/:cedula/cursos` | `analitica.ver` | — | ✅ | — | ✅ |
 | GET | `/api/analitica/pdi/:cedula` | `analitica.ver` | — | ✅ | — | ✅ |
 | GET | `/api/analitica/modelo` | `analitica.ver` | — | ✅ | — | ✅ |
-| POST | `/api/analitica/entrenar` | `analitica.gestionar` | — | ✅ | — | — |
 | POST | `/api/analitica/clasificar` | `analitica.gestionar` | — | ✅ | — | — |
 | POST | `/api/analitica/correccion` | `analitica.corregir` | — | ✅ | — | — |
 | POST | `/api/analitica/recomendaciones/:id/decision` | `pdi.decidir` | — | ✅ | — | — |
@@ -154,7 +154,6 @@ alguien puede editar una evaluación que no tiene asignada).
 | GET | `/api/analitica/catalogo/demo` | `catalogo_cursos.gestionar` | — | ✅ | — | — |
 | POST | `/api/analitica/catalogo/vista-previa` | `catalogo_cursos.gestionar` | — | ✅ | — | — |
 | POST | `/api/analitica/catalogo/confirmar` | `catalogo_cursos.gestionar` | — | ✅ | — | — |
-| POST | `/api/analitica/catalogo/buscar-en-linea` | `catalogo_cursos.gestionar` | — | ✅ | — | — |
 | GET | `/api/bitacora` | `bitacora.ver` | — | ✅ | — | — |
 
 ✅ permitido · — denegado (403) · 🌐 público, sin sesión. Sin sesión, toda

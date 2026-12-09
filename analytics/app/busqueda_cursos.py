@@ -11,9 +11,9 @@ antes de mostrarse.
 Verificación: dominio permitido, ruta de curso con forma válida y sin
 parámetros de rastreo; se descartan duplicados y los que ya están en el
 catálogo. A internet solo viaja el nombre de la competencia, nunca datos de
-personas. El resultado son CANDIDATOS: el administrador elige cuáles entran al
-catálogo, por el importador de siempre (vista previa, confirmación y
-embeddings), y recién entonces el recomendador los puede sugerir."""
+personas. 2026-12-09: se usa al abrir la analítica de una persona (cursos_para_persona):
+para sus competencias con mayor brecha se muestran los cursos encontrados,
+como sugerencia; no hay catálogo intermedio ni aprobación."""
 import json
 import os
 import re
@@ -23,6 +23,11 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 COURSERA_API = 'https://api.coursera.org/api/courses.v1'
+# Caché por (fuente, competencia): muchas personas comparten brechas, así que
+# abrir la analítica de otra persona con la misma competencia no repite la
+# búsqueda. Solo se guardan las búsquedas exitosas.
+CACHE_SEGUNDOS = 12 * 3600
+_cache = {}
 MAX_COMPETENCIAS = 6
 POR_FUENTE = 3
 PATRONES = {
@@ -97,7 +102,7 @@ def citas(respuesta):
                     yield a['url'], str(a.get('title') or '').strip()
 
 
-def udemy(competencia, limite=POR_FUENTE, timeout=40, enviar=_post_json):
+def udemy(competencia, limite=POR_FUENTE, timeout=35, enviar=_post_json):
     clave = os.getenv('AZURE_OPENAI_API_KEY')
     endpoint = os.getenv('AZURE_OPENAI_ENDPOINT', '').rstrip('/')
     if not clave or not endpoint or os.getenv('LLM_PROVIDER', 'azure_openai') != 'azure_openai':
@@ -126,8 +131,18 @@ def udemy(competencia, limite=POR_FUENTE, timeout=40, enviar=_post_json):
     return salida
 
 
-def buscar(competencias, existentes=(), fuentes=('Coursera', 'Udemy'), presupuesto=75,
-           f_coursera=coursera, f_udemy=udemy):
+def _con_cache(fuente, funcion, competencia, ahora=time.monotonic):
+    clave = (fuente, competencia.lower())
+    guardado = _cache.get(clave)
+    if guardado and ahora() - guardado[0] < CACHE_SEGUNDOS:
+        return guardado[1]
+    resultado = funcion(competencia)
+    _cache[clave] = (ahora(), resultado)
+    return resultado
+
+
+def buscar(competencias, existentes=(), fuentes=('Coursera', 'Udemy'), presupuesto=45,
+           f_coursera=coursera, f_udemy=udemy, cache=True):
     """Candidatos verificados para cada competencia. `existentes`: enlaces ya
     en el catálogo (se omiten). Nunca lanza: los fallos van en `avisos`."""
     competencias = [c for c in dict.fromkeys(str(c).strip() for c in competencias) if c][:MAX_COMPETENCIAS]
@@ -138,7 +153,8 @@ def buscar(competencias, existentes=(), fuentes=('Coursera', 'Udemy'), presupues
     inicio = time.monotonic()
     ex = ThreadPoolExecutor(max_workers=6)
     try:
-        futuros = [(c, f, ex.submit(funcion[f], c)) for c, f in tareas]
+        futuros = [(c, f, ex.submit(_con_cache, f, funcion[f], c) if cache else ex.submit(funcion[f], c))
+                   for c, f in tareas]
         for c, f, fut in futuros:
             restante = presupuesto - (time.monotonic() - inicio)
             try:
@@ -155,3 +171,30 @@ def buscar(competencias, existentes=(), fuentes=('Coursera', 'Udemy'), presupues
         vistos.add(cand['enlace'])
         salida.append(cand)
     return {'competencias': competencias, 'candidatos': salida, 'avisos': avisos}
+
+
+def cursos_para_persona(brechas, max_competencias=3, buscar_fn=buscar):
+    """Sugerencias para UNA persona: sus competencias con brecha (puntaje
+    promedio de sus últimas evaluaciones bajo la meta 4), de la mayor a la
+    menor, y para cada una los cursos verificados de Coursera y Udemy con la
+    razón en palabras. `brechas`: [{competencia, puntaje, brecha, n_evaluaciones}]."""
+    con_brecha = sorted([b for b in brechas if float(b.get('brecha') or 0) > 0],
+                        key=lambda b: (-float(b['brecha']), b['competencia']))[:max_competencias]
+    if not con_brecha:
+        return {'brechas': [], 'cursos': [], 'avisos': [],
+                'mensaje': 'Sin brechas: en sus últimas evaluaciones alcanza la meta (4) en todas las competencias.'}
+    r = buscar_fn([b['competencia'] for b in con_brecha])
+    por = {b['competencia']: b for b in con_brecha}
+    cursos = []
+    for c in r['candidatos']:
+        b = por.get(c['competencia'])
+        if not b:
+            continue
+        cursos.append({**c, 'razon': (f"Brecha de {float(b['brecha']):.2f} en «{b['competencia']}»: promedio "
+                                      f"{float(b['puntaje']):.2f} frente a la meta 4 en sus últimas "
+                                      f"{int(b.get('n_evaluaciones') or 0)} evaluaciones.")})
+    orden = {b['competencia']: i for i, b in enumerate(con_brecha)}
+    cursos.sort(key=lambda c: (orden[c['competencia']], 0 if c['proveedor'] == 'Coursera' else 1))
+    return {'brechas': con_brecha, 'cursos': cursos, 'avisos': r['avisos'],
+            'mensaje': None if cursos else 'No se encontraron cursos verificados para sus brechas en este momento.'}
+

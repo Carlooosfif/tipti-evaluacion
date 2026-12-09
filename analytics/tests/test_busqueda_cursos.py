@@ -62,9 +62,51 @@ def test_buscar_omite_existentes_y_duplicados_y_reporta_fuentes_caidas():
     def ude(c):
         raise RuntimeError('búsqueda web sin configurar')
     r = bc.buscar(['Liderazgo', 'Liderazgo', 'Comunicación', ''], existentes=['https://coursera.org/learn/a?x=1'],
-                  f_coursera=cou, f_udemy=ude)
+                  f_coursera=cou, f_udemy=ude, cache=False)
     assert r['competencias'] == ['Liderazgo', 'Comunicación']
     assert r['candidatos'] == []                       # ya estaba en el catálogo
     assert len(r['avisos']) == 2 and 'Udemy' in r['avisos'][0]
-    r2 = bc.buscar(['Liderazgo', 'Comunicación'], f_coursera=cou, f_udemy=ude)
+    r2 = bc.buscar(['Liderazgo', 'Comunicación'], f_coursera=cou, f_udemy=ude, cache=False)
     assert len(r2['candidatos']) == 1                  # mismo enlace para dos competencias: una vez
+
+
+
+def test_cache_por_fuente_y_competencia_no_guarda_fallos():
+    bc._cache.clear()
+    llamadas = []
+
+    def cou(c):
+        llamadas.append(c)
+        return []
+    bc.buscar(['Liderazgo'], fuentes=('Coursera',), f_coursera=cou)
+    bc.buscar(['liderazgo'], fuentes=('Coursera',), f_coursera=cou)
+    assert llamadas == ['Liderazgo']                   # la segunda vino de la caché
+
+    def falla(c):
+        llamadas.append('falla')
+        raise RuntimeError('caída')
+    bc.buscar(['Ventas'], fuentes=('Coursera',), f_coursera=falla)
+    bc.buscar(['Ventas'], fuentes=('Coursera',), f_coursera=falla)
+    assert llamadas.count('falla') == 2                # un fallo no se guarda
+    bc._cache.clear()
+
+
+def test_cursos_para_persona_ordena_por_brecha_y_explica():
+    brechas = [{'competencia': 'Comunicación', 'puntaje': 3.5, 'brecha': 0.5, 'n_evaluaciones': 3},
+               {'competencia': 'Liderazgo', 'puntaje': 2.8, 'brecha': 1.2, 'n_evaluaciones': 2},
+               {'competencia': 'Ética', 'puntaje': 4.6, 'brecha': 0, 'n_evaluaciones': 3}]
+    pedidas = []
+
+    def falso(competencias):
+        pedidas.append(competencias)
+        return {'candidatos': [
+            {'competencia': 'Comunicación', 'titulo': 'C', 'proveedor': 'Coursera', 'enlace': 'https://www.coursera.org/learn/c'},
+            {'competencia': 'Liderazgo', 'titulo': 'U', 'proveedor': 'Udemy', 'enlace': 'https://www.udemy.com/course/u/'},
+            {'competencia': 'Liderazgo', 'titulo': 'L', 'proveedor': 'Coursera', 'enlace': 'https://www.coursera.org/learn/l'}],
+            'avisos': []}
+    r = bc.cursos_para_persona(brechas, buscar_fn=falso)
+    assert pedidas == [['Liderazgo', 'Comunicación']]   # sin la que no tiene brecha, mayor brecha primero
+    assert [c['titulo'] for c in r['cursos']] == ['L', 'U', 'C']
+    assert 'Brecha de 1.20 en «Liderazgo»: promedio 2.80 frente a la meta 4 en sus últimas 2 evaluaciones.' == r['cursos'][0]['razon']
+    sin = bc.cursos_para_persona([{'competencia': 'Ética', 'puntaje': 4.5, 'brecha': 0}], buscar_fn=falso)
+    assert sin['cursos'] == [] and 'Sin brechas' in sin['mensaje']

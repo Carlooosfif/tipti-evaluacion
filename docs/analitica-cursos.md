@@ -52,13 +52,17 @@ Pruebas adicionales: construir `tipti-ia-reco-analytics:test` con `analytics/Doc
 
 Para integración, comprobar libres 55443/55444 y ausencia de proyecto previo, levantar `docker-compose.ia-test.yml`, cargar `fixtures` **una sola vez** en esa base vacía y ejecutar `node backend/tests/e2e/ia.pg.mjs` y `ia.migracion.pg.mjs`. Pytest `test_modelo_pg.py` requiere DSN `IA_TEST_DATABASE` y `ANALYTICS_DATABASE_URL` de esa pila; aborta si la base no es `tipti_ia_reco_test`. El script de migración crea y elimina solo `tipti_ia_reco_migracion_test` dentro del mismo PostgreSQL desechable y se niega a sobrescribirla. Limpiar exclusivamente el compose IA tras recoger evidencia; no tocar pilas ajenas.
 
-## Búsqueda de cursos en internet (2026-12-02)
+## Cursos sugeridos por persona (2026-12-09; reemplaza la pantalla de catálogo)
 
-Pantalla Cursos → «Buscar cursos en internet» (`POST /api/analitica/catalogo/buscar-en-linea`, permiso `catalogo_cursos.gestionar`; microservicio `POST /cursos/buscar`). Toma las competencias con brecha del último análisis (hasta 6, de la más frecuente a la menos) y busca hasta 3 cursos por fuente:
+Ya no hay pestaña «Cursos» ni catálogo intermedio. Al abrir una persona en Analítica, la pantalla pide `GET /api/analitica/tendencias/:cedula/cursos` (permiso `analitica.ver`), que llama a `GET /cursos/persona/{cedula}` del microservicio:
 
-- **Coursera:** API pública de catálogo `https://api.coursera.org/api/courses.v1?q=search`, sin autenticación. El enlace se construye con el `slug` devuelto; español primero.
-- **Udemy:** la API de afiliados se cerró el 1 de enero de 2025, así que se usa la búsqueda web de Azure OpenAI (`/openai/v1/responses` con la herramienta `web_search`, deployment `AZURE_OPENAI_DEPLOYMENT`). Solo se aceptan las URL que llegan como `url_citation`; el texto libre del modelo se ignora. Requiere `AZURE_OPENAI_API_KEY` y que la búsqueda web esté habilitada en el recurso (tiene costo de Grounding with Bing).
+1. **Brechas** (`recomendador.brechas_persona`): promedio por competencia de sus últimas 3 evaluaciones cerradas de los últimos 24 meses, solo competencias de su formato actual, frente a la meta 4. Se toman las 3 con mayor brecha.
+2. **Búsqueda** (`busqueda_cursos.buscar`), hasta 3 cursos por fuente y competencia:
+   - **Coursera:** API pública de catálogo `https://api.coursera.org/api/courses.v1?q=search`, sin autenticación; enlace construido con el `slug`; español primero.
+   - **Udemy:** su API de afiliados se cerró el 1 de enero de 2025; se usa la búsqueda web de Azure OpenAI (`/openai/v1/responses`, herramienta `web_search`). Solo cuentan las URL que llegan como `url_citation`; el texto del modelo se ignora. Requiere `AZURE_OPENAI_API_KEY` y la búsqueda web habilitada en el recurso (tiene costo).
+3. **Verificación:** dominio y ruta de curso (`coursera.org/learn|specializations|professional-certificates/<slug>`, `udemy.com/course/<slug>/`), sin parámetros de rastreo ni duplicados. Una fuente caída no detiene a la otra: va en `avisos`.
+4. **Caché** de 12 horas por fuente y competencia (en memoria del microservicio): quien comparte brecha con otra persona ya consultada recibe la respuesta al instante. Presupuesto de 45 s (por debajo del límite de Nginx).
 
-Verificación: dominio permitido y ruta de curso (`coursera.org/learn|specializations|professional-certificates/<slug>`, `udemy.com/course/<slug>/`), sin parámetros de rastreo, sin duplicados ni cursos que ya estén en el catálogo. Una fuente caída no detiene a la otra (avisos). Presupuesto de 75 s. Privacidad: solo viaja el nombre de la competencia.
+Cada curso se muestra con su razón («Brecha de X en «competencia»: promedio Y frente a la meta 4…»). Solo se sugiere: no hay aprobación ni plan de desarrollo registrado. Privacidad: a internet solo viaja el nombre de la competencia. Pruebas: `analytics/tests/test_busqueda_cursos.py`, `backend/tests/buscarCursos.test.js`. Las llamadas reales a Coursera y Azure no se probaron desde el entorno de desarrollo (sin salida a esos dominios).
 
-Los resultados son candidatos: el administrador marca cuáles agregar y elige su idioma; la pantalla arma un CSV con las columnas del importador y lo pasa por la vista previa y la confirmación de siempre (embeddings, versión de catálogo, bitácora). Después se ejecuta un análisis. Pruebas: `analytics/tests/test_busqueda_cursos.py`, `backend/tests/buscarCursos.test.js`. La consulta real a Coursera y Azure no se probó desde el entorno de desarrollo (sin salida a esos dominios); se valida en la instalación.
+El flujo anterior por catálogo (importador CSV, recomendaciones con fórmula v1, aprobación y plan) sigue en el backend para conservar el historial auditado, pero ya no tiene pantalla.

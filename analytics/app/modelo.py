@@ -28,7 +28,7 @@ from sklearn.metrics import (accuracy_score, precision_recall_fscore_support,
 from . import db, periodo
 from .atencion import calcular as calcular_atencion, contexto_cohortes
 from .features import (features_por_colaborador, etiquetas_debiles,
-                       FEATURE_COLS, FEATURE_COLS_BASE, NEUTRO_CUMPLIMIENTO, MIN_PERIODOS)
+                       FEATURE_COLS, MIN_PERIODOS)
 
 RUTA_MODELO = os.environ.get("MODELO_PATH",
     os.path.join(os.path.dirname(__file__), "..", "modelos", "rf_tendencia.joblib"))
@@ -60,75 +60,65 @@ def horizonte_actual(hist: pd.DataFrame) -> pd.Series:
         lambda r: periodo.etiqueta_periodo(r.anio, r.numero_periodo, r.frecuencia), axis=1)
 
 
-def combinar_correcciones(X: pd.DataFrame, y: pd.Series, hasta: pd.Series, correcciones: pd.DataFrame):
-    """A06: cada corrección humana etiqueta el ejemplo que la persona VIO.
-    - Si se hizo sobre el horizonte actual de esa cédula, sustituye la etiqueta
-      débil de la serie de hoy (es la misma serie).
-    - Si se hizo sobre un horizonte anterior, NO se traslada a la serie de hoy:
-      entra como ejemplo propio con el vector de features guardado al
-      clasificar (columna `features`), índice '<cedula>@<horizonte>'.
-    - Sin vector completo no hay ejemplo reconstruible: se omite.
-    Devuelve (X, y, n_correcciones_usadas)."""
-    if correcciones is None or not len(correcciones):
-        return X, y, 0
-    X, y = X.copy(), y.copy()
-    extra_X, extra_y, usadas = [], [], 0
-    for c in correcciones.itertuples(index=False):
-        if c.cedula in X.index and hasta.get(c.cedula) == c.hasta_periodo:
-            y.loc[c.cedula] = c.etiqueta
-            usadas += 1
-            continue
-        vector = c.features if isinstance(c.features, dict) else json.loads(c.features or "{}")
-        if not all(k in vector and vector[k] is not None for k in FEATURE_COLS_BASE):
-            continue
-        # Un vector guardado antes de la mejora B no trae cumplimiento: neutro.
-        vector = {**NEUTRO_CUMPLIMIENTO, **{k: v for k, v in vector.items() if v is not None}}
-        extra_X.append(pd.Series({k: float(vector[k]) for k in FEATURE_COLS}, name=f"{c.cedula}@{c.hasta_periodo}"))
-        extra_y.append(pd.Series([c.etiqueta], index=[f"{c.cedula}@{c.hasta_periodo}"]))
-        usadas += 1
-    if extra_X:
-        X = pd.concat([X, pd.DataFrame(extra_X)[FEATURE_COLS]])
-        y = pd.concat([y] + extra_y)
-    return X, y, usadas
-
-
 def personas_de(indice) -> pd.Series:
     """Cédula de cada fila: '<cedula>@<horizonte>' pertenece a <cedula>."""
     return pd.Series([str(i).split("@", 1)[0] for i in indice], index=indice)
 
 
 def _dataset():
-    """Features + etiquetas de entrenamiento (débiles ∪ correcciones HITL).
-    El mínimo de períodos para no excluir a un colaborador se adapta a la
-    frecuencia VIGENTE de la empresa (periodo.min_periodos) — para Tipti
-    (trimestral) es el mismo 2 de siempre, sin cambio de comportamiento.
-    Las correcciones se aplican por horizonte (A06): ver combinar_correcciones."""
+    """Features + etiquetas de entrenamiento: SOLO datos objetivos (puntajes y
+    cumplimiento) con etiquetas débiles por reglas. Decisión 2026-12-09: las
+    correcciones de RRHH NO entrenan el modelo, para que el criterio personal de
+    quien corrige no se convierta en sesgo del clasificador; siguen siendo una
+    revisión humana auditada de la etiqueta que se muestra.
+    El mínimo de períodos se adapta a la frecuencia VIGENTE (periodo.min_periodos)."""
     hist = db.historico_evaluaciones()
     X = features_por_colaborador(hist, periodo.min_periodos(db.frecuencia_vigente()),
                                  db.cumplimiento_objetivos())
-    y = etiquetas_debiles(X)
-    hasta = horizonte_actual(hist) if not X.empty else pd.Series(dtype=object)
-    return combinar_correcciones(X, y, hasta, db.correcciones_admin())
+    return X, etiquetas_debiles(X)
+
+
+def huella_datos(X, y) -> str:
+    """Huella del dataset de entrenamiento: si no cambió, no se reentrena."""
+    base = X[FEATURE_COLS].round(6).sort_index()
+    contenido = base.to_csv() + "|" + y.reindex(base.index).astype(str).to_csv()
+    return hashlib.sha256(contenido.encode()).hexdigest()
 
 
 def entrenar():
-    X, y, n_corr = _dataset()
-    return entrenar_con(X, y, n_corr=n_corr,
-                        origen="hitl_reentrenamiento" if n_corr else "weak_labeling")
+    X, y = _dataset()
+    return entrenar_con(X, y, metricas_extra={"huella_datos": huella_datos(X, y), "disparo": "automatico"})
 
 
-def entrenar_con(X, y, n_corr=0, origen="weak_labeling", metricas_extra=None):
+def reentrenar_si_cambio():
+    """Reentrenamiento AUTOMÁTICO antes de cada análisis (sin botón manual).
+    Solo si los datos objetivos cambiaron desde el modelo activo y hay al menos
+    100 personas (RF-08); si no, se conserva el activo. Un candidato que no
+    alcanza la calidad mínima queda registrado pero no se activa. Devuelve un
+    resumen corto para la respuesta del análisis."""
+    X, y = _dataset()
+    if X.empty or personas_de(X.index).nunique() < 100:
+        return {"reentrenado": False, "motivo": "menos de 100 personas con historial suficiente"}
+    huella = huella_datos(X, y)
+    activo = db.ejecutar("SELECT metricas FROM modelo_versiones WHERE activo", fetch=True)
+    if activo and (activo[0]["metricas"] or {}).get("huella_datos") == huella:
+        return {"reentrenado": False, "motivo": "sin datos nuevos"}
+    r = entrenar_con(X, y, metricas_extra={"huella_datos": huella, "disparo": "automatico"})
+    return {"reentrenado": True, "modelo_version_id": r["modelo_version_id"],
+            "activado": r["apto_para_produccion"], "accuracy": r["metricas"]["accuracy"]}
+
+
+def entrenar_con(X, y, origen="weak_labeling", metricas_extra=None):
     """Mismo entrenamiento, validación y registro que entrenar(), sobre un
     dataset dado. Existe para el modelo PREENTRENADO de la base de demo
     (app/preentreno.py, cohorte sintética), sin duplicar esta lógica.
     `metricas_extra` se añade a las métricas registradas (p. ej. la nota de
     que los datos de entrenamiento son sintéticos)."""
-    # Revisión 2026-11-30, R-01: las correcciones de horizontes anteriores
-    # entran como filas '<cedula>@<horizonte>' casi iguales a la serie de hoy
-    # de la misma persona. Si la validación cruzada las reparte entre
-    # entrenamiento y prueba, mide memoria y no generalización (con etiquetas
-    # al azar daba 0,68 frente a 0,24). Por eso: pliegues AGRUPADOS por
-    # persona y el mínimo de RF-08 se cuenta en personas, no en filas.
+    # Revisión 2026-11-30, R-01: la validación cruzada agrupa por PERSONA y el
+    # mínimo de RF-08 cuenta personas, no filas. Desde 2026-12-09 cada persona
+    # aporta una sola fila (las correcciones ya no entrenan), así que esto no
+    # cambia las cifras; se conserva como salvaguarda si algún día una persona
+    # vuelve a aportar más de un ejemplo.
     grupos = personas_de(X.index)
     n_personas = int(grupos.nunique())
     if n_personas < 100:  # regla RF-08: mínimo 100 registros etiquetados (personas)
@@ -154,7 +144,6 @@ def entrenar_con(X, y, n_corr=0, origen="weak_labeling", metricas_extra=None):
         "recall_macro": round(rec, 4), "f1_macro": round(f1, 4),
         "confusion_matrix": matriz, "labels": ETIQUETAS,
         "feature_importances": importancias,
-        "correcciones_hitl_usadas": n_corr,
         "personas": n_personas, "filas": int(len(X)),
         "validacion": "StratifiedGroupKFold(5) agrupado por persona",
         **(metricas_extra or {}),

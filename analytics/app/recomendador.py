@@ -70,6 +70,34 @@ def enriquecer(planes, presupuesto=60):
             plan['uso_llm'] = {'estado':'circuito_abierto' if circuito_abierto else 'presupuesto_agotado'}
     return planes
 
+def brechas_persona(cedula):
+    """Brechas de competencias de UNA persona con la misma regla que el análisis:
+    promedio de sus últimas 3 evaluaciones cerradas (24 meses) por competencia
+    de su formato actual, frente a la meta 4. Para los cursos sugeridos."""
+    filas = db.ejecutar('''WITH recientes AS (
+       SELECT e.id,
+         row_number() OVER (ORDER BY e.anio DESC, e.numero_periodo::numeric/cp.periodos_por_anio DESC, e.id DESC) AS rn
+       FROM evaluaciones e JOIN config_periodo cp ON cp.id=e.periodo_id
+       WHERE e.cedula=%s AND e.estado='lista' AND e.usa_competencias AND e.cerrada_en IS NOT NULL
+         AND cp.estado='cerrado'
+         AND (make_date(e.anio,e.numero_periodo*(12/cp.periodos_por_anio),1)+interval '1 month'-interval '1 day')
+             >= current_date-interval '24 months'
+         AND (NOT e.es_muestra OR %s)), por_eval AS (
+       SELECT r.id, dc.competencia, avg(dc.puntaje)::float AS puntaje
+       FROM recientes r JOIN detalle_competencias dc ON dc.evaluacion_id=r.id
+       WHERE r.rn<=3 AND dc.puntaje IS NOT NULL GROUP BY r.id, dc.competencia)
+       SELECT p.competencia, avg(p.puntaje)::float AS puntaje, count(*)::int AS n
+       FROM por_eval p
+       WHERE p.competencia IN (SELECT cc.competencia FROM colaboradores c
+                                 JOIN formatos f ON f.codigo=c.formato_codigo
+                                 JOIN catalogo_competencias cc ON cc.formato_id=f.id
+                                WHERE c.cedula=%s)
+       GROUP BY p.competencia ORDER BY p.competencia''',
+       (cedula, os.getenv('ANALYTICS_DEMO','0')=='1', cedula), fetch=True)
+    return [dict(competencia=f['competencia'], puntaje=round(f['puntaje'], 4),
+                 brecha=round(max(0, 4-f['puntaje']), 6), n_evaluaciones=f['n']) for f in filas]
+
+
 def ejecutar_analisis():
     inicio = time.monotonic()
     cls = modelo.clasificar_todos(deadline=inicio+30)

@@ -1,16 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { api, sesion, descargarAutenticado } from '../api.js';
 import SerieDesempeno from '../components/SerieDesempeno.jsx';
-import { ExplicacionEstadistica, CorregirClasificacion, PlanDesarrollo } from '../components/RevisionAnalitica.jsx';
+import { ExplicacionEstadistica, CorregirClasificacion, CursosSugeridos } from '../components/RevisionAnalitica.jsx';
 
 // ============================================================================
 // Dashboard analítico (RF-08): tendencias por colaborador con filtro de
-// atención, serie graficada, plan de desarrollo individual y el botón de
-// "Corregir clasificación" que cierra el ciclo human-in-the-loop.
+// atención, serie graficada, cursos sugeridos de Coursera y Udemy para sus
+// brechas (2026-12-09) y la corrección auditada de la clasificación (no entrena
+// el modelo).
 // ============================================================================
 export default function Dashboard() {
   const u = sesion.usuario();
-  const esAdmin = u.rol === 'administrador'; // 'lectura': solo consulta, sin reentrenar/corregir
+  const esAdmin = u.rol === 'administrador'; // 'lectura': solo consulta, sin analizar/corregir
   const [filas, setFilas] = useState([]);
   const [filtro, setFiltro] = useState('');
   const [area, setArea] = useState(''); // filtro de área: se aplica en cliente (el microservicio solo filtra por atención)
@@ -19,7 +20,6 @@ export default function Dashboard() {
   const [nivel, setNivel] = useState('');
   const [tendencia, setTendencia] = useState('');
   const [sel, setSel] = useState(null);       // detalle del colaborador elegido
-  const [pdi, setPdi] = useState(null);
   const [msj, setMsj] = useState(null);
   const [modelo, setModelo] = useState(null); // versión activa (con qué se clasificó)
   const [ocupado, setOcupado] = useState(false);
@@ -52,26 +52,22 @@ export default function Dashboard() {
     && (!tendencia || f.etiqueta_vigente === tendencia));
 
   const elegir = async (cedula) => {
-    const [det, plan] = await Promise.all([
-      api(`/analitica/tendencias/${cedula}`).catch(() => null),
-      api(`/analitica/pdi/${cedula}`).catch(() => null),
-    ]);
-    setSel(det); setPdi(plan);
+    setSel(await api(`/analitica/tendencias/${cedula}`).catch(() => null));
   };
 
-  const pipeline = async (entrenar = false) => {
+  // 2026-12-09: sin botón de reentrenar. Al analizar, el modelo se reentrena
+  // solo si cambiaron los datos objetivos; las correcciones no lo entrenan.
+  const pipeline = async () => {
     setOcupado(true);
-    setMsj({ tipo: 'ok', texto: entrenar ? 'Reentrenando…' : 'Analizando; la explicación tiene un presupuesto de 60 segundos…' });
+    setMsj({ tipo: 'ok', texto: 'Analizando…' });
     try {
-      if (entrenar) {
-        const ent = await api('/analitica/entrenar', { method: 'POST' });
-        setMsj({ tipo: ent.apto_para_produccion ? 'ok' : 'error', texto: ent.apto_para_produccion
-          ? `Modelo v${ent.modelo_version_id} activado. Ejecuta un análisis para actualizar resultados.`
-          : 'El candidato no cumple la calidad mínima. Se conserva el modelo activo.' });
-      } else {
-        const cls = await api('/analitica/clasificar', { method: 'POST' });
-        setMsj({ tipo: 'ok', texto: `${cls.clasificados} colaboradores clasificados · ${cls.recomendaciones} recomendaciones guardadas para revisión humana.` });
-      }
+      const cls = await api('/analitica/clasificar', { method: 'POST' });
+      const re = cls.reentrenamiento || {};
+      const modeloTxt = re.reentrenado
+        ? (re.activado ? ` · modelo reentrenado con los datos nuevos (v${re.modelo_version_id})`
+          : ' · se probó un modelo con los datos nuevos, pero no alcanzó la calidad mínima: se conserva el activo')
+        : (re.motivo ? ` · modelo sin cambios (${re.motivo})` : '');
+      setMsj({ tipo: 'ok', texto: `${cls.clasificados} colaboradores clasificados${modeloTxt}.` });
       await cargar(); await cargarModelo();
       if (sel) await elegir(sel.cedula);
     } catch (e) { setMsj({ tipo: 'error', texto: e.message }); } finally { setOcupado(false); }
@@ -127,7 +123,6 @@ export default function Dashboard() {
           <option value="sin_alerta">Sin alerta</option>
         </select>
         {esAdmin && <><button className="boton" disabled={ocupado} onClick={()=>pipeline()}>Ejecutar análisis</button>
-          <button className="boton secundario" disabled={ocupado} onClick={()=>pipeline(true)}>Reentrenar modelo</button>
           <button className="boton secundario" onClick={exportar}>Exportar a Excel</button></>}
       </div>
 
@@ -150,8 +145,8 @@ export default function Dashboard() {
 
         <aside>
           {!sel && <div className="tarjeta" style={{ color: 'var(--gris)' }}>
-            Selecciona un colaborador para ver su serie de desempeño, su plan de
-            desarrollo y corregir la clasificación si no estás de acuerdo.</div>}
+            Selecciona un colaborador para ver su serie de desempeño, los cursos
+            sugeridos para sus brechas y corregir la clasificación si no estás de acuerdo.</div>}
           {sel && (
             <>
               <div className="tarjeta">
@@ -162,7 +157,7 @@ export default function Dashboard() {
                 {esAdmin && <CorregirClasificacion key={sel.id} sel={sel} alGuardar={async()=>{await cargar();await elegir(sel.cedula);}} />}
               </div>
               <div className="tarjeta">
-                <PlanDesarrollo pdi={pdi} admin={esAdmin} alGuardar={()=>elegir(sel.cedula)} />
+                <CursosSugeridos cedula={sel.cedula} />
               </div>
             </>
           )}

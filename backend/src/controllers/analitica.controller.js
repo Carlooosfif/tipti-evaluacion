@@ -25,7 +25,7 @@ async function llamar(metodo, ruta, body) {
       method: metodo,
       headers: { 'X-Service-Token': TOKEN, 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(ruta === '/clasificar' ? 110000 : ruta === '/entrenar' ? 180000 : 90000),
+      signal: AbortSignal.timeout(ruta === '/clasificar' ? 110000 : 90000),
     });
   } catch {
     throw new AppError(503, 'Microservicio analítico no disponible');
@@ -69,16 +69,9 @@ module.exports = {
     try { res.json(await llamar('GET', `/pdi/${encodeURIComponent(req.params.cedula)}?k=${ia.kDe(req.query.k)}`)); }
     catch (e) { next(e); }
   },
-  entrenar: async (req, res, next) => {
-    try {
-      const r = await llamar('POST', '/entrenar');
-      await db.query(`INSERT INTO bitacora (usuario, accion, detalle)
-                      VALUES ($1,'entrenar_modelo',$2)`,
-        [req.user.correo, JSON.stringify({
-          version: r.modelo_version_id, accuracy: r.metricas.accuracy })]);
-      res.json(r);
-    } catch (e) { next(e); }
-  },
+  // 2026-12-09: ya no hay reentrenamiento manual. El modelo se reentrena solo,
+  // al analizar, si cambiaron los datos objetivos (ver analytics /clasificar);
+  // el resultado viaja en `reentrenamiento` y queda en la bitácora del análisis.
   clasificar: async (req, res, next) => {
     try {
       const r = await llamar('POST', '/clasificar');
@@ -99,16 +92,14 @@ module.exports = {
   // Mejora C: metas sugeridas para los objetivos de una evaluación en
   // definición. Mismo filtrado que ver la evaluación (evaluador asignado o
   // quien ve todas). El microservicio solo propone; nada se guarda aquí.
-  // Búsqueda de cursos en Coursera y Udemy (2026-12-02): devuelve CANDIDATOS
-  // verificados; nada entra al catálogo sin pasar por el importador.
-  buscarCursos: async (req, res, next) => {
+  // Cursos sugeridos para una persona (2026-12-09): al abrir su analítica, la
+  // analítica busca en Coursera y Udemy para sus competencias con mayor brecha.
+  // Solo sugiere: sin catálogo intermedio ni aprobación.
+  cursosPersona: async (req, res, next) => {
     try {
-      const competencias = req.body?.competencias ?? [];
-      if (!Array.isArray(competencias) || competencias.length > 10
-        || competencias.some((c) => typeof c !== 'string' || !c.trim() || c.length > 120)) {
-        throw new AppError(400, 'Competencias: hasta 10 textos de 120 caracteres');
-      }
-      res.json(await llamar('POST', '/cursos/buscar', { competencias: competencias.map((c) => c.trim()) }));
+      const cedula = String(req.params.cedula || '');
+      if (!/^[0-9A-Za-z-]{1,15}$/.test(cedula)) throw new AppError(400, 'Cédula inválida');
+      res.json(await llamar('GET', `/cursos/persona/${encodeURIComponent(cedula)}`));
     } catch (e) { next(e); }
   },
   sugerenciasMeta: async (req, res, next) => {

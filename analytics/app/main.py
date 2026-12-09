@@ -39,8 +39,14 @@ def entrenar():
 
 @app.post("/clasificar", dependencies=[Depends(autenticar)])
 def clasificar():
+    # 2026-12-09: sin botón de reentrenamiento. Antes de analizar, el modelo se
+    # reentrena solo si cambiaron los datos objetivos (nunca con correcciones).
     try:
-        return recomendador.ejecutar_analisis()
+        reentreno = modelo.reentrenar_si_cambio()
+    except ValueError as e:
+        reentreno = {"reentrenado": False, "motivo": str(e)}
+    try:
+        return {**recomendador.ejecutar_analisis(), "reentrenamiento": reentreno}
     except ValueError as e:
         raise HTTPException(409, str(e))
 
@@ -165,19 +171,11 @@ def sugerencia_meta(p: PedidoMetas):
                                              db.historial_objetivos(p.cedula, p.evaluador))}
 
 
-class PedidoBusquedaCursos(BaseModel):
-    competencias: list[str] = []
-
-
-@app.post('/cursos/buscar', dependencies=[Depends(autenticar)])
-def buscar_cursos(p: PedidoBusquedaCursos):
-    """Candidatos de Coursera y Udemy, verificados, para las competencias con
-    más brechas del último análisis (o las indicadas). Solo lee: nada entra al
-    catálogo sin la aprobación del administrador."""
-    if len(p.competencias) > 10 or any(len(c) > 120 for c in p.competencias):
-        raise HTTPException(422, 'Hasta 10 competencias de 120 caracteres')
-    competencias = p.competencias or db.competencias_con_brecha()
-    if not competencias:
-        raise HTTPException(409, 'Ejecuta un análisis primero: no hay brechas de competencias para buscar cursos')
-    return busqueda_cursos.buscar(competencias, db.enlaces_catalogo())
+@app.get('/cursos/persona/{cedula}', dependencies=[Depends(autenticar)])
+def cursos_persona(cedula: str):
+    """2026-12-09: cursos sugeridos al abrir la analítica de una persona. Busca
+    en Coursera y Udemy para sus competencias con mayor brecha; solo sugiere."""
+    if not cedula or len(cedula) > 15:
+        raise HTTPException(422, 'Cédula inválida')
+    return {'cedula': cedula, **busqueda_cursos.cursos_para_persona(recomendador.brechas_persona(cedula))}
 

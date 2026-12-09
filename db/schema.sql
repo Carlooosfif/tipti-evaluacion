@@ -1450,30 +1450,36 @@ COMMIT;
 
 BEGIN;
 -- ============================================================================
--- PLANTILLAS DE OBJETIVOS POR CARGO Y NIVEL (2026-12-02)
+-- PLANTILLAS DE OBJETIVOS POR CARGO Y NIVEL (2026-12-02; por equipo 2026-12-09)
 -- ----------------------------------------------------------------------------
 -- Quienes ocupan el mismo cargo en el mismo nivel (y, si se indica, la misma
--- área) se evalúan con los MISMOS objetivos: nombre, sentido, meta y peso los
--- define el administrador una vez, en la plantilla. Al activar un período, cada
+-- área) DENTRO DEL EQUIPO de un evaluador se evalúan con los MISMOS objetivos:
+-- nombre, sentido, meta y peso los define ese evaluador (el jefe, no RRHH) una
+-- vez, en la plantilla. Al activar un período, cada
 -- evaluación nueva toma los objetivos de su plantilla (la de su área antes que
 -- la general); sin plantilla, se conserva la precarga desde la evaluación
 -- anterior de la persona. La evaluación guarda una COPIA (snapshot) y el id de
 -- la plantilla de origen: editar la plantilla no cambia evaluaciones creadas.
--- Con plantilla, el evaluador solo registra resultados; una excepción individual
--- la hace el administrador y queda en la bitácora.
+-- Con plantilla, la definición individual no se edita: el evaluador cambia la
+-- plantilla de su equipo; una excepción individual la hace el administrador y
+-- queda en la bitácora.
 CREATE TABLE IF NOT EXISTS public.plantillas_objetivos (
     id              SERIAL PRIMARY KEY,
+    -- Dueño: el evaluador de ese equipo. NULL solo en plantillas anteriores al
+    -- 2026-12-09 (las definía el administrador), que quedan inactivas.
+    cedula_evaluador VARCHAR(15) REFERENCES public.colaboradores(cedula) ON DELETE RESTRICT,
     cargo           VARCHAR(120) NOT NULL CHECK (btrim(cargo) <> ''),
     nivel           VARCHAR(60)  NOT NULL CHECK (btrim(nivel) <> ''),
     area            VARCHAR(80)  CHECK (area IS NULL OR btrim(area) <> ''),  -- NULL = cualquier área
     activa          BOOLEAN NOT NULL DEFAULT TRUE,
     actualizada_por VARCHAR(160) NOT NULL,
-    actualizada_en  TIMESTAMPTZ NOT NULL DEFAULT now()
+    actualizada_en  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT plantillas_con_evaluador CHECK (NOT activa OR cedula_evaluador IS NOT NULL)
 );
--- Una sola plantilla por cargo + nivel + área, sin distinguir mayúsculas ni
--- espacios de los extremos (así la busca la activación).
-CREATE UNIQUE INDEX IF NOT EXISTS ux_plantillas_objetivos_clave ON public.plantillas_objetivos
-    (lower(btrim(cargo)), lower(btrim(nivel)), lower(btrim(coalesce(area, ''))));
+-- Una sola plantilla por evaluador + cargo + nivel + área, sin distinguir
+-- mayúsculas ni espacios de los extremos (así la busca la activación).
+CREATE UNIQUE INDEX IF NOT EXISTS ux_plantillas_objetivos_equipo ON public.plantillas_objetivos
+    (cedula_evaluador, lower(btrim(cargo)), lower(btrim(nivel)), lower(btrim(coalesce(area, ''))));
 CREATE TABLE IF NOT EXISTS public.plantilla_objetivos_items (
     plantilla_id        INT NOT NULL REFERENCES public.plantillas_objetivos(id) ON DELETE CASCADE,
     orden               INT NOT NULL CHECK (orden > 0),

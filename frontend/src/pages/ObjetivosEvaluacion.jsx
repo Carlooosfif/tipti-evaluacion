@@ -79,8 +79,8 @@ export default function ObjetivosEvaluacion() {
     && (u.rol === 'administrador' || u.rol === 'evaluador')
     && (ev.cerrada_en || ev.periodo_estado !== 'cerrado');
   // Plantilla por cargo y nivel (2026-12-02): los objetivos son los comunes del
-  // cargo; el evaluador los revisa y confirma, pero solo el administrador puede
-  // cambiarlos (excepción individual, queda en la bitácora).
+  // cargo en el equipo; el evaluador los cambia en «Objetivos de mi equipo», no
+  // aquí. El administrador puede hacer una excepción individual (bitácora).
   const porPlantilla = !!ev?.plantilla_objetivos_id;
   // Mientras se confirma no se edita: se confirma exactamente lo que se ve.
   const editable = puedeEditar && !confirmando && (!porPlantilla || u.rol === 'administrador');
@@ -253,10 +253,10 @@ export default function ObjetivosEvaluacion() {
         {porPlantilla && (
           <div className="aviso" role="status">
             Objetivos comunes del cargo <strong>{ev.cargo}</strong> · nivel <strong>{ev.nivel}</strong>: todas las personas
-            de ese cargo y nivel se evalúan con los mismos objetivos.
+            de ese cargo y nivel en el equipo se evalúan con los mismos objetivos.
             {u.rol === 'administrador'
               ? ' Si cambias algo aquí, será una excepción solo para esta persona y quedará en la bitácora.'
-              : ' Revísalos y confírmalos; si algo no aplica, pide al administrador que lo ajuste.'}
+              : <> Revísalos y confírmalos. Para cambiarlos, edita la plantilla en <a className="enlace" href="/plantillas-objetivos">Objetivos de mi equipo</a> y aplícala.</>}
           </div>
         )}
         {ev.objetivos_precargados && editable && ev.objetivos.length > 0 && (

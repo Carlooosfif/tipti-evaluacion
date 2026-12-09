@@ -82,9 +82,7 @@ const RUTAS = listarRutas(requerir('../../src/routes/index.js'));
 const SIN_CUERPO = {
   'POST /api/datos-muestra/generar': 'se ejecuta: idempotente, sobre la base desechable',
   'POST /api/sincronizacion': 'se ejecuta AL FINAL sobre la base desechable (puede dar de baja cuentas que la prueba usa)',
-  'POST /api/analitica/entrenar': 'se ejecuta: volumen de modelos desechable',
   'POST /api/analitica/clasificar': 'se ejecuta: volumen de modelos desechable',
-  'POST /api/analitica/catalogo/buscar-en-linea': 'solo lee: busca candidatos, no escribe (sin análisis previo, 409)',
   'POST /api/periodos/:id/activar': 'ID inexistente: 404 antes de tocar nada',
   'POST /api/periodos/:id/iniciar-evaluacion': 'ID inexistente: 404',
   'POST /api/periodos/:id/cerrar': 'ID inexistente: 404',

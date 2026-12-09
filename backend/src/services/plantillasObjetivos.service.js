@@ -1,15 +1,16 @@
 // ============================================================================
 // plantillasObjetivos.service.js — Objetivos por cargo y nivel (2026-12-02)
 // ----------------------------------------------------------------------------
-// Quienes comparten cargo y nivel (y área, si la plantilla la indica) se evalúan
-// con los MISMOS objetivos. El administrador define la plantilla una vez; al
+// Dentro del EQUIPO de un evaluador (2026-12-09: el jefe define, no RRHH),
+// quienes comparten cargo y nivel (y área, si la plantilla la indica) se evalúan
+// con los MISMOS objetivos. El evaluador define la plantilla una vez; al
 // activar un período, cada evaluación nueva copia la de su cargo y nivel
 // (snapshot, como el catálogo de competencias): editar la plantilla después no
 // cambia evaluaciones ya creadas, salvo que el administrador la APLIQUE a las
 // que siguen en definición sin confirmar.
 //
-// Búsqueda de la plantilla de una persona: la de su área antes que la general
-// (área NULL). Comparación sin mayúsculas ni espacios de los extremos, igual que
+// Búsqueda de la plantilla de una persona: la de SU evaluador actual, y entre
+// ellas la de su área antes que la general (área NULL). Comparación sin mayúsculas ni espacios de los extremos, igual que
 // el índice único de la base.
 // ============================================================================
 const db = require('../config/db');
@@ -64,7 +65,9 @@ function validarPlantilla(body, pcts) {
   return { cargo, nivel, area, objetivos };
 }
 
-const CLAVE = `lower(btrim(p.cargo)) = lower(btrim($1)) AND lower(btrim(p.nivel)) = lower(btrim($2))`;
+// Personas del equipo del evaluador: las que tienen su correo como evaluador.
+const DEL_EQUIPO = `c.activo_app AND NOT c.no_sujeto_evaluacion
+  AND lower(btrim(c.correo_evaluador)) = lower(btrim($1))`;
 
 async function pcts(ejecutor = db) {
   const e = await empresaRepo.obtener(ejecutor);
@@ -95,7 +98,7 @@ async function aplicarAEvaluaciones(client, ids, { soloPlantilla = null } = {}) 
        FROM evaluaciones e
        JOIN LATERAL (
          SELECT p.id FROM plantillas_objetivos p
-          WHERE p.activa
+          WHERE p.activa AND p.cedula_evaluador = e.cedula_evaluador_actual
             AND lower(btrim(p.cargo)) = lower(btrim(e.cargo))
             AND lower(btrim(p.nivel)) = lower(btrim(e.nivel))
             AND (p.area IS NULL OR lower(btrim(p.area)) = lower(btrim(coalesce(e.area, ''))))
@@ -139,43 +142,54 @@ module.exports = {
   validarPlantilla,
   aplicarAEvaluaciones,
 
-  // Plantillas con sus objetivos y cuántas personas activas cubre cada una.
-  listar: async () => {
+  // Plantillas DEL EVALUADOR con sus objetivos y cuántas personas de su equipo cubre cada una.
+  listar: async (user) => {
     const { rows } = await db.query(
       `SELECT p.id, p.cargo, p.nivel, p.area, p.activa, p.actualizada_por, p.actualizada_en,
               (SELECT count(*)::int FROM colaboradores c
-                WHERE c.activo_app AND NOT c.no_sujeto_evaluacion
+                WHERE ${DEL_EQUIPO}
                   AND lower(btrim(c.cargo)) = lower(btrim(p.cargo))
                   AND lower(btrim(c.nivel)) = lower(btrim(p.nivel))
                   AND (p.area IS NULL OR lower(btrim(c.area)) = lower(btrim(p.area)))) AS personas
-         FROM plantillas_objetivos p ORDER BY lower(p.cargo), lower(p.nivel), p.area NULLS FIRST`);
+         FROM plantillas_objetivos p WHERE p.cedula_evaluador = $2
+        ORDER BY lower(p.cargo), lower(p.nivel), p.area NULLS FIRST`, [user.correo, user.cedula]);
     const items = await itemsDe(db, rows.map((r) => r.id));
     return rows.map((r) => ({ ...r, objetivos: items.get(r.id) || [] }));
   },
 
-  // Cargos, niveles y áreas existentes, con cuántas personas activas tiene cada
+  // Cargos, niveles y áreas de SU EQUIPO, con cuántas personas tiene cada
   // combinación y si ya tiene plantilla: la pantalla los ofrece como opciones.
-  opciones: async () => {
+  opciones: async (user) => {
     const { rows } = await db.query(
       `SELECT c.cargo, c.nivel, c.area, count(*)::int AS personas,
               EXISTS (SELECT 1 FROM plantillas_objetivos p
-                       WHERE lower(btrim(p.cargo)) = lower(btrim(c.cargo))
+                       WHERE p.cedula_evaluador = $2 AND p.activa
+                         AND lower(btrim(p.cargo)) = lower(btrim(c.cargo))
                          AND lower(btrim(p.nivel)) = lower(btrim(c.nivel))) AS con_plantilla
          FROM colaboradores c
-        WHERE c.activo_app AND NOT c.no_sujeto_evaluacion AND c.cargo IS NOT NULL AND c.nivel IS NOT NULL
+        WHERE ${DEL_EQUIPO} AND c.cargo IS NOT NULL AND c.nivel IS NOT NULL
         GROUP BY c.cargo, c.nivel, c.area
-        ORDER BY lower(c.cargo), lower(c.nivel), c.area NULLS FIRST`);
+        ORDER BY lower(c.cargo), lower(c.nivel), c.area NULLS FIRST`, [user.correo, user.cedula]);
     return rows;
   },
 
-  // Crea o reemplaza la plantilla de un cargo + nivel (+ área).
-  guardar: async (body, usuario) => {
+  // Crea o reemplaza la plantilla de un cargo + nivel (+ área) del equipo del
+  // evaluador. Solo para cargos y niveles que hay en su equipo.
+  guardar: async (body, user) => {
+    const usuario = user.correo;
     const datos = validarPlantilla(body, await pcts());
     return db.tx(async (client) => {
+      const { rows: equipo } = await client.query(
+        `SELECT 1 FROM colaboradores c WHERE ${DEL_EQUIPO}
+            AND lower(btrim(c.cargo)) = lower(btrim($2)) AND lower(btrim(c.nivel)) = lower(btrim($3)) LIMIT 1`,
+        [user.correo, datos.cargo, datos.nivel]);
+      if (!equipo.length) throw new AppError(400, 'En tu equipo no hay personas con ese cargo y nivel');
       const { rows } = await client.query(
         `SELECT p.id FROM plantillas_objetivos p
-          WHERE ${CLAVE} AND lower(btrim(coalesce(p.area, ''))) = lower(btrim(coalesce($3, '')))
-          FOR UPDATE`, [datos.cargo, datos.nivel, datos.area]);
+          WHERE p.cedula_evaluador = $4
+            AND lower(btrim(p.cargo)) = lower(btrim($1)) AND lower(btrim(p.nivel)) = lower(btrim($2))
+            AND lower(btrim(coalesce(p.area, ''))) = lower(btrim(coalesce($3, '')))
+          FOR UPDATE`, [datos.cargo, datos.nivel, datos.area, user.cedula]);
       let id = rows[0]?.id;
       if (id) {
         await client.query(
@@ -185,8 +199,8 @@ module.exports = {
         await client.query('DELETE FROM plantilla_objetivos_items WHERE plantilla_id=$1', [id]);
       } else {
         id = (await client.query(
-          `INSERT INTO plantillas_objetivos (cargo, nivel, area, actualizada_por)
-           VALUES ($1,$2,$3,$4) RETURNING id`, [datos.cargo, datos.nivel, datos.area, usuario])).rows[0].id;
+          `INSERT INTO plantillas_objetivos (cedula_evaluador, cargo, nivel, area, actualizada_por)
+           VALUES ($1,$2,$3,$4,$5) RETURNING id`, [user.cedula, datos.cargo, datos.nivel, datos.area, usuario])).rows[0].id;
       }
       let orden = 0;
       for (const o of datos.objetivos) {
@@ -209,13 +223,14 @@ module.exports = {
   },
 
   // Activar o desactivar: una plantilla inactiva no se usa en activaciones nuevas.
-  cambiarEstado: async (id, activa, usuario) => {
+  cambiarEstado: async (id, activa, user) => {
+    const usuario = user.correo;
     if (!Number.isInteger(id) || id <= 0 || id > 2147483647) throw new AppError(400, 'Plantilla inválida');
     if (typeof activa !== 'boolean') throw new AppError(400, 'Indica si la plantilla queda activa');
     return db.tx(async (client) => {
       const { rowCount } = await client.query(
-        'UPDATE plantillas_objetivos SET activa=$2, actualizada_por=$3, actualizada_en=now() WHERE id=$1',
-        [id, activa, usuario]);
+        `UPDATE plantillas_objetivos SET activa=$2, actualizada_por=$3, actualizada_en=now()
+          WHERE id=$1 AND cedula_evaluador=$4`, [id, activa, usuario, user.cedula]);
       if (!rowCount) throw new AppError(404, 'Plantilla inexistente');
       await client.query(
         `INSERT INTO bitacora (usuario, accion, detalle) VALUES ($1,'estado_plantilla_objetivos',$2)`,
@@ -224,23 +239,25 @@ module.exports = {
     });
   },
 
-  // Aplica la plantilla a las evaluaciones de su cargo y nivel que siguen en
+  // Aplica la plantilla a las evaluaciones DEL EVALUADOR de su cargo y nivel que siguen en
   // DEFINICIÓN de objetivos y sin confirmar (las confirmadas no se tocan: su
   // definición ya está bloqueada). Útil si la plantilla se crea con el período
   // ya activo.
-  aplicar: async (id, usuario) => {
+  aplicar: async (id, user) => {
+    const usuario = user.correo;
     if (!Number.isInteger(id) || id <= 0 || id > 2147483647) throw new AppError(400, 'Plantilla inválida');
     return db.tx(async (client) => {
-      const p = (await client.query('SELECT * FROM plantillas_objetivos WHERE id=$1 FOR UPDATE', [id])).rows[0];
+      const p = (await client.query('SELECT * FROM plantillas_objetivos WHERE id=$1 AND cedula_evaluador=$2 FOR UPDATE',
+        [id, user.cedula])).rows[0];
       if (!p) throw new AppError(404, 'Plantilla inexistente');
       if (!p.activa) throw new AppError(409, 'La plantilla está inactiva');
       const { rows } = await client.query(
         `SELECT e.id FROM evaluaciones e JOIN config_periodo cp ON cp.id = e.periodo_id
           WHERE cp.estado = 'activo' AND cp.fase = 'definicion_objetivos'
             AND e.estado IN ('en_progreso', 'reabierta') AND e.objetivos_confirmados_en IS NULL
-            AND e.usa_objetivos
+            AND e.usa_objetivos AND e.cedula_evaluador_actual = $3
             AND lower(btrim(e.cargo)) = lower(btrim($1)) AND lower(btrim(e.nivel)) = lower(btrim($2))
-          FOR UPDATE OF e`, [p.cargo, p.nivel]);
+          FOR UPDATE OF e`, [p.cargo, p.nivel, user.cedula]);
       const { cubiertas, objetivos } = await aplicarAEvaluaciones(client, rows.map((r) => r.id), { soloPlantilla: id });
       await client.query(
         `INSERT INTO bitacora (usuario, accion, detalle) VALUES ($1,'aplicar_plantilla_objetivos',$2)`,

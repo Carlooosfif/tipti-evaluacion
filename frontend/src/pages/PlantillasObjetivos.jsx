@@ -1,9 +1,10 @@
 // ============================================================================
-// PlantillasObjetivos.jsx — Objetivos comunes por cargo y nivel (2026-12-02)
+// PlantillasObjetivos.jsx — Objetivos de mi equipo (2026-12-02; 2026-12-09)
 // ----------------------------------------------------------------------------
-// Quienes comparten cargo y nivel (y área, si se indica) se evalúan con los
-// mismos objetivos. Al activar un período, cada evaluación nueva copia la
-// plantilla de su cargo y nivel; el evaluador solo registra resultados.
+// El EVALUADOR (el jefe, no RRHH) define los objetivos de su equipo por cargo y
+// nivel: quienes comparten cargo y nivel en su equipo se evalúan con los mismos
+// objetivos. Al activar un período, cada evaluación nueva copia la plantilla.
+// En la evaluación individual solo se registran resultados.
 // Mínimo y supera se calculan desde la meta, como en el formulario.
 // ============================================================================
 import React, { useEffect, useState } from 'react';
@@ -74,10 +75,11 @@ export default function PlantillasObjetivos() {
   };
 
   return <>
-    <h1>Objetivos por cargo y nivel</h1>
-    <p style={{ color: 'var(--gris)' }}>Quienes tienen el mismo cargo y nivel se evalúan con los mismos objetivos. Al activar un período,
-      cada evaluación toma la plantilla de su cargo y nivel (la de su área, si existe, antes que la general); el evaluador solo
-      registra resultados. Sin plantilla, se copian los objetivos de la evaluación anterior de la persona.</p>
+    <h1>Objetivos de mi equipo</h1>
+    <p style={{ color: 'var(--gris)' }}>Define una vez los objetivos de cada cargo y nivel de tu equipo: todas las personas con ese cargo y
+      nivel se evalúan con los mismos objetivos. Al activar un período, cada evaluación toma la plantilla de su cargo y nivel (la
+      de su área, si existe, antes que la general) y en la evaluación solo registras resultados. Sin plantilla, se copian los
+      objetivos de la evaluación anterior de la persona.</p>
     {aviso && <div className={`aviso ${aviso.tipo === 'error' ? 'error' : ''}`} role={aviso.tipo === 'error' ? 'alert' : 'status'}>{aviso.texto}</div>}
 
     <form className="tarjeta" onSubmit={guardar}>
@@ -112,8 +114,8 @@ export default function PlantillasObjetivos() {
 
     {sinPlantilla.length > 0 && (
       <div className="aviso" role="status">
-        Cargos y niveles sin plantilla: {sinPlantilla.map((o) => `${o.cargo} · ${o.nivel}`).join('; ')}. Sus evaluaciones seguirán
-        copiando los objetivos de la evaluación anterior de cada persona.
+        Cargos y niveles de tu equipo sin plantilla: {sinPlantilla.map((o) => `${o.cargo} · ${o.nivel}`).join('; ')}. Sus
+        evaluaciones seguirán copiando los objetivos de la evaluación anterior de cada persona.
       </div>
     )}
 
@@ -127,7 +129,7 @@ export default function PlantillasObjetivos() {
         <small style={{ color: 'var(--gris)' }}>Actualizada por {p.actualizada_por}</small><br />
         <button className="boton secundario" onClick={() => editar(p)}>Editar</button>{' '}
         <button className="boton secundario" disabled={ocupado || !p.activa} onClick={() => aplicar(p)}
-          title="Reemplaza los objetivos de las evaluaciones de este cargo y nivel que están en definición y sin confirmar">Aplicar a evaluaciones en definición</button>{' '}
+          title="Reemplaza los objetivos de tus evaluaciones de este cargo y nivel que están en definición y sin confirmar">Aplicar a mis evaluaciones en definición</button>{' '}
         <button className="boton secundario" onClick={() => cambiarEstado(p)}>{p.activa ? 'Desactivar' : 'Activar'}</button>
       </div>
     ))}

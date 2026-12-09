@@ -138,8 +138,8 @@ const PERMISOS = {
     descripcion: 'Reabrir una evaluación marcada como lista y extender su plazo de edición',
   },
   'plantillas_objetivos.gestionar': {
-    roles: [ADMIN],
-    descripcion: 'Definir los objetivos comunes por cargo y nivel, y aplicarlos a evaluaciones en definición',
+    roles: [EVALUADOR],
+    descripcion: 'Definir los objetivos comunes por cargo y nivel de su equipo, y aplicarlos a sus evaluaciones en definición',
   },
   'objetivos.desbloquear': {
     roles: [ADMIN],

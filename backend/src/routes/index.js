@@ -215,9 +215,9 @@ router.get('/reportes/analitica', ...permitir('reportes.exportar'), reportes.ana
 // --- Analítica (RF-08): proxy al microservicio ---
 router.get('/analitica/tendencias', ...permitir('analitica.ver'), analitica.tendencias);
 router.get('/analitica/tendencias/:cedula', ...permitir('analitica.ver'), analitica.tendenciaDetalle);
+router.get('/analitica/tendencias/:cedula/cursos', ...permitir('analitica.ver'), analitica.cursosPersona);
 router.get('/analitica/pdi/:cedula', ...permitir('analitica.ver'), analitica.pdi);
 router.get('/analitica/modelo', ...permitir('analitica.ver'), analitica.modelo);
-router.post('/analitica/entrenar', ...permitir('analitica.gestionar'), analitica.entrenar);
 router.post('/analitica/clasificar', ...permitir('analitica.gestionar'), analitica.clasificar);
 router.post('/analitica/correccion', ...permitir('analitica.corregir'), analitica.corregir);
 router.post('/analitica/recomendaciones/:id/decision', ...permitir('pdi.decidir'), analitica.decidir);
@@ -226,8 +226,6 @@ router.get('/analitica/catalogo/plantilla', ...permitir('catalogo_cursos.gestion
 router.get('/analitica/catalogo/demo', ...permitir('catalogo_cursos.gestionar'), catalogoCursos.demo);
 router.post('/analitica/catalogo/vista-previa', ...permitir('catalogo_cursos.gestionar'), ...catalogoCursos.cuerpo, catalogoCursos.previa);
 router.post('/analitica/catalogo/confirmar', ...permitir('catalogo_cursos.gestionar'), ...catalogoCursos.cuerpo, catalogoCursos.confirmar);
-// Candidatos de Coursera y Udemy para las competencias con brechas (2026-12-02).
-router.post('/analitica/catalogo/buscar-en-linea', ...permitir('catalogo_cursos.gestionar'), analitica.buscarCursos);
 
 // --- Bitácora de auditoría (RF-07) ---
 // Del administrador, no del superadministrador: quien configura la instalación

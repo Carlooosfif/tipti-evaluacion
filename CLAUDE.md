@@ -480,8 +480,9 @@ y contradecía al enrutador, y la anterior a esta incluía al superadmin.
 
 ## Componente analítico
 
-Clasificador Random Forest con corrección human-in-the-loop y weak labeling
-inicial. Features estadísticas: tau y p-value de Mann-Kendall, pendiente de
+Clasificador Random Forest entrenado con weak labeling sobre datos objetivos; la
+corrección human-in-the-loop cambia la etiqueta mostrada, con motivo, pero no
+entrena el modelo (2026-12-09). Features estadísticas: tau y p-value de Mann-Kendall, pendiente de
 regresión lineal, Z-score, varianza y declive acumulado.
 
 **Umbrales automáticos y cumplimiento de metas (2026-11-30).** La atención ya no usa
@@ -494,30 +495,37 @@ por objetivo, ponderado, solo del último período evaluado, `db.cumplimiento_ob
 entra como dos features (`cumplimiento_metas`, `tendencia_cumplimiento`) y como
 alerta de monitoreo bajo el `pct_minimo_meta` de esa evaluación. La validación
 cruzada del RF agrupa por persona (`StratifiedGroupKFold`) y el mínimo de 100 cuenta
-personas: las correcciones HITL de horizontes anteriores son filas
-`<cedula>@<horizonte>` y, sin agrupar, inflaban la accuracy (revisión 2026-11-30). El contexto y el mínimo usados se
+personas (revisión 2026-11-30; desde 2026-12-09 las correcciones ya no entrenan y
+queda como salvaguarda). El contexto y el mínimo usados se
 guardan en `features` (snapshot) y `atencion.util.js` los reaplica igual: el
 archivo `backend/tests/fixtures/atencion-paridad.json` lo comprueban las dos
 suites. Un modelo entrenado antes predice con `feature_names_in_` hasta reentrenar.
 
-**Plantillas de objetivos por cargo y nivel (2026-12-02).** Quienes comparten cargo y
-nivel (y área, si la plantilla la indica) se evalúan con los mismos objetivos.
-`plantillas_objetivos` + `plantilla_objetivos_items` (pantalla «Objetivos por cargo»,
-permiso `plantillas_objetivos.gestionar`). Al activar, `plantillasObjetivos.service::
-aplicarAEvaluaciones` copia la plantilla (la del área antes que la general) a cada
-evaluación nueva y marca `evaluaciones.plantilla_objetivos_id` (snapshot); solo las que
-no tienen plantilla siguen con la precarga desde la evaluación anterior. Con plantilla,
-`guardarObjetivos` es 403 para el evaluador; el admin puede como excepción, marcada en
-la bitácora (`excepcion_plantilla`). «Aplicar» reemplaza los objetivos de las
-evaluaciones del cargo en definición y sin confirmar.
+**Plantillas de objetivos por cargo y nivel, del equipo del evaluador (2026-12-02;
+dueño el evaluador desde 2026-12-09).** El jefe (rol evaluador, no RRHH) define en
+«Objetivos de mi equipo» los objetivos de cada cargo + nivel (+ área opcional) de su
+equipo (`plantillas_objetivos.cedula_evaluador`, permiso `plantillas_objetivos.gestionar`
+solo para evaluador: única ruta operativa que el admin no tiene). Al activar,
+`plantillasObjetivos.service::aplicarAEvaluaciones` copia a cada evaluación nueva la
+plantilla de SU evaluador actual (la del área antes que la general) y marca
+`evaluaciones.plantilla_objetivos_id` (snapshot); sin plantilla, sigue la precarga
+desde la evaluación anterior. Con plantilla, `guardarObjetivos` es 403 salvo para el
+admin (excepción individual en bitácora). Las plantillas creadas por el admin antes
+del 2026-12-09 quedaron inactivas (sin dueño).
 
-**Cursos de Coursera y Udemy (2026-12-02).** `analytics/app/busqueda_cursos.py`: Coursera
-por su API pública de catálogo (`courses.v1`) y Udemy por la búsqueda web de Azure
-OpenAI (Responses API, `web_search`), porque Udemy cerró su API de afiliados. Solo
-cuentan enlaces de curso verificados (dominio y ruta) y, en Udemy, solo las URL que
-llegan como `url_citation`, nunca el texto del modelo. Devuelve candidatos; el admin los
-elige y entran por el importador CSV de siempre (vista previa, confirmación,
-embeddings). A internet solo viaja el nombre de la competencia.
+**Cursos sugeridos por persona (2026-12-09).** No hay pestaña de catálogo: al abrir una
+persona en Analítica, `GET /api/analitica/tendencias/:cedula/cursos` → analytics
+`/cursos/persona/{cedula}` calcula sus brechas (`recomendador.brechas_persona`, misma
+regla: últimas 3 evaluaciones cerradas, meta 4) y busca para las 3 mayores en Coursera
+(API pública `courses.v1`) y Udemy (búsqueda web de Azure OpenAI, solo URL citadas).
+Enlaces verificados por dominio y ruta; caché de 12 h por fuente y competencia. Solo
+sugiere: sin aprobación ni plan. A internet solo viaja el nombre de la competencia.
+
+**Sin reentrenamiento manual (2026-12-09).** Las correcciones de RRHH cambian la etiqueta
+mostrada (con motivo, auditadas) pero NO entrenan el modelo, para no convertir un
+criterio personal en sesgo. El modelo se entrena solo con datos objetivos y etiquetas
+por reglas; `modelo.reentrenar_si_cambio` corre antes de cada análisis y reentrena
+únicamente si cambió la huella de los datos y hay ≥ 100 personas.
 
 La analítica es **adaptativa a la frecuencia del ciclo**: el orden temporal usa
 `anio + (numero_periodo - 1) / periodos_por_anio`, tomando `periodos_por_anio`

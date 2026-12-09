@@ -31,3 +31,31 @@ def test_ningun_pliegue_reparte_a_una_persona():
     grupos = modelo.personas_de(X.index)
     for train, test in StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42).split(X, y, grupos):
         assert not set(grupos.iloc[train]) & set(grupos.iloc[test])
+
+
+def test_2026_12_09_el_dataset_de_entrenamiento_no_usa_correcciones(monkeypatch):
+    """Las correcciones de RRHH no entrenan el modelo (evitar sesgo personal):
+    el dataset sale solo de datos objetivos y etiquetas por reglas."""
+    import inspect
+    fuente = inspect.getsource(modelo._dataset)
+    assert 'correcc' not in fuente.split('"""')[-1]
+    assert not hasattr(modelo, 'combinar_correcciones')
+    from app import db
+    assert not hasattr(db, 'correcciones_admin')
+
+
+def test_reentrena_solo_con_100_personas_y_datos_nuevos(monkeypatch):
+    X, y = _X(120, 0)
+    monkeypatch.setattr(modelo, '_dataset', lambda: (X, y))
+    huella = modelo.huella_datos(X, y)
+    monkeypatch.setattr(modelo.db, 'ejecutar', lambda *a, **k: [{'metricas': {'huella_datos': huella}}])
+    assert modelo.reentrenar_si_cambio() == {'reentrenado': False, 'motivo': 'sin datos nuevos'}
+    llamados = []
+    monkeypatch.setattr(modelo.db, 'ejecutar', lambda *a, **k: [{'metricas': {'huella_datos': 'otra'}}])
+    monkeypatch.setattr(modelo, 'entrenar_con', lambda X, y, **k: llamados.append(k) or
+                        {'modelo_version_id': 5, 'apto_para_produccion': True, 'metricas': {'accuracy': 0.9}})
+    r = modelo.reentrenar_si_cambio()
+    assert r['reentrenado'] and r['modelo_version_id'] == 5
+    assert llamados[0]['metricas_extra'] == {'huella_datos': huella, 'disparo': 'automatico'}
+    monkeypatch.setattr(modelo, '_dataset', lambda: _X(80, 0))
+    assert modelo.reentrenar_si_cambio()['reentrenado'] is False

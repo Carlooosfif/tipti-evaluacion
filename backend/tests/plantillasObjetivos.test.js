@@ -10,8 +10,38 @@ const PCTS = { pctMinimo: 80, pctSupera: 120 };
 const O = (extra = {}) => ({ objetivo: 'Pedidos entregados a tiempo', sentido: 'directa', cumplimiento_meta: 95, peso_objetivo: 100, ...extra });
 const falla = (fn) => { try { fn(); } catch (e) { return e; } return null; };
 
-test('solo el administrador gestiona plantillas', () => {
-  expect(permitidos).toEqual(['administrador']);
+test('las plantillas las gestiona el evaluador (el jefe), no RRHH', () => {
+  expect(permitidos).toEqual(['evaluador']);
+});
+
+const EVA = { cedula: 'E1', correo: 'jefe@x.com', rol: 'evaluador' };
+const clienteFalso = (equipo) => {
+  const sentencias = [];
+  const client = { query: jest.fn(async (q, p) => {
+    sentencias.push({ q, p });
+    if (/SELECT 1 FROM colaboradores/.test(q)) return { rows: equipo ? [{ '?column?': 1 }] : [] };
+    if (/INSERT INTO plantillas_objetivos/.test(q)) return { rows: [{ id: 9 }] };
+    return { rows: [], rowCount: 0 };
+  }) };
+  db.tx.mockImplementation(async (fn) => fn(client));
+  return sentencias;
+};
+
+test('un evaluador solo crea plantillas para cargos y niveles de su equipo', async () => {
+  clienteFalso(false);
+  await expect(servicio.guardar({ cargo: 'Shopper', nivel: 'N1', objetivos: [O()] }, EVA)).rejects.toMatchObject({ status: 400 });
+  const sentencias = clienteFalso(true);
+  await expect(servicio.guardar({ cargo: 'Shopper', nivel: 'N1', objetivos: [O()] }, EVA)).resolves.toEqual({ id: 9 });
+  expect(sentencias.find((s) => /lower\(btrim\(c\.correo_evaluador\)\)/.test(s.q)).p[0]).toBe('jefe@x.com');
+  expect(sentencias.find((s) => /INSERT INTO plantillas_objetivos/.test(s.q)).p[0]).toBe('E1');
+});
+
+test('aplicar y cambiar estado solo alcanzan plantillas y evaluaciones del propio evaluador', async () => {
+  const sentencias = clienteFalso(true);
+  await expect(servicio.aplicar(3, EVA)).rejects.toMatchObject({ status: 404 });   // no es suya
+  expect(sentencias[0].q).toMatch(/cedula_evaluador=\$2/);
+  expect(sentencias[0].p).toEqual([3, 'E1']);
+  await expect(servicio.cambiarEstado(3, false, EVA)).rejects.toMatchObject({ status: 404 });
 });
 
 test('valida cargo, nivel, meta obligatoria y pesos que suman 100', () => {
@@ -41,7 +71,8 @@ test('copia la plantilla a cada evaluación nueva con los umbrales de la evaluac
   expect(ins.p.slice(0, 3)).toEqual([11, 1, 'Pedidos']);
   expect(ins.p.slice(6, 9)).toEqual([90, '100.00', 110]);   // 90 % y 110 % de la evaluación
   expect(sentencias.find((s) => /SET plantilla_objetivos_id/.test(s.q)).p).toEqual([11, 3]);
-  // La búsqueda prefiere la plantilla del área sobre la general.
+  // La plantilla es la del evaluador actual, y la del área antes que la general.
+  expect(sentencias[0].q).toMatch(/p\.cedula_evaluador = e\.cedula_evaluador_actual/);
   expect(sentencias[0].q).toMatch(/ORDER BY \(p\.area IS NULL\)/);
 });
 
