@@ -2737,3 +2737,5 @@ La rama del 9/11 (KAN-102 y lote 3 parcial: A01, A04, A05, A07; A02 y A03 parcia
 **Hallazgo en producción.** La API pública de Coursera respondió `HTTP 405 Method Not Allowed` a la búsqueda por palabra (`courses.v1?q=search`) para las tres competencias consultadas. Udemy, por la búsqueda web de Azure, sí devolvió cursos.
 **Cambio.** Coursera usa la misma búsqueda web de Azure OpenAI que Udemy (`busqueda_web(competencia, proveedor)`), con las mismas reglas: solo cuentan las URL citadas y cada una se verifica con la ruta de curso de su dominio. Se quita el cliente de la API (`courses.v1`).
 **Test.** `test_coursera_por_busqueda_web_solo_paginas_de_curso_citadas`; pytest 107 aprobadas.
+
+**Ajuste posterior (2026-12-09).** En producción la búsqueda volvió vacía sin aviso. Causa probable: gpt-5-mini agotaba `max_output_tokens` (1500) razonando y la respuesta llegaba sin citas. Cambios: `reasoning.effort=low` y 6000 tokens. Una respuesta sin citas, o sin ningún curso válido, ahora es un aviso visible que no se guarda en la caché. Los subdominios de idioma de Coursera (`es.coursera.org`) se normalizan. Pytest 109 aprobadas.

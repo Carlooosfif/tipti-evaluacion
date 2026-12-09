@@ -117,3 +117,19 @@ def test_cursos_para_persona_ordena_por_brecha_y_explica():
     assert 'Brecha de 1.20 en «Liderazgo»: promedio 2.80 frente a la meta 4 en sus últimas 2 evaluaciones.' == r['cursos'][0]['razon']
     sin = bc.cursos_para_persona([{'competencia': 'Ética', 'puntaje': 4.5, 'brecha': 0}], buscar_fn=falso)
     assert sin['cursos'] == [] and 'Sin brechas' in sin['mensaje']
+
+
+
+def test_sin_citas_es_aviso_y_no_se_guarda_en_cache(monkeypatch):
+    monkeypatch.setenv('AZURE_OPENAI_API_KEY', 'k')
+    monkeypatch.setenv('AZURE_OPENAI_ENDPOINT', 'https://recurso.openai.azure.com')
+    vacia = lambda *a: {'status': 'incomplete', 'incomplete_details': {'reason': 'max_output_tokens'}, 'output': []}
+    with pytest.raises(RuntimeError, match='max_output_tokens'):
+        bc.udemy('Liderazgo', enviar=vacia)
+    bc._cache.clear()
+    r = bc.buscar(['Liderazgo'], fuentes=('Udemy',), f_udemy=lambda c: bc.udemy(c, enviar=vacia))
+    assert r['candidatos'] == [] and 'max_output_tokens' in r['avisos'][0] and not bc._cache
+
+
+def test_subdominio_de_idioma_de_coursera_se_normaliza():
+    assert bc.verificar('https://es.coursera.org/learn/liderazgo', 'Coursera') == 'https://www.coursera.org/learn/liderazgo'

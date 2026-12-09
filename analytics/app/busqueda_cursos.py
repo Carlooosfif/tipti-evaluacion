@@ -45,6 +45,8 @@ def normalizar_url(url):
     host = (p.hostname or '').lower()
     if host in ('coursera.org', 'udemy.com'):
         host = 'www.' + host
+    elif re.fullmatch(r'[a-z]{2}\.coursera\.org', host):   # es.coursera.org, etc.
+        host = 'www.coursera.org'
     ruta = re.sub(r'/+$', '/', p.path or '/')
     return urllib.parse.urlunsplit(('https', host, ruta, '', ''))
 
@@ -91,11 +93,20 @@ def busqueda_web(competencia, proveedor, limite=POR_FUENTE, timeout=35, enviar=_
         'input': (f'Busca en {dominio} hasta {limite} cursos de {proveedor}, preferentemente en español, para '
                   f'desarrollar la competencia laboral «{competencia}» en colaboradores de una empresa de comercio y '
                   f'logística. Cita la página de cada curso ({ejemplo}). No inventes cursos ni enlaces.'),
-        'max_output_tokens': 1500,
+        # gpt-5-mini razona antes de buscar: con 1500 tokens a veces se agotaba
+        # el límite y la respuesta llegaba sin mensaje ni citas (2026-12-09).
+        'reasoning': {'effort': 'low'},
+        'max_output_tokens': 6000,
     }
     datos = enviar(f'{endpoint}/openai/v1/responses', cuerpo, {'api-key': clave}, timeout)
     salida, vistos = [], set()
-    for url, titulo in citas(datos):
+    todas = list(citas(datos))
+    if not todas:
+        # Sin citas no hay nada verificable: se informa (y no se guarda en caché).
+        motivo = (datos.get('incomplete_details') or {}).get('reason')
+        raise RuntimeError(f"la búsqueda no devolvió páginas citadas (estado {datos.get('status', '?')}"
+                           + (f", {motivo}" if motivo else '') + ')')
+    for url, titulo in todas:
         u = verificar(url, proveedor)
         if not u or u in vistos:
             continue
@@ -107,6 +118,8 @@ def busqueda_web(competencia, proveedor, limite=POR_FUENTE, timeout=35, enviar=_
                        'idioma': '', 'fuente': 'busqueda_web'})
         if len(salida) >= limite:
             break
+    if not salida:
+        raise RuntimeError(f'la búsqueda citó {len(todas)} página(s), ninguna es un curso de {proveedor}')
     return salida
 
 
