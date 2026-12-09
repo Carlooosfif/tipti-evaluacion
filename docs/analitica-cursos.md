@@ -58,7 +58,7 @@ Ya no hay pestaña «Cursos» ni catálogo intermedio. Al abrir una persona en A
 
 1. **Brechas** (`recomendador.brechas_persona`): promedio por competencia de sus últimas 3 evaluaciones cerradas de los últimos 24 meses, solo competencias de su formato actual, frente a la meta 4. Se toman las 3 con mayor brecha.
 2. **Búsqueda** (`busqueda_cursos.buscar`), hasta 3 cursos por fuente y competencia:
-   - **Coursera:** API pública de catálogo `https://api.coursera.org/api/courses.v1?q=search`, sin autenticación; enlace construido con el `slug`; español primero.
+   - **Coursera:** por la misma búsqueda web que Udemy. La búsqueda por palabra de su API pública (`courses.v1?q=search`) respondió 405 en producción el 2026-12-09.
    - **Udemy:** su API de afiliados se cerró el 1 de enero de 2025; se usa la búsqueda web de Azure OpenAI (`/openai/v1/responses`, herramienta `web_search`). Solo cuentan las URL que llegan como `url_citation`; el texto del modelo se ignora. Requiere `AZURE_OPENAI_API_KEY` y la búsqueda web habilitada en el recurso (tiene costo).
 3. **Verificación:** dominio y ruta de curso (`coursera.org/learn|specializations|professional-certificates/<slug>`, `udemy.com/course/<slug>/`), sin parámetros de rastreo ni duplicados. Una fuente caída no detiene a la otra: va en `avisos`.
 4. **Caché** de 12 horas por fuente y competencia (en memoria del microservicio): quien comparte brecha con otra persona ya consultada recibe la respuesta al instante. Presupuesto de 45 s (por debajo del límite de Nginx).

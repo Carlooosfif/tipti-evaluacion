@@ -2732,3 +2732,8 @@ La rama del 9/11 (KAN-102 y lote 3 parcial: A01, A04, A05, A07; A02 y A03 parcia
 **Tests.** `plantillasObjetivos.test.js` (equipo y propiedad), `permisos.test.js`, `test_validacion_grupos.py` (sin correcciones, reentrenamiento por huella), `test_busqueda_cursos.py` (caché y cursos por persona), `buscarCursos.test.js` (cursos por persona).
 
 **Cifras.** Jest 1 964/1 964 (64 suites; `auth.rutas` y `loginCorreo` pasan solos con timeout de 60 s, en la VM lenta fallaron por tiempo); pytest 107 aprobadas, 5 omitidas; bundle del frontend con esbuild sin errores; `docs/matriz-rbac.md` regenerada.
+
+## 2026-12-09 — Coursera por búsqueda web
+**Hallazgo en producción.** La API pública de Coursera respondió `HTTP 405 Method Not Allowed` a la búsqueda por palabra (`courses.v1?q=search`) para las tres competencias consultadas. Udemy, por la búsqueda web de Azure, sí devolvió cursos.
+**Cambio.** Coursera usa la misma búsqueda web de Azure OpenAI que Udemy (`busqueda_web(competencia, proveedor)`), con las mismas reglas: solo cuentan las URL citadas y cada una se verifica con la ruta de curso de su dominio. Se quita el cliente de la API (`courses.v1`).
+**Test.** `test_coursera_por_busqueda_web_solo_paginas_de_curso_citadas`; pytest 107 aprobadas.

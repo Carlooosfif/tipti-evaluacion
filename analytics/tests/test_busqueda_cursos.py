@@ -11,16 +11,23 @@ def test_verificar_acepta_solo_paginas_de_curso_del_proveedor():
         assert bc.verificar(malo, 'Udemy') is None and bc.verificar(malo, 'Coursera') is None
 
 
-def test_coursera_construye_el_enlace_con_el_slug_y_prefiere_espanol():
-    def falso(url, timeout):
-        assert 'query=Trabajo+en+equipo' in url and 'q=search' in url
-        return {'elements': [
-            {'slug': 'teamwork', 'name': 'Teamwork Skills', 'description': 'Collaboration', 'primaryLanguages': ['en']},
-            {'slug': 'trabajo-en-equipo', 'name': 'Trabajo en equipo', 'description': ' Colaborar\n bien ', 'primaryLanguages': ['es']},
-            {'slug': 'Mal Slug!', 'name': 'Inválido', 'primaryLanguages': ['es']}]}
-    r = bc.coursera('Trabajo en equipo', obtener=falso)
-    assert [c['enlace'] for c in r] == ['https://www.coursera.org/learn/trabajo-en-equipo', 'https://www.coursera.org/learn/teamwork']
-    assert r[0]['descripcion'] == 'Colaborar bien' and r[0]['idioma'] == 'es' and r[0]['fuente'] == 'api_coursera'
+def test_coursera_por_busqueda_web_solo_paginas_de_curso_citadas(monkeypatch):
+    # La búsqueda por palabra de la API de Coursera responde 405 (2026-12-09):
+    # Coursera usa la misma búsqueda web verificada que Udemy.
+    monkeypatch.setenv('AZURE_OPENAI_API_KEY', 'k')
+    monkeypatch.setenv('AZURE_OPENAI_ENDPOINT', 'https://recurso.openai.azure.com')
+    enviado = {}
+
+    def falso(url, cuerpo, cabeceras, timeout):
+        enviado.update(cuerpo=cuerpo)
+        return {'output': [{'type': 'message', 'content': [{'type': 'output_text', 'text': 'x', 'annotations': [
+            {'type': 'url_citation', 'url': 'https://www.coursera.org/learn/trabajo-en-equipo?utm_source=x', 'title': 'Trabajo en equipo | Coursera'},
+            {'type': 'url_citation', 'url': 'https://www.coursera.org/search?query=equipo', 'title': 'Búsqueda'},
+            {'type': 'url_citation', 'url': 'https://www.udemy.com/course/otro/', 'title': 'Otro proveedor'}]}]}]}
+    r = bc.coursera('Trabajo en equipo', enviar=falso)
+    assert 'coursera.org' in enviado['cuerpo']['input'] and 'Trabajo en equipo' in enviado['cuerpo']['input']
+    assert [(c['titulo'], c['enlace'], c['proveedor']) for c in r] == [
+        ('Trabajo en equipo', 'https://www.coursera.org/learn/trabajo-en-equipo', 'Coursera')]
 
 
 def test_udemy_usa_solo_las_citas_de_la_busqueda_y_no_el_texto_del_modelo(monkeypatch):

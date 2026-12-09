@@ -517,7 +517,8 @@ del 2026-12-09 quedaron inactivas (sin dueño).
 persona en Analítica, `GET /api/analitica/tendencias/:cedula/cursos` → analytics
 `/cursos/persona/{cedula}` calcula sus brechas (`recomendador.brechas_persona`, misma
 regla: últimas 3 evaluaciones cerradas, meta 4) y busca para las 3 mayores en Coursera
-(API pública `courses.v1`) y Udemy (búsqueda web de Azure OpenAI, solo URL citadas).
+y Udemy con la búsqueda web de Azure OpenAI, solo URL citadas (la búsqueda de la API de
+Coursera respondió 405 en producción).
 Enlaces verificados por dominio y ruta; caché de 12 h por fuente y competencia. Solo
 sugiere: sin aprobación ni plan. A internet solo viaja el nombre de la competencia.
 
