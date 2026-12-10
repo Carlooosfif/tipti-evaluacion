@@ -28,13 +28,14 @@ export default function SerieDesempeno({ sel }) {
   const importados = sel.periodos_importados ?? datos.filter((d) => d.importado).length;
   return (
     <>
-      <h3 style={{ marginTop: 0 }}>Serie de desempeño</h3>
+      <h3>Últimos resultados</h3>
       <ResponsiveContainer width="100%" height={170}>
         <LineChart data={datos}>
           <XAxis dataKey="periodo" fontSize={11} />
-          <YAxis domain={[1, 5]} fontSize={11} width={26} />
+          {/* Desde 0: un resultado 0 quedaba fuera del gráfico (2026-12-10). */}
+          <YAxis domain={[0, 5]} fontSize={11} width={26} />
           <Tooltip formatter={(v, _n, item) => [v, item?.payload?.importado ? 'puntaje (importado)' : 'puntaje']} />
-          <ReferenceLine y={3} stroke="#E6E2DD" />
+          <ReferenceLine y={3} stroke="#B9B3AC" strokeDasharray="4 3" label={{ value: 'meta 3', position: 'right', fontSize: 10, fill: '#6B6B6B' }} />
           <Line dataKey="puntaje" stroke={COLOR} strokeWidth={2.5} dot={<Punto />} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
@@ -50,10 +51,6 @@ export default function SerieDesempeno({ sel }) {
           hasta que se reclasifique.
         </div>
       )}
-      <div style={{ fontSize: 12.5, color: 'var(--gris)' }}>
-        pendiente {sel.features.slope} · MK tau {sel.features.mk_tau} (p={sel.features.mk_pvalue}) ·
-        z {sel.features.zscore} · varianza {sel.features.varianza}
-      </div>
     </>
   );
 }

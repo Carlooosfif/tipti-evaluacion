@@ -99,7 +99,11 @@ module.exports = {
     try {
       const cedula = String(req.params.cedula || '');
       if (!/^[0-9A-Za-z-]{1,15}$/.test(cedula)) throw new AppError(400, 'Cédula inválida');
-      res.json(await llamar('GET', `/cursos/persona/${encodeURIComponent(cedula)}`));
+      // «Buscar de nuevo» (2026-12-10): ignora la caché de la búsqueda web.
+      // `solo=competencias`: la ficha sin buscar cursos (responde al instante).
+      const q = req.query || {};
+      const extra = q.solo === 'competencias' ? '?cursos=false' : q.refrescar === '1' ? '?refrescar=true' : '';
+      res.json(await llamar('GET', `/cursos/persona/${encodeURIComponent(cedula)}${extra}`));
     } catch (e) { next(e); }
   },
   sugerenciasMeta: async (req, res, next) => {

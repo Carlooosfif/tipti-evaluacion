@@ -14,7 +14,7 @@ Los perfiles de puesto se construyen con cargo, formato, competencias e ítems; 
 
 ## Catálogo
 
-Pantalla `/catalogo-cursos`, permiso `catalogo_cursos.gestionar`, solo administrador. CSV UTF-8 con BOM, separador `;`:
+Pantalla `/cursos` («Cursos de la empresa», desde 2026-12-10), permiso `catalogo_cursos.gestionar`, solo administrador (RRHH). Solo cursos internos; en la analítica de cada persona se sugieren primero (similitud ≥ 0,30 con la competencia a reforzar en su formato) y después Coursera y Udemy. Regla completa en `docs/bitacora-tecnica.md` (2026-12-10). CSV UTF-8 con BOM, separador `;`:
 
 `titulo;proveedor;enlace;descripcion;duracion_horas;idioma`
 

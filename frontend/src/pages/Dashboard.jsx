@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api, sesion, descargarAutenticado } from '../api.js';
 import SerieDesempeno from '../components/SerieDesempeno.jsx';
-import { ExplicacionEstadistica, CorregirClasificacion, CursosSugeridos } from '../components/RevisionAnalitica.jsx';
+import { ExplicacionEstadistica, CorregirClasificacion, EstadoPersona, CompetenciasYCursos } from '../components/RevisionAnalitica.jsx';
 
 // ============================================================================
 // Dashboard analítico (RF-08): tendencias por colaborador con filtro de
@@ -23,6 +23,7 @@ export default function Dashboard() {
   const [msj, setMsj] = useState(null);
   const [modelo, setModelo] = useState(null); // versión activa (con qué se clasificó)
   const [ocupado, setOcupado] = useState(false);
+  const [corrigiendo, setCorrigiendo] = useState(false);
 
   const cargar = () => api(`/analitica/tendencias${filtro ? `?atencion=${filtro}` : ''}`)
     .then(setFilas).catch((e) => setMsj({ tipo: 'error', texto: e.message }));
@@ -52,6 +53,7 @@ export default function Dashboard() {
     && (!tendencia || f.etiqueta_vigente === tendencia));
 
   const elegir = async (cedula) => {
+    setCorrigiendo(false);
     setSel(await api(`/analitica/tendencias/${cedula}`).catch(() => null));
   };
 
@@ -145,19 +147,31 @@ export default function Dashboard() {
 
         <aside>
           {!sel && <div className="tarjeta" style={{ color: 'var(--gris)' }}>
-            Selecciona un colaborador para ver su serie de desempeño, los cursos
-            sugeridos para sus brechas y corregir la clasificación si no estás de acuerdo.</div>}
+            Selecciona un colaborador para ver cómo va, en qué competencias reforzar
+            y qué cursos se le sugieren.</div>}
           {sel && (
             <>
+              {/* Ficha para RRHH (2026-12-10): estado en una frase, resultados,
+                  todas las competencias y qué hacer. El detalle estadístico y la
+                  corrección quedan plegados: el humano sigue en el ciclo, pero
+                  sin un formulario en primer plano. */}
               <div className="tarjeta">
-                {/* Serie (con historial importado): de feat/historial. Explicación
-                    y corrección con motivo: de la revisión humana de la IA. */}
+                <h2 style={{ marginTop: 0, marginBottom: 6 }}>{filas.find((f) => f.cedula === sel.cedula)?.nombre_completo || sel.cedula}</h2>
+                <EstadoPersona sel={sel} />
                 <SerieDesempeno sel={sel} />
-                <ExplicacionEstadistica sel={sel} />
-                {esAdmin && <CorregirClasificacion key={sel.id} sel={sel} alGuardar={async()=>{await cargar();await elegir(sel.cedula);}} />}
               </div>
               <div className="tarjeta">
-                <CursosSugeridos cedula={sel.cedula} />
+                <CompetenciasYCursos cedula={sel.cedula} />
+              </div>
+              <div className="tarjeta">
+                <details>
+                  <summary>Ver detalle del modelo</summary>
+                  <ExplicacionEstadistica sel={sel} />
+                </details>
+                {esAdmin && (corrigiendo
+                  ? <CorregirClasificacion key={sel.id} sel={sel} alGuardar={async()=>{await cargar();await elegir(sel.cedula);}} />
+                  : <button className="enlace" style={{ fontSize: 13, marginTop: 8 }} onClick={() => setCorrigiendo(true)}>
+                      ¿No coincide con lo que ves? Revisar la clasificación</button>)}
               </div>
             </>
           )}

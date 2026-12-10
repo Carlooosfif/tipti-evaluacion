@@ -3,7 +3,7 @@ import json
 import os
 import time
 from decimal import Decimal, ROUND_HALF_UP
-from . import db, modelo, explicaciones
+from . import db, modelo, explicaciones, periodo
 
 K_DEFAULT = 3
 CONFIG = {'meta':4, 'pesos':'1/n', 'umbral':0.30, 'k':3, 'ventana_evaluaciones':3,
@@ -70,19 +70,22 @@ def enriquecer(planes, presupuesto=60):
             plan['uso_llm'] = {'estado':'circuito_abierto' if circuito_abierto else 'presupuesto_agotado'}
     return planes
 
-def brechas_persona(cedula):
-    """Brechas de competencias de UNA persona con la misma regla que el análisis:
-    promedio de sus últimas 3 evaluaciones cerradas (24 meses) por competencia
-    de su formato actual, frente a la meta 4. Para los cursos sugeridos."""
-    filas = db.ejecutar('''WITH recientes AS (
-       SELECT e.id,
+def perfil_competencias(cedula):
+    """Competencias de UNA persona con la misma regla que el análisis: promedio
+    de sus últimas 3 evaluaciones cerradas con competencias (24 meses) por
+    competencia de su formato actual, frente a la meta 4. Devuelve también de
+    qué períodos salen los datos y su formato (2026-12-10: ficha para RRHH)."""
+    params = (cedula, os.getenv('ANALYTICS_DEMO','0')=='1')
+    recientes = '''WITH recientes AS (
+       SELECT e.id, e.anio, e.numero_periodo, cp.frecuencia::text AS frecuencia,
          row_number() OVER (ORDER BY e.anio DESC, e.numero_periodo::numeric/cp.periodos_por_anio DESC, e.id DESC) AS rn
        FROM evaluaciones e JOIN config_periodo cp ON cp.id=e.periodo_id
        WHERE e.cedula=%s AND e.estado='lista' AND e.usa_competencias AND e.cerrada_en IS NOT NULL
          AND cp.estado='cerrado'
          AND (make_date(e.anio,e.numero_periodo*(12/cp.periodos_por_anio),1)+interval '1 month'-interval '1 day')
              >= current_date-interval '24 months'
-         AND (NOT e.es_muestra OR %s)), por_eval AS (
+         AND (NOT e.es_muestra OR %s))'''
+    filas = db.ejecutar(recientes + ''', por_eval AS (
        SELECT r.id, dc.competencia, avg(dc.puntaje)::float AS puntaje
        FROM recientes r JOIN detalle_competencias dc ON dc.evaluacion_id=r.id
        WHERE r.rn<=3 AND dc.puntaje IS NOT NULL GROUP BY r.id, dc.competencia)
@@ -92,10 +95,34 @@ def brechas_persona(cedula):
                                  JOIN formatos f ON f.codigo=c.formato_codigo
                                  JOIN catalogo_competencias cc ON cc.formato_id=f.id
                                 WHERE c.cedula=%s)
-       GROUP BY p.competencia ORDER BY p.competencia''',
-       (cedula, os.getenv('ANALYTICS_DEMO','0')=='1', cedula), fetch=True)
-    return [dict(competencia=f['competencia'], puntaje=round(f['puntaje'], 4),
-                 brecha=round(max(0, 4-f['puntaje']), 6), n_evaluaciones=f['n']) for f in filas]
+       GROUP BY p.competencia ORDER BY p.competencia''', params + (cedula,), fetch=True)
+    per = db.ejecutar(recientes + ' SELECT anio, numero_periodo, frecuencia FROM recientes WHERE rn<=3 ORDER BY rn DESC',
+                      params, fetch=True)
+    fmt = db.ejecutar('SELECT formato_codigo FROM colaboradores WHERE cedula=%s', (cedula,), fetch=True)
+    return {'competencias': [dict(competencia=f['competencia'], puntaje=round(f['puntaje'], 4),
+                                  brecha=round(max(0, 4-f['puntaje']), 6), n_evaluaciones=f['n']) for f in filas],
+            'periodos': [periodo.etiqueta_periodo(x['anio'], x['numero_periodo'], x['frecuencia']) for x in per],
+            'formato': fmt[0]['formato_codigo'] if fmt else None}
+
+
+def brechas_persona(cedula):
+    return perfil_competencias(cedula)['competencias']
+
+
+def situacion_persona(cedula):
+    """Tendencia vigente (la corregida por RRHH manda) y último resultado general."""
+    f = db.ejecutar('''SELECT COALESCE(etiqueta_corregida, etiqueta_modelo)::text AS etiqueta,
+                              (features->>'ultimo')::float AS ultimo
+                         FROM clasificaciones_tendencia WHERE cedula=%s
+                        ORDER BY generado_en DESC LIMIT 1''', (cedula,), fetch=True)
+    return dict(f[0]) if f else None
+
+
+def catalogo_semantico():
+    """Cursos internos (cargados por CSV) con su similitud guardada."""
+    return db.ejecutar('''SELECT id, nombre, proveedor, enlace, duracion_horas::float AS duracion_horas, semantica
+                            FROM catalogo_intervenciones
+                           WHERE activo AND semantica IS NOT NULL ORDER BY id''', fetch=True)
 
 
 def ejecutar_analisis():

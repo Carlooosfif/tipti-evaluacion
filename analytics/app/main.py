@@ -7,6 +7,7 @@ nunca habla directo con este servicio). Autenticación entre servicios por
 token compartido en cabecera X-Service-Token.
 """
 import os
+import re
 from fastapi import FastAPI, HTTPException, Header, Depends, Query
 from pydantic import BaseModel
 
@@ -172,10 +173,13 @@ def sugerencia_meta(p: PedidoMetas):
 
 
 @app.get('/cursos/persona/{cedula}', dependencies=[Depends(autenticar)])
-def cursos_persona(cedula: str):
-    """2026-12-09: cursos sugeridos al abrir la analítica de una persona. Busca
-    en Coursera y Udemy para sus competencias con mayor brecha; solo sugiere."""
-    if not cedula or len(cedula) > 15:
+def cursos_persona(cedula: str, refrescar: bool = False, cursos: bool = True):
+    """Ficha de competencias y cursos de una persona para RRHH (2026-12-10):
+    todas sus competencias, cuáles reforzar según brecha y tendencia, cursos
+    internos primero y luego Coursera y Udemy. `refrescar` = «Buscar de nuevo»."""
+    if not re.fullmatch(r'[0-9A-Za-z-]{1,15}', cedula):
         raise HTTPException(422, 'Cédula inválida')
-    return {'cedula': cedula, **busqueda_cursos.cursos_para_persona(recomendador.brechas_persona(cedula))}
+    return {'cedula': cedula, **busqueda_cursos.cursos_para_persona(
+        recomendador.perfil_competencias(cedula), recomendador.situacion_persona(cedula),
+        catalogo=recomendador.catalogo_semantico() if cursos else (), refrescar=refrescar, con_cursos=cursos)}
 

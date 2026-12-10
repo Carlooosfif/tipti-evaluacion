@@ -26,3 +26,15 @@ test.each(['', '../modelo', 'a'.repeat(16), '09 12'])('cédula inválida %j: 400
   expect(error.status).toBe(400);
   expect(global.fetch).not.toHaveBeenCalled();
 });
+
+test('«Buscar de nuevo» pide refrescar la búsqueda; otro valor no', async () => {
+  await ctrl.cursosPersona({ params: { cedula: '0912345678' }, query: { refrescar: '1' } }, { json: () => {} }, () => {});
+  expect(global.fetch.mock.calls[0][0]).toMatch(/\/cursos\/persona\/0912345678\?refrescar=true$/);
+  await ctrl.cursosPersona({ params: { cedula: '0912345678' }, query: { refrescar: 'x&y' } }, { json: () => {} }, () => {});
+  expect(global.fetch.mock.calls[1][0]).toMatch(/\/cursos\/persona\/0912345678$/);
+});
+
+test('solo=competencias pide la ficha sin buscar cursos', async () => {
+  await ctrl.cursosPersona({ params: { cedula: '0912345678' }, query: { solo: 'competencias' } }, { json: () => {} }, () => {});
+  expect(global.fetch.mock.calls[0][0]).toMatch(/\/cursos\/persona\/0912345678\?cursos=false$/);
+});

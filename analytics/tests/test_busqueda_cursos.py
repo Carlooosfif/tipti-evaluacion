@@ -98,26 +98,122 @@ def test_cache_por_fuente_y_competencia_no_guarda_fallos():
     bc._cache.clear()
 
 
-def test_cursos_para_persona_ordena_por_brecha_y_explica():
-    brechas = [{'competencia': 'Comunicación', 'puntaje': 3.5, 'brecha': 0.5, 'n_evaluaciones': 3},
-               {'competencia': 'Liderazgo', 'puntaje': 2.8, 'brecha': 1.2, 'n_evaluaciones': 2},
-               {'competencia': 'Ética', 'puntaje': 4.6, 'brecha': 0, 'n_evaluaciones': 3}]
-    pedidas = []
-
-    def falso(competencias):
-        pedidas.append(competencias)
+def _falso(pedidas):
+    def f(competencias, refrescar=False):
+        pedidas.append((list(competencias), refrescar))
         return {'candidatos': [
             {'competencia': 'Comunicación', 'titulo': 'C', 'proveedor': 'Coursera', 'enlace': 'https://www.coursera.org/learn/c'},
             {'competencia': 'Liderazgo', 'titulo': 'U', 'proveedor': 'Udemy', 'enlace': 'https://www.udemy.com/course/u/'},
             {'competencia': 'Liderazgo', 'titulo': 'L', 'proveedor': 'Coursera', 'enlace': 'https://www.coursera.org/learn/l'}],
             'avisos': []}
-    r = bc.cursos_para_persona(brechas, buscar_fn=falso)
-    assert pedidas == [['Liderazgo', 'Comunicación']]   # sin la que no tiene brecha, mayor brecha primero
-    assert [c['titulo'] for c in r['cursos']] == ['L', 'U', 'C']
-    assert 'Brecha de 1.20 en «Liderazgo»: promedio 2.80 frente a la meta 4 en sus últimas 2 evaluaciones.' == r['cursos'][0]['razon']
-    sin = bc.cursos_para_persona([{'competencia': 'Ética', 'puntaje': 4.5, 'brecha': 0}], buscar_fn=falso)
-    assert sin['cursos'] == [] and 'Sin brechas' in sin['mensaje']
+    return f
 
+
+COMPS = [{'competencia': 'Comunicación', 'puntaje': 3.5, 'brecha': 0.5, 'n_evaluaciones': 3},
+         {'competencia': 'Liderazgo', 'puntaje': 2.8, 'brecha': 1.2, 'n_evaluaciones': 2},
+         {'competencia': 'Ética', 'puntaje': 4.6, 'brecha': 0, 'n_evaluaciones': 3},
+         {'competencia': 'Agilidad', 'puntaje': 4.0, 'brecha': 0, 'n_evaluaciones': 3}]
+
+
+def test_estable_refuerza_solo_bajo_meta_y_muestra_todas():
+    pedidas = []
+    r = bc.cursos_para_persona({'competencias': COMPS, 'periodos': ['2026-Q2'], 'formato': 'F1'},
+                               {'etiqueta': 'estable', 'ultimo': 3.8}, buscar_fn=_falso(pedidas))
+    assert pedidas == [([('Liderazgo', 'intermedio'), ('Comunicación', 'avanzado')], False)]
+    assert [c['competencia'] for c in r['competencias']] == ['Ética', 'Agilidad', 'Comunicación', 'Liderazgo']
+    assert [c['estado'] for c in r['competencias']] == ['en_meta', 'en_meta', 'bajo_meta', 'bajo_meta']
+    assert [c['titulo'] for c in r['cursos']] == ['L', 'U', 'C']
+    assert r['cursos'][0]['razon'] == 'Liderazgo: 2.8 de 4. Nivel intermedio.'
+    assert r['por_que'] == 'Están bajo la meta: Liderazgo, Comunicación.'
+
+
+def test_declive_completa_con_las_mas_bajas_y_nivel_introductorio():
+    """Caso de la prueba de Valeria: 0 en una evaluación solo de objetivos.
+    Sus competencias casi no tienen brecha, pero su tendencia es declive."""
+    pedidas = []
+    comps = [{'competencia': 'Agilidad', 'puntaje': 3.125, 'brecha': 0.875, 'n_evaluaciones': 2},
+             {'competencia': 'Determinación', 'puntaje': 4.0, 'brecha': 0, 'n_evaluaciones': 2},
+             {'competencia': 'Innovación', 'puntaje': 4.0, 'brecha': 0, 'n_evaluaciones': 2},
+             {'competencia': 'Ética', 'puntaje': 4.5, 'brecha': 0, 'n_evaluaciones': 2}]
+    r = bc.cursos_para_persona({'competencias': comps}, {'etiqueta': 'declive', 'ultimo': 0.0},
+                               buscar_fn=_falso(pedidas), refrescar=True)
+    assert pedidas == [([('Agilidad', 'introductorio'), ('Determinación', 'introductorio'),
+                         ('Innovación', 'introductorio')], True)]
+    refuerzo = {c['competencia']: c['reforzar'] for c in r['competencias']}
+    assert refuerzo == {'Agilidad': 'brecha', 'Determinación': 'tendencia', 'Innovación': 'tendencia', 'Ética': None}
+    assert r['por_que'].startswith('Su resultado general viene bajando (último: 0.00). Está bajo la meta en Agilidad.')
+    assert 'prevención' in r['por_que']
+
+
+def test_ultimo_bajo_meta_general_tambien_alerta():
+    r = bc.cursos_para_persona({'competencias': COMPS[2:]}, {'etiqueta': 'estable', 'ultimo': 2.5},
+                               buscar_fn=_falso([]))
+    assert [c['competencia'] for c in r['competencias'] if c['reforzar']] == ['Ética', 'Agilidad']
+    assert r['por_que'].startswith('Su último resultado general (2.50) está bajo la meta de 3.')
+
+
+def test_sin_brechas_ni_alerta_no_busca():
+    pedidas = []
+    r = bc.cursos_para_persona({'competencias': COMPS[2:]}, {'etiqueta': 'mejora_sostenida', 'ultimo': 4.2},
+                               buscar_fn=_falso(pedidas))
+    assert pedidas == [] and r['cursos'] == [] and 'Cumple la meta' in r['mensaje']
+    assert len(r['competencias']) == 2
+    vacio = bc.cursos_para_persona({'competencias': []}, None, buscar_fn=_falso(pedidas))
+    assert pedidas == [] and 'Todavía no tiene' in vacio['mensaje']
+
+
+def test_internos_primero_por_similitud_en_su_formato():
+    def sem(f, comp, s):
+        return {'competencias': [{'formato': f, 'competencia': comp, 'similitud': s}]}
+    catalogo = [{'id': 1, 'nombre': 'Taller interno de liderazgo', 'proveedor': 'Tipti', 'enlace': 'https://intra/1',
+                 'semantica': sem('F1', 'Liderazgo', 0.62)},
+                {'id': 2, 'nombre': 'Otro formato', 'proveedor': 'Tipti', 'enlace': None,
+                 'semantica': sem('F2', 'Liderazgo', 0.9)},
+                {'id': 3, 'nombre': 'Poco relacionado', 'proveedor': 'Tipti', 'enlace': None,
+                 'semantica': sem('F1', 'Liderazgo', 0.12)}]
+    r = bc.cursos_para_persona({'competencias': COMPS, 'formato': 'F1'}, {'etiqueta': 'estable', 'ultimo': 3.6},
+                               buscar_fn=_falso([]), catalogo=catalogo)
+    assert [c['titulo'] for c in r['internos']] == ['Taller interno de liderazgo']
+    assert r['internos'][0]['interno'] and r['internos'][0]['razon'].startswith('Liderazgo:')
+    assert all(not c.get('interno') for c in r['cursos'])
+
+
+def test_nivel_del_curso():
+    assert bc.nivel_curso(2.5, 'estable') == 'introductorio'
+    assert bc.nivel_curso(0.3, 'declive') == 'introductorio'
+    assert bc.nivel_curso(1.2, 'volatil') == 'intermedio'
+    assert bc.nivel_curso(0.4, None) == 'avanzado'
+
+
+def test_cache_por_nivel_y_buscar_de_nuevo():
+    bc._cache.clear()
+    llamadas = []
+
+    def f(c, nivel=None):
+        llamadas.append((c, nivel))
+        return [{'competencia': c, 'titulo': 't', 'proveedor': 'Coursera', 'enlace': f'https://www.coursera.org/learn/{len(llamadas)}'}]
+    bc.buscar([('Ventas', 'avanzado')], fuentes=('Coursera',), f_coursera=f)
+    bc.buscar([('Ventas', 'avanzado')], fuentes=('Coursera',), f_coursera=f)
+    assert llamadas == [('Ventas', 'avanzado')]                     # segunda vez desde la caché
+    bc.buscar([('Ventas', 'introductorio')], fuentes=('Coursera',), f_coursera=f)
+    assert len(llamadas) == 2                                       # otro nivel, otra búsqueda
+    r = bc.buscar([('Ventas', 'avanzado')], fuentes=('Coursera',), f_coursera=f, refrescar=True)
+    assert len(llamadas) == 3 and r['candidatos'][0]['enlace'].endswith('/3')
+    assert bc.buscar([('Ventas', 'avanzado')], fuentes=('Coursera',), f_coursera=f)['candidatos'][0]['enlace'].endswith('/3')
+    bc._cache.clear()
+
+
+def test_el_nivel_viaja_en_el_pedido(monkeypatch):
+    monkeypatch.setenv('AZURE_OPENAI_API_KEY', 'k')
+    monkeypatch.setenv('AZURE_OPENAI_ENDPOINT', 'https://recurso.openai.azure.com')
+    cuerpos = []
+
+    def enviar(url, cuerpo, cab, t):
+        cuerpos.append(cuerpo)
+        return {'output': [{'type': 'message', 'content': [{'annotations': [
+            {'type': 'url_citation', 'url': 'https://www.coursera.org/learn/agile', 'title': 'Agile | Coursera'}]}]}]}
+    r = bc.busqueda_web('Agilidad', 'Coursera', enviar=enviar, nivel='introductorio')
+    assert 'introductorio' in cuerpos[0]['input'] and r[0]['nivel'] == 'introductorio'
 
 
 def test_sin_citas_es_aviso_y_no_se_guarda_en_cache(monkeypatch):
@@ -133,3 +229,10 @@ def test_sin_citas_es_aviso_y_no_se_guarda_en_cache(monkeypatch):
 
 def test_subdominio_de_idioma_de_coursera_se_normaliza():
     assert bc.verificar('https://es.coursera.org/learn/liderazgo', 'Coursera') == 'https://www.coursera.org/learn/liderazgo'
+
+
+def test_sin_cursos_devuelve_la_ficha_sin_buscar():
+    pedidas = []
+    r = bc.cursos_para_persona({'competencias': COMPS}, {'etiqueta': 'estable', 'ultimo': 3.8},
+                               buscar_fn=_falso(pedidas), con_cursos=False)
+    assert pedidas == [] and r['cursos_pendientes'] and r['por_que'] and len(r['competencias']) == 4
