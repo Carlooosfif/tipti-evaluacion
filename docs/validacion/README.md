@@ -26,6 +26,16 @@ Volver a correr el escaneo después de desplegar para la evidencia final.
 
 **Segundo escaneo (2026-12-09 18:55, `zap-20261209-1855.html`):** otra vez 0 FAIL. La página principal ya sale con todas las cabeceras. Lo que siguió marcando venía de la **caché de Cloudflare** («Retrieved from Cache»): los assets y `robots.txt` se sirvieron con las cabeceras viejas. Se agregó un `robots.txt` real (`Disallow: /`, la app es privada) y el HTML pasa a `no-cache, no-store, must-revalidate`. Antes del escaneo final hay que vaciar la caché en Cloudflare (*Caching → Configuration → Purge Everything*). Se acepta `style-src 'unsafe-inline'`, que React y el botón de Google necesitan.
 
+**Escaneo final de RNF-01 (2026-12-09 19:03, `zap-20261209-1903.html`): 0 FAIL, 61 PASS, 7 WARN. Cumple** el criterio de 0 alertas High. Las 7 advertencias que quedan están aceptadas con motivo:
+
+| Advertencia | Decisión |
+|---|---|
+| Non-Storable Content, Retrieved from Cache | Intencional: el HTML no se guarda en caché y los assets con huella sí (Cloudflare) |
+| CSP: style-src unsafe-inline | La necesitan los estilos de React y el botón de Google; los scripts no admiten inline |
+| Cross-Origin-Embedder-Policy | `require-corp` rompería Google Identity |
+| Permissions Policy en el JS | Corregida después del escaneo; solo aplica a documentos |
+| Timestamp Disclosure, Modern Web Application | Informativas, sin riesgo |
+
 ## RNF-03 — Carga con 25 usuarios
 1. Entrar como **administrador**, F12 → Consola → `localStorage.getItem('token')` y copiar el valor (dura 8 h; no compartirlo).
 2. `.\validacion\carga\ejecutar-carga.ps1 -Token "<token>" -Anio 2026 -Trimestre 1`
