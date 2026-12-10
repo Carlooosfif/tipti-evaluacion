@@ -1,0 +1,17 @@
+{
+  "fecha": "2026-12-09T19:25-05:00",
+  "destino": "https://tipti-evaluacion.com (a través de Cloudflare)",
+  "metodo": "Script en el navegador con sesión de administrador: 25 usuarios virtuales (lista + detalle con pausas de 2 a 5 s) y 2 de reportes (PDF + consolidado 2026-Q3 cada 5 s), 3 minutos. Solo lectura.",
+  "datos": "Base de demostración: 51 evaluaciones",
+  "peticiones": 2676,
+  "errores": 0,
+  "milisegundos": {
+    "lista":       {"n": 1270, "promedio": 37, "p50": 34, "p90": 39, "p95": 42, "max": 327},
+    "detalle":     {"n": 1270, "promedio": 35, "p50": 33, "p90": 36, "p95": 39, "max": 326},
+    "pdf":         {"n": 68,   "promedio": 48, "p50": 42, "p90": 52, "p95": 81, "max": 164},
+    "consolidado": {"n": 68,   "promedio": 41, "p50": 39, "p90": 46, "p95": 49, "max": 87}
+  },
+  "metas_anteproyecto_p95_ms": {"lista": 2000, "pdf": 5000, "consolidado": 15000},
+  "cumple": true,
+  "limitaciones": "Volumen de demostración (51 evaluaciones, no 292 personas); el navegador comparte conexiones HTTP/2, por lo que la concurrencia real en el servidor puede ser menor que 25; no se midió el guardado parcial (escritura). El script k6 de validacion/carga mide el mismo escenario desde fuera."
+}

@@ -45,6 +45,9 @@ def test_sin_necesidad():
 
 def test_embeddings_offline_reales():
     # Se ejecuta también en un contenedor --network none, sin caché del host.
+    # Necesita sentence-transformers (requirements-semantic.txt, solo en la
+    # imagen): en el CI ligero, sin PyTorch, se omite en vez de fallar.
+    pytest.importorskip('sentence_transformers')
     a=semantica.vector('Comunicación y escucha activa para trabajar en equipo')
     b=semantica.vector('Escuchar al equipo y comunicar las tareas')
     assert len(a)==384 and float(a@b)>.30

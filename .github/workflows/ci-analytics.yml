@@ -12,7 +12,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
-      - run: pip install -r requirements.txt pytest pytest-cov
+      # httpx: lo exige el TestClient de FastAPI (pruebas de la API de recomendaciones).
+      - run: pip install -r requirements.txt pytest pytest-cov httpx
       - name: Pruebas unitarias con cobertura
         run: python -m pytest tests/ --cov=app --cov-report=term
       - name: Verificar imagen Docker

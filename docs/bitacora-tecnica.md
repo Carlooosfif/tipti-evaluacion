@@ -2747,3 +2747,7 @@ La rama del 9/11 (KAN-102 y lote 3 parcial: A01, A04, A05, A07; A02 y A03 parcia
 **Test.** `nginxCabeceras.test.js` (10). La sintaxis de Nginx no se pudo validar en la VM; se valida al desplegar, porque el contenedor `frontend` no arranca si el archivo está mal.
 
 **Cierre de RNF-01 (2026-12-09).** Tras desplegar y vaciar la caché de Cloudflare, el escaneo final dio 0 FAIL, 61 PASS y 7 WARN, todas aceptadas con motivo (`docs/validacion/README.md`). Se añadió Permissions-Policy a los assets. Evidencias: `docs/validacion/evidencias/zap-20261209-*.html`.
+
+## 2026-12-09 — CI en rojo desde el merge de IA: dos causas del entorno, no del código
+**ci-analytics.** El `TestClient` de FastAPI exige `httpx`, que el CI no instalaba, y `test_embeddings_offline_reales` necesita `sentence-transformers`, que solo está en la imagen (`requirements-semantic.txt`). Ahora el workflow instala `httpx` y la prueba de embeddings se omite (`importorskip`) cuando falta la librería; se sigue ejecutando en el contenedor. Cobertura de `analytics` en ese CI: **71 %** (RNF-04, meta del 70 %).
+**ci-rbac-e2e.** Las comprobaciones de RBAC pasaron todas. La que falló fue la prueba de migración de fases (`fases.pg.mjs`): hace `git show 4927918:db/schema.sql` y el `checkout` superficial del CI no trae ese commit. Ahora usa `fetch-depth: 0`.

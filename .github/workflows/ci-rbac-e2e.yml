@@ -23,7 +23,11 @@ jobs:
     timeout-minutes: 20
     defaults: { run: { working-directory: backend } }
     steps:
+      # Historia completa: la prueba de migración de fases (fases.pg.mjs) lee el
+      # schema.sql de un commit anterior con `git show`; con el clon superficial
+      # por defecto ese commit no existe y la e2e fallaba sin ser un defecto.
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: backend/package-lock.json }
       # Hace falta el backend instalado: la prueba lee la lista de rutas del
