@@ -75,7 +75,7 @@ export function EstadoPersona({ sel }) {
     : `Pasó de ${ant.toFixed(2)} a ${ult.toFixed(2)} en el último período.`;
   return <div className={`aviso ${e.clase}`} role="status" style={{ marginTop: 0 }}>
     <strong>{e.icono} {e.titulo}</strong>: su resultado {TENDENCIA[vigente] || 'no tiene tendencia clara'}
-    {sel.atencion !== 'sin_alerta' && sel.razon_atencion ? ` (${sel.razon_atencion})` : ''}. {cambio}
+    {sel.atencion !== 'sin_alerta' && sel.razon_atencion ? ` — ${sel.razon_atencion}` : ''}. {cambio}
     {sel.etiqueta_corregida && <div style={{ fontSize: 12.5 }}>Clasificación revisada por RRHH.</div>}
   </div>;
 }
