@@ -57,7 +57,7 @@ export default function Administradores() {
 
   return (
     <>
-      <h1>Administradores</h1>
+      <h1>Cuentas de RRHH</h1>
       <p style={{ color: 'var(--gris)', marginTop: -8 }}>
         Cuentas de RRHH que operan el proceso de evaluación. El acceso lo valida Google
         (dominios de acceso); aquí solo se decide quién es administrador y si está activo.
@@ -65,8 +65,8 @@ export default function Administradores() {
       {msj && <div className={`aviso ${msj.tipo}`} role="status">{msj.texto}</div>}
 
       <div className="tarjeta" style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
-        <div style={{ flex: 1 }}><strong>{filas.length}</strong> administradores</div>
-        <button className="boton" onClick={() => setForm(VACIO)}>Crear administrador</button>
+        <div style={{ flex: 1 }}><strong>{filas.length}</strong> cuentas de RRHH</div>
+        <button className="boton" onClick={() => setForm(VACIO)}>Crear cuenta de RRHH</button>
       </div>
 
       <div className="tarjeta tabla-larga" style={{ padding: 0 }}>

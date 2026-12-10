@@ -11,6 +11,13 @@ export const ADMIN = 'administrador';
 export const EVALUADOR = 'evaluador';
 export const LECTURA = 'lectura';
 
+// Nombre visible de cada rol (2026-12-10). Los códigos internos no cambian:
+// superadministrador = Admin (Sistemas), administrador = RRHH.
+const ETIQUETAS = { [SUPERADMIN]: 'Admin', [ADMIN]: 'RRHH', [EVALUADOR]: 'Evaluador', [LECTURA]: 'Lectura' };
+export function etiquetaRol(rol) {
+  return ETIQUETAS[rol] || rol || '—';
+}
+
 // Pantalla de llegada de cada rol. Necesaria desde la separación de funciones:
 // antes cualquier rol no autorizado acababa en /evaluaciones, y para el
 // superadministrador esa pantalla es justamente un 403.

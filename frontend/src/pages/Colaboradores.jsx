@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { etiquetaRol } from '../roles.js';
 import { api, enviarArchivo } from '../api.js';
 import CargaHistorial, { descargarCsv } from '../components/CargaHistorial.jsx';
 
@@ -253,7 +254,7 @@ export default function Colaboradores() {
         <select style={{ width: 160 }} value={filtros.rol} aria-label="Filtrar por rol"
           onChange={(e) => aplicarFiltros({ ...filtros, rol: e.target.value })}>
           <option value="">Todos los roles</option>
-          <option value="administrador">Administrador</option>
+          <option value="administrador">RRHH</option>
           <option value="evaluador">Evaluador</option>
           <option value="lectura">Lectura</option>
         </select>
@@ -273,7 +274,7 @@ export default function Colaboradores() {
               <td>{c.area}</td>
               <td>{c.nivel}</td>
               <td>{c.formato_codigo}</td>
-              <td style={{ textTransform: 'capitalize' }}>{c.rol || '—'}</td>
+              <td>{c.rol ? etiquetaRol(c.rol) : '—'}</td>
               <td>{c.jefe_reporte || '—'}
                 <div style={{ fontSize: 12, color: 'var(--gris)' }}>{c.correo_evaluador || ''}</div></td>
             </tr>))}

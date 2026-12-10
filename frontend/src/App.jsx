@@ -19,7 +19,7 @@ import Reportes from './pages/Reportes.jsx';
 import Auditoria from './pages/Auditoria.jsx';
 import ConfiguracionNegocio from './pages/ConfiguracionNegocio.jsx';
 import Administradores from './pages/Administradores.jsx';
-import { SUPERADMIN, ADMIN, EVALUADOR, LECTURA, inicioPara } from './roles.js';
+import { SUPERADMIN, ADMIN, EVALUADOR, LECTURA, inicioPara, etiquetaRol } from './roles.js';
 
 // Guard de sesión + rol: las rutas declaran qué roles las ven; el backend
 // vuelve a verificar todo (la UI solo evita pantallas sin sentido). Quien no
@@ -37,7 +37,7 @@ function Protegida({ roles, children }) {
 // administrador (RRHH) ve todo lo operativo y nada de lo anterior.
 const NAV = [
   { to: '/configuracion', label: 'Configuración del negocio', roles: [SUPERADMIN] },
-  { to: '/administradores', label: 'Administradores', roles: [SUPERADMIN] },
+  { to: '/administradores', label: 'Cuentas de RRHH', roles: [SUPERADMIN] },
   { to: '/inicio', label: 'Inicio', roles: [ADMIN] },
   { to: '/objetivos', label: 'Objetivos', roles: [ADMIN, EVALUADOR] },
   { to: '/plantillas-objetivos', label: 'Objetivos de mi equipo', roles: [EVALUADOR] },
@@ -94,7 +94,7 @@ export default function App() {
         {u && (
           <header className="header-bar">
             <div className="usuario">
-              <div className="nombre">{u.nombre}<span><span className="badge-rol">{u.rol}</span></span></div>
+              <div className="nombre">{u.nombre}<span><span className="badge-rol">{etiquetaRol(u.rol)}</span></span></div>
               <div className="avatar" aria-hidden="true">{iniciales(u.nombre)}</div>
             </div>
           </header>

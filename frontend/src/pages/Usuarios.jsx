@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { etiquetaRol } from '../roles.js';
 import { api } from '../api.js';
 
 // ============================================================================
@@ -122,7 +123,7 @@ export default function Usuarios() {
                 <div style={{ fontSize: 12, color: 'var(--gris)' }}>{u.correo}</div></td>
               <td>{u.area || '—'}</td>
               <td>{u.formato_codigo || '—'}</td>
-              <td style={{ textTransform: 'capitalize' }}>{u.rol}</td>
+              <td>{etiquetaRol(u.rol)}</td>
               <td>{u.jefe_reporte || '—'}</td>
               <td><span className={`chip ${u.origen}`}>{u.origen}</span></td>
               <td><span className={`chip ${u.activo_app ? 'lista' : 'atencion_prioritaria'}`}>

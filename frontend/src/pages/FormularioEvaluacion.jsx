@@ -261,7 +261,7 @@ export default function FormularioEvaluacion() {
   return (
     <div className="grid-2">
       <div>
-        {!ev.cerrada_en && ev.periodo_estado === 'cerrado' && <p role="status">El período está cerrado; pide al administrador que lo reabra para completar esta evaluación</p>}
+        {!ev.cerrada_en && ev.periodo_estado === 'cerrado' && <p role="status">El período está cerrado; pide a RRHH que lo reabra para completar esta evaluación</p>}
         {enDefinicion && (
           <div className="aviso" role="status">
             El período está en definición de objetivos: la evaluación todavía no ha comenzado.
@@ -277,7 +277,7 @@ export default function FormularioEvaluacion() {
         {ev.estado === 'reabierta' && (
           <div className={`aviso ${ev.plazo_vencido ? 'error' : ''}`} role="status">
             {ev.plazo_vencido
-              ? <>El plazo para editar esta evaluación venció el <strong>{fechaLegible(ev.plazo_edicion_hasta)}</strong>. Pide al administrador que lo extienda.</>
+              ? <>El plazo para editar esta evaluación venció el <strong>{fechaLegible(ev.plazo_edicion_hasta)}</strong>. Pide a RRHH que lo extienda.</>
               : <>Reabierta: se puede editar hasta el <strong>{fechaLegible(ev.plazo_edicion_hasta)}</strong>, inclusive.</>}
           </div>
         )}
