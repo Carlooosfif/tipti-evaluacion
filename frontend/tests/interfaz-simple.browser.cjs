@@ -36,6 +36,7 @@ async function main() {
       } else if (url.pathname === '/api/asignaciones') data = personas;
       else if (url.pathname.endsWith('/evaluadores')) data = evaluadores;
       else if (url.pathname === '/api/formatos') data = url.search ? [] : formatos;
+      else if (url.pathname === '/api/auth/me') data = { usuario: { rol: 'administrador', nombre: 'Admin' } };
       else if (url.pathname === '/api/config-empresa') data = { nombre_empresa: 'Prueba UI', nombre_sistema: 'Evaluaciones', color_primario: '#F26A21', frecuencia_evaluacion: 'trimestral', periodos_por_anio: 4, dias_activacion_periodo: 60 };
       res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(data));
     }
@@ -57,7 +58,7 @@ async function main() {
   const cdp = (method, params) => new Promise((resolve, reject) => { const id = ++seq; pending.set(id, { resolve, reject }); ws.send(JSON.stringify({ id, method, params })); });
   const run = async expression => { const r = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw Error(JSON.stringify(r.exceptionDetails)); return r.result.value; };
   await cdp('Page.enable');
-  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('usuario',JSON.stringify({rol:'administrador',nombre:'Admin'}));localStorage.setItem('token','prueba-ui');window.alert=()=>{throw Error('Diálogo inesperado')};" });
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('token','prueba-ui');window.alert=()=>{throw Error('Diálogo inesperado')};" });
   await cdp('Page.navigate', { url: base + '/asignaciones' });
   await hasta(() => run("document.querySelectorAll('tbody tr').length === 3"));
   const set = async (selector, value, tag = 'HTMLInputElement') => run(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); Object.getOwnPropertyDescriptor(${tag}.prototype,'value').set.call(el,${JSON.stringify(value)}); el.dispatchEvent(new Event(${JSON.stringify(tag === 'HTMLSelectElement' ? 'change' : 'input')},{bubbles:true})); })()`);

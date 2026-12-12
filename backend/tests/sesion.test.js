@@ -452,3 +452,13 @@ describe('H2 — invalidar durante una lectura pendiente', () => {
     expect(repo.estadoAutorizacion).toHaveBeenCalledTimes(1);
   });
 });
+
+// 2026-12-12: /auth/me devuelve solo lo que el frontend pinta, con el rol
+// vigente que puso requireAuth; nunca la generación ni las fechas del token.
+test('GET /auth/me: usuario saneado, sin gen/iat/exp', () => {
+  const ctrl = require('../src/controllers/auth.controller');
+  let cuerpo;
+  ctrl.me({ user: { correo: 'a@x.com', nombre: 'Ana', rol: 'evaluador', cedula: '1', gen: 3, iat: 1, exp: 2 } },
+    { json: (b) => { cuerpo = b; } });
+  expect(cuerpo).toEqual({ usuario: { correo: 'a@x.com', nombre: 'Ana', rol: 'evaluador', cedula: '1' } });
+});

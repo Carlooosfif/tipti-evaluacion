@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { sesion } from './api.js';
+import { useAuth } from './auth.jsx';
 import { cargarConfigEmpresa, configEmpresa } from './empresa.js';
 import Login from './pages/Login.jsx';
 import Inicio from './pages/Inicio.jsx';
@@ -21,14 +22,17 @@ import ConfiguracionNegocio from './pages/ConfiguracionNegocio.jsx';
 import Administradores from './pages/Administradores.jsx';
 import { SUPERADMIN, ADMIN, EVALUADOR, LECTURA, inicioPara, etiquetaRol } from './roles.js';
 
-// Guard de sesión + rol: las rutas declaran qué roles las ven; el backend
-// vuelve a verificar todo (la UI solo evita pantallas sin sentido). Quien no
-// tiene la pantalla va a SU inicio, no a una ruta fija que podría darle 403.
+// Guard de rol dentro del layout ya autenticado: las rutas declaran qué roles
+// las ven; el backend vuelve a verificar todo. Quien no tiene la pantalla va a
+// SU inicio, no a una ruta fija que podría darle 403.
 function Protegida({ roles, children }) {
-  const u = sesion.usuario();
-  if (!u) return <Navigate to="/" replace />;
-  if (roles && !roles.includes(u.rol)) return <Navigate to={inicioPara(u.rol)} replace />;
+  const { usuario } = useAuth();
+  if (roles && !roles.includes(usuario.rol)) return <Navigate to={inicioPara(usuario.rol)} replace />;
   return children;
+}
+
+function Cargando() {
+  return <div className="pantalla-centro" role="status" aria-busy="true">Verificando tu sesión…</div>;
 }
 
 // Navegación declarada una sola vez: cada ítem sabe a qué roles se muestra.
@@ -57,70 +61,100 @@ function iniciales(nombre) {
     .split(' ').filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('');
 }
 
-export default function App() {
-  // App no tiene estado propio de sesión: sesion.usuario() lee localStorage en
-  // cada render. useLocation() nos suscribe a los cambios de ruta del router,
-  // así que al hacer login (que navega a otra ruta) App SÍ vuelve a
-  // renderizarse y el sidebar aparece sin necesidad de recargar la página.
-  useLocation();
-  const u = sesion.usuario();
-  // Marca de empresa (Fase 1 de generalización): se carga una vez al montar
-  // (GET /config-empresa es público) y aplica --naranja* dinámicamente; el
-  // logo/nombre se leen del cache local mientras tanto para no parpadear.
+// Layout protegido (sidebar + cabecera). Solo se pinta con una sesión que el
+// backend acaba de confirmar (GET /auth/me): mientras se valida, un loader; sin
+// sesión, a /login. Nunca con datos de una sesión anterior.
+function LayoutProtegido() {
+  const { estado, usuario, reintentar } = useAuth();
+  const ubicacion = useLocation();
+  // Marca de empresa (Fase 1 de generalización): GET /config-empresa es
+  // público; el logo/nombre se leen del cache local mientras tanto.
   const [empresa, setEmpresa] = useState(configEmpresa());
   useEffect(() => { cargarConfigEmpresa().then((cfg) => cfg && setEmpresa(cfg)); }, []);
 
+  if (estado === 'validando') return <Cargando />;
+  if (estado === 'error') {
+    return (
+      <div className="pantalla-centro">
+        <div className="tarjeta" style={{ maxWidth: 420 }}>
+          <p role="alert">No se pudo verificar tu sesión. Revisa tu conexión.</p>
+          <button className="boton" onClick={reintentar}>Reintentar</button>
+        </div>
+      </div>
+    );
+  }
+  if (estado !== 'autenticado' || !usuario) return <Navigate to="/login" replace state={{ desde: ubicacion.pathname }} />;
+  const u = usuario;
+
   return (
     <div className="shell">
-      {u && (
-        <aside className="sidebar">
-          <div className="logo">
-            {empresa?.logo_imagen
-              ? <img src={empresa.logo_imagen} alt="logo" style={{ maxHeight: 32, maxWidth: 120, objectFit: 'contain' }} />
-              : (empresa?.logo_texto || 'tipti')}
-          </div>
-          <nav>
-            {NAV.filter((item) => item.roles.includes(u.rol)).map((item) => (
-              <NavLink key={item.to} to={item.to}
-                className={({ isActive }) => isActive ? 'activo' : ''}>{item.label}</NavLink>
-            ))}
-          </nav>
-          <div className="cerrar-sesion">
-            <a href="#" onClick={(e) => { e.preventDefault(); sesion.cerrar(); }}>Cerrar sesión</a>
-          </div>
-        </aside>
-      )}
+      <aside className="sidebar">
+        <div className="logo">
+          {empresa?.logo_imagen
+            ? <img src={empresa.logo_imagen} alt="logo" style={{ maxHeight: 32, maxWidth: 120, objectFit: 'contain' }} />
+            : (empresa?.logo_texto || 'tipti')}
+        </div>
+        <nav>
+          {NAV.filter((item) => item.roles.includes(u.rol)).map((item) => (
+            <NavLink key={item.to} to={item.to}
+              className={({ isActive }) => isActive ? 'activo' : ''}>{item.label}</NavLink>
+          ))}
+        </nav>
+        <div className="cerrar-sesion">
+          <a href="#" onClick={(e) => { e.preventDefault(); sesion.cerrar(); }}>Cerrar sesión</a>
+        </div>
+      </aside>
       <div className="main-col">
-        {u && (
-          <header className="header-bar">
-            <div className="usuario">
-              <div className="nombre">{u.nombre}<span><span className="badge-rol">{etiquetaRol(u.rol)}</span></span></div>
-              <div className="avatar" aria-hidden="true">{iniciales(u.nombre)}</div>
-            </div>
-          </header>
-        )}
-        <main className="contenido">
-          <Routes>
-            <Route path="/" element={<Login />} />
-            <Route path="/configuracion" element={<Protegida roles={[SUPERADMIN]}><ConfiguracionNegocio /></Protegida>} />
-            <Route path="/administradores" element={<Protegida roles={[SUPERADMIN]}><Administradores /></Protegida>} />
-            <Route path="/inicio" element={<Protegida roles={[ADMIN]}><Inicio /></Protegida>} />
-            <Route path="/evaluaciones" element={<Protegida roles={[ADMIN, EVALUADOR, LECTURA]}><PanelEvaluador /></Protegida>} />
-            <Route path="/evaluaciones/:id" element={<Protegida roles={[ADMIN, EVALUADOR, LECTURA]}><FormularioEvaluacion /></Protegida>} />
-            <Route path="/objetivos" element={<Protegida roles={[ADMIN, EVALUADOR]}><DefinicionObjetivos /></Protegida>} />
-            <Route path="/evaluaciones/:id/objetivos" element={<Protegida roles={[ADMIN, EVALUADOR]}><ObjetivosEvaluacion /></Protegida>} />
-            <Route path="/colaboradores" element={<Protegida roles={[ADMIN]}><Colaboradores /></Protegida>} />
-            <Route path="/asignaciones" element={<Protegida roles={[ADMIN]}><Asignaciones /></Protegida>} />
-            <Route path="/usuarios" element={<Protegida roles={[ADMIN]}><Usuarios /></Protegida>} />
-            <Route path="/admin" element={<Protegida roles={[ADMIN]}><PanelAdmin /></Protegida>} />
-            <Route path="/analitica" element={<Protegida roles={[ADMIN, LECTURA]}><Dashboard /></Protegida>} />
-            <Route path="/plantillas-objetivos" element={<Protegida roles={[EVALUADOR]}><PlantillasObjetivos /></Protegida>} />
-            <Route path="/cursos" element={<Protegida roles={[ADMIN]}><CatalogoCursos /></Protegida>} />
-            <Route path="/reportes" element={<Protegida roles={[ADMIN]}><Reportes /></Protegida>} />
-            <Route path="/auditoria" element={<Protegida roles={[ADMIN]}><Auditoria /></Protegida>} />
-          </Routes>
-        </main>
+        <header className="header-bar">
+          <div className="usuario">
+            <div className="nombre">{u.nombre}<span><span className="badge-rol">{etiquetaRol(u.rol)}</span></span></div>
+            <div className="avatar" aria-hidden="true">{iniciales(u.nombre)}</div>
+          </div>
+        </header>
+        <main className="contenido"><Outlet /></main>
       </div>
     </div>
+  );
+}
+
+// /login es una ruta HERMANA del layout protegido, no hija: nunca se pinta
+// dentro del menú. Con sesión válida, lleva al inicio del rol.
+function RutaLogin() {
+  const { estado, usuario } = useAuth();
+  if (estado === 'validando') return <Cargando />;
+  if (estado === 'autenticado' && usuario) return <Navigate to={inicioPara(usuario.rol)} replace />;
+  return <Login />;
+}
+
+function IrAlInicio() {
+  const { usuario } = useAuth();
+  return <Navigate to={inicioPara(usuario.rol)} replace />;
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<RutaLogin />} />
+      <Route element={<LayoutProtegido />}>
+        <Route path="/" element={<IrAlInicio />} />
+        <Route path="/configuracion" element={<Protegida roles={[SUPERADMIN]}><ConfiguracionNegocio /></Protegida>} />
+        <Route path="/administradores" element={<Protegida roles={[SUPERADMIN]}><Administradores /></Protegida>} />
+        <Route path="/inicio" element={<Protegida roles={[ADMIN]}><Inicio /></Protegida>} />
+        <Route path="/evaluaciones" element={<Protegida roles={[ADMIN, EVALUADOR, LECTURA]}><PanelEvaluador /></Protegida>} />
+        <Route path="/evaluaciones/:id" element={<Protegida roles={[ADMIN, EVALUADOR, LECTURA]}><FormularioEvaluacion /></Protegida>} />
+        <Route path="/objetivos" element={<Protegida roles={[ADMIN, EVALUADOR]}><DefinicionObjetivos /></Protegida>} />
+        <Route path="/evaluaciones/:id/objetivos" element={<Protegida roles={[ADMIN, EVALUADOR]}><ObjetivosEvaluacion /></Protegida>} />
+        <Route path="/colaboradores" element={<Protegida roles={[ADMIN]}><Colaboradores /></Protegida>} />
+        <Route path="/asignaciones" element={<Protegida roles={[ADMIN]}><Asignaciones /></Protegida>} />
+        <Route path="/usuarios" element={<Protegida roles={[ADMIN]}><Usuarios /></Protegida>} />
+        <Route path="/admin" element={<Protegida roles={[ADMIN]}><PanelAdmin /></Protegida>} />
+        <Route path="/analitica" element={<Protegida roles={[ADMIN, LECTURA]}><Dashboard /></Protegida>} />
+        <Route path="/plantillas-objetivos" element={<Protegida roles={[EVALUADOR]}><PlantillasObjetivos /></Protegida>} />
+        <Route path="/cursos" element={<Protegida roles={[ADMIN]}><CatalogoCursos /></Protegida>} />
+        <Route path="/reportes" element={<Protegida roles={[ADMIN]}><Reportes /></Protegida>} />
+        <Route path="/auditoria" element={<Protegida roles={[ADMIN]}><Auditoria /></Protegida>} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }

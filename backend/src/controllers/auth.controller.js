@@ -46,5 +46,11 @@ module.exports = {
     catch (e) { next(e); }
   },
 
-  me: (req, res) => res.json({ usuario: req.user }),
+  // Lo que el frontend necesita para pintar la sesión (2026-12-12): el rol, el
+  // correo y la cédula son los VIGENTES (requireAuth los relee de la base); sin
+  // la generación ni las fechas del token.
+  me: (req, res) => {
+    const { correo, nombre, rol, cedula } = req.user;
+    res.json({ usuario: { correo, nombre, rol, cedula } });
+  },
 };

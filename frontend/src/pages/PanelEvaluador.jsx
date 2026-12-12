@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, sesion, descargarAutenticado } from '../api.js';
+import { api, descargarAutenticado } from '../api.js';
+import { useAuth } from '../auth.jsx';
 import { etiquetaDesdeSnapshot } from '../periodos.js';
 
 // Color por rango — mismos umbrales semánticos que el resto de la app
@@ -22,7 +23,7 @@ export default function PanelEvaluador() {
   const [busqueda, setBusqueda] = useState('');
   const [descargando, setDescargando] = useState(null);
   const nav = useNavigate();
-  const u = sesion.usuario();
+  const u = useAuth().usuario;
 
   useEffect(() => { api('/evaluaciones').then((d) => { setTodas(d); setFilas(d); }); }, []);
 

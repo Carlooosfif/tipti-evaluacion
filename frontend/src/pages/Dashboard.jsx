@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { api, sesion, descargarAutenticado } from '../api.js';
+import { api, descargarAutenticado } from '../api.js';
+import { useAuth } from '../auth.jsx';
 import SerieDesempeno from '../components/SerieDesempeno.jsx';
 import { ExplicacionEstadistica, CorregirClasificacion, EstadoPersona, CompetenciasYCursos } from '../components/RevisionAnalitica.jsx';
 
@@ -10,7 +11,7 @@ import { ExplicacionEstadistica, CorregirClasificacion, EstadoPersona, Competenc
 // el modelo).
 // ============================================================================
 export default function Dashboard() {
-  const u = sesion.usuario();
+  const u = useAuth().usuario;
   const esAdmin = u.rol === 'administrador'; // 'lectura': solo consulta, sin analizar/corregir
   const [filas, setFilas] = useState([]);
   const [filtro, setFiltro] = useState('');

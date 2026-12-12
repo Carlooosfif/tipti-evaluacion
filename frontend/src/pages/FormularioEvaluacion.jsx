@@ -2,7 +2,8 @@ import { formatoPonderado } from '../formatoPonderado.js';
 import { numero, texto } from '../evaluacionValidacion.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { api, sesion } from '../api.js';
+import { api } from '../api.js';
+import { useAuth } from '../auth.jsx';
 import { etiquetaDesdeSnapshot } from '../periodos.js';
 import { configEmpresa } from '../empresa.js';
 // La API trae "4.0" (NUMERIC); las opciones son "1".."5" (bug 2026-10-30).
@@ -52,7 +53,7 @@ function conEditables(servidor, local) {
 
 export default function FormularioEvaluacion() {
   const { id } = useParams();
-  const u = sesion.usuario();
+  const u = useAuth().usuario;
   const [ev, setEv] = useState(null);
   const [tab, setTab] = useState('objetivos');
   const [estadoGuardado, setEstadoGuardado] = useState('sincronizado');

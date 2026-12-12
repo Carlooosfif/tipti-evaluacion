@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, sesion } from '../api.js';
+import { api } from '../api.js';
+import { useAuth } from '../auth.jsx';
 import { etiquetaDesdeSnapshot } from '../periodos.js';
 
 // ============================================================================
@@ -13,7 +14,7 @@ export default function DefinicionObjetivos() {
   const [filas, setFilas] = useState(null);
   const [error, setError] = useState(null);
   const nav = useNavigate();
-  const u = sesion.usuario();
+  const u = useAuth().usuario;
 
   useEffect(() => { api('/evaluaciones?objetivos=todos').then(setFilas).catch((e) => setError(e.message)); }, []);
 

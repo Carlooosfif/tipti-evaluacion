@@ -2,7 +2,8 @@ import { formatoPonderado } from '../formatoPonderado.js';
 import { objetivo, pesos, decimal, texto } from '../evaluacionValidacion.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { api, sesion } from '../api.js';
+import { api } from '../api.js';
+import { useAuth } from '../auth.jsx';
 import { etiquetaDesdeSnapshot } from '../periodos.js';
 // Mínimo y supera calculados desde la meta (plan 2026-10-30-objetivos-simples).
 import { calcularUmbrales, modoUmbrales } from '../umbrales.js';
@@ -39,7 +40,7 @@ function aplicarUmbrales(o, ev) {
 // ============================================================================
 export default function ObjetivosEvaluacion() {
   const { id } = useParams();
-  const u = sesion.usuario();
+  const u = useAuth().usuario;
   const [ev, setEv] = useState(null);
   const [estadoGuardado, setEstadoGuardado] = useState('sincronizado');
   const [errorValidacion, setErrorValidacion] = useState(null);

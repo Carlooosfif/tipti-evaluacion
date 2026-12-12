@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, sesion, tomarAvisoSesion } from '../api.js';
+import { api, tomarAvisoSesion } from '../api.js';
+import { useAuth } from '../auth.jsx';
 import { cargarConfigEmpresa, configEmpresa } from '../empresa.js';
 import { inicioPara } from '../roles.js';
 
@@ -51,9 +52,11 @@ export default function Login() {
   const nombreSistema = empresa?.nombre_sistema || 'Evaluación de Desempeño';
   const metodo = empresa?.metodo_acceso;
 
+  // El token y el usuario vienen de la respuesta del backend al login.
+  const { iniciarSesion } = useAuth();
   const abrirSesion = (d) => {
-    sesion.guardar(d);
-    nav(inicioPara(d.usuario.rol));
+    iniciarSesion(d);
+    nav(inicioPara(d.usuario.rol), { replace: true });
   };
 
   return (

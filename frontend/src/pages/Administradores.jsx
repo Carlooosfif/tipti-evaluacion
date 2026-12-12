@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { api, sesion } from '../api.js';
+import { api } from '../api.js';
+import { useAuth } from '../auth.jsx';
 
 // ============================================================================
 // Administradores — pantalla del SUPERADMINISTRADOR (Sistemas).
@@ -19,7 +20,7 @@ export default function Administradores() {
   const [form, setForm] = useState(null);
   const [msj, setMsj] = useState(null);
   const [cargando, setCargando] = useState(true);
-  const yo = sesion.usuario();
+  const yo = useAuth().usuario;
 
   const cargar = () => api('/administradores?limit=300').then(setFilas);
   useEffect(() => { cargar().finally(() => setCargando(false)); }, []);

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { api, sesion } from '../api.js';
+import { api } from '../api.js';
+import { useAuth } from '../auth.jsx';
 import { aplicarColorPrimario } from '../empresa.js';
 
 const LOGO_MAX_BYTES = 1.5 * 1024 * 1024;
@@ -162,7 +163,7 @@ function Dominios({ onGuardado }) {
   const [nuevo, setNuevo] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [msj, setMsj] = useState(null);
-  const yo = sesion.usuario();
+  const yo = useAuth().usuario;
   const miCorreo = (yo?.correo || '').toLowerCase();
   const miDominio = miCorreo.split('@').pop();
 
