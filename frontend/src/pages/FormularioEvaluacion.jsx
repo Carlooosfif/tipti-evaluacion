@@ -55,6 +55,9 @@ export default function FormularioEvaluacion() {
   const { id } = useParams();
   const u = useAuth().usuario;
   const [ev, setEv] = useState(null);
+  // 2026-12-16: una evaluación ajena (403) o inexistente (404) quedaba en
+  // «Cargando…» para siempre; ahora se muestra el motivo.
+  const [errorCarga, setErrorCarga] = useState(null);
   const [tab, setTab] = useState('objetivos');
   const [estadoGuardado, setEstadoGuardado] = useState('sincronizado');
   const [faltantes, setFaltantes] = useState(null);
@@ -94,6 +97,7 @@ export default function FormularioEvaluacion() {
 
   useEffect(() => {
     setEv(null);
+    setErrorCarga(null);
     setEstadoGuardado('sincronizado');
     setInvalidos({});
     setRescate(leerRescate(id));
@@ -112,7 +116,7 @@ export default function FormularioEvaluacion() {
       alError: (e) => setErrorValidacion(e.message),
     });
     cola.current = actual;
-    cargar();
+    cargar().catch((e) => { if (idVigente.current === id) setErrorCarga(e.message); });
     // F04: al salir se envía lo pendiente con SU id y la cola deja de tocar el estado.
     // R-05: si ese último envío falla, lo no guardado se rescata y se ofrece
     // reintentarlo al volver a esta evaluación (antes se perdía sin aviso).
@@ -251,6 +255,7 @@ export default function FormularioEvaluacion() {
     }, Object.create(null));
   }, [ev]);
 
+  if (errorCarga) return <div className="aviso error" role="alert">{errorCarga}</div>;
   if (!ev) return <p>Cargando…</p>;
   const pct = ev.puntaje_final ? (ev.puntaje_final / 5) * 100 : 0;
   // Nombre visible de cada sección (Fase 3): personalizable por formato
